@@ -1,0 +1,14 @@
+# Large data and runtime state — not for the repo
+# (re-download: see README.md; import: clickhouse/import.sh)
+download/
+.venv-duckdb/
+scraper.sqlite
+scraper.log
+updates.jsonl
+clickhouse/fragrances.jsonl
+clickhouse/similar.jsonl
+clickhouse/fragrances.parquet
+clickhouse/ch_data/
+__pycache__/
+*.pyc
+.DS_Store

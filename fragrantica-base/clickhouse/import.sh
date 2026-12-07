@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Import fragrances.jsonl + similar.jsonl into ClickHouse.
+# WARNING: MergeTree has no deduplication — re-running over populated tables
+# creates DUPLICATES. The server branch checks count() itself and skips the
+# import when the table is non-empty.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if command -v clickhouse-local >/dev/null 2>&1; then
+  echo "== clickhouse-local (data dir: ./ch_data) =="
+  clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
+  clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
+  clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow)"
+  clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
+  clickhouse-local --path ./ch_data -q "SELECT count() AS similar_edges FROM fragrance_similar"
+  echo "== parquet export (optional) =="
+  clickhouse-local --path ./ch_data -q "INSERT INTO FUNCTION file('fragrances.parquet', Parquet) SELECT * FROM file('fragrances.jsonl', JSONEachRow)" || echo "(parquet skipped)"
+  ls -la fragrances.parquet 2>/dev/null || true
+elif command -v clickhouse >/dev/null 2>&1; then
+  echo "== clickhouse server (localhost:9000) =="
+  clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
+  CNT=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2>/dev/null || echo 0)
+  if [ "$CNT" != "0" ]; then
+    echo "Table fragrances already has $CNT rows — import skipped (duplicate protection)."
+    echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
+    exit 0
+  fi
+  clickhouse client --database fragrantica --multiquery < schema.sql
+  time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
+  time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
+  clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
+  clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
+else
+  echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
+  exit 1
+fi

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""ClickHouse (fragrantica) -> self-contained base-graph.html.
+
+Pulls the top-180 perfumes by community votes in each of the 9 directions,
+plus "smells like" edges (votes >= 2, top-8 per perfume), deposits them into
+base-graph-template.html (the __DATA__ placeholder), writes
+clickhouse/base-graph.html and a copy into perfume-graph-dist/.
+"""
+import json, os, subprocess, shutil
+from collections import Counter
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DIST = '/Users/valerypetrov/workspace/perfume-graph-dist'
+TPL = os.path.join(BASE, 'base-graph-template.html')
+OUT = os.path.join(BASE, 'base-graph.html')
+
+def ch(sql):
+    r = subprocess.run(
+        ['clickhouse', 'client', '--database', 'fragrantica', '--format', 'JSONEachRow', '--query', sql],
+        capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError('CH error: ' + r.stderr[:1500])
+    return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+
+TOP_SEL = """
+SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
+       arrayStringConcat(perfumers, '; ') perfumers,
+       arrayStringConcat(top_notes, ', ') top,
+       arrayStringConcat(middle_notes, ', ') mid,
+       arrayStringConcat(base_notes, ', ') base,
+       arrayStringConcat(flat_notes, ', ') flat,
+       arrayStringConcat(accords, ', ') acc,
+       rating_avg rating, ifNull(rating_votes,0) rvotes,
+       ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
+       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
+       substring(description,1,220) descr
+FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY direction
+           ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
+  FROM fragrances WHERE direction != ''
+) WHERE rk <= 180
+"""
+
+TOP_IDS_SQL = """
+SELECT id FROM (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY direction
+           ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
+  FROM fragrances WHERE direction != ''
+) WHERE rk <= 180
+"""
+
+EDGE_SQL = f"""
+SELECT s.id, s.similar_id, s.up_votes + s.down_votes AS v
+FROM fragrance_similar s
+WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
+  AND s.up_votes + s.down_votes >= 2
+"""
+
+SNAP_SQL = "SELECT formatDateTime(fromUnixTimestamp(max(scraped_at)), '%Y-%m-%d') d FROM fragrances"
+
+def main():
+    print('extracting nodes...')
+    rows = ch(TOP_SEL)
+    print('nodes:', len(rows))
+    print('extracting edges...')
+    erows = ch(EDGE_SQL)
+    print('raw edges:', len(erows))
+    snap = ch(SNAP_SQL)[0]['d']
+
+    idx = {}
+    nodes = []
+    urls = {}
+    for r in rows:
+        i = len(nodes)
+        idx[r['id']] = i
+        nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
+                      r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
+                      r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
+                      r['votes'], r['descr']])
+        urls[str(r['id'])] = r['url']
+
+    # dedupe undirected pairs, keep max v
+    best = {}
+    for e in erows:
+        a, b = idx.get(e['id']), idx.get(e['similar_id'])
+        if a is None or b is None or a == b:
+            continue
+        key = (min(a, b), max(a, b))
+        if e['v'] > best.get(key, 0):
+            best[key] = e['v']
+    # top-8 per node by votes
+    per_node = {}
+    for (a, b), v in best.items():
+        for x, y in ((a, b), (b, a)):
+            lst = per_node.setdefault(x, [])
+            lst.append((v, y))
+    edges = []
+    seen = set()
+    for x in per_node:
+        for v, y in sorted(per_node[x], reverse=True)[:8]:
+            key = (min(x, y), max(x, y))
+            if key in seen:
+                continue
+            seen.add(key)
+            edges.append([x, y, v])
+
+    payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap}
+    tpl = open(TPL).read()
+    assert '__DATA__' in tpl
+    html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False, separators=(',', ':')))
+    open(OUT, 'w').write(html)
+    os.makedirs(DIST, exist_ok=True)
+    shutil.copy(OUT, os.path.join(DIST, 'base-graph.html'))
+
+    dc = Counter(r['dir'] for r in rows)
+    top5 = sorted(rows, key=lambda r: -r['votes'])[:5]
+    print(f'OK: {len(nodes)} nodes, {len(edges)} edges, snapshot {snap}')
+    print('per direction:', dict(dc.most_common()))
+    print('top-5 by votes:', [(r['brand'], r['name'], r['votes']) for r in top5])
+    print(f'html size: {len(html)//1024} KB')
+
+if __name__ == '__main__':
+    main()

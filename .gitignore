@@ -1,0 +1,5 @@
+# Whitelist mode: only the base-dataset project is tracked
+/*
+!/.gitignore
+!/README.md
+!/fragrantica-base/
