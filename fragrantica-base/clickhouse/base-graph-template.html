@@ -293,7 +293,10 @@ function resize(){
   dpr = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
   canvas.width = W*dpr; canvas.height = H*dpr;
-  draw();
+  // Recompute the view so the graph/cloud always refits the current screen
+  // size. fitView() handles both views (graph fits nodes, cloud -> fitCloud)
+  // and redraws; on an empty graph it is a no-op and initGraph fits first.
+  fitView();
 }
 window.addEventListener('resize', resize);
 
