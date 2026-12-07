@@ -79,8 +79,10 @@ tr.sel td{background:#22303c}
       <div class="radios" id="genders"></div>
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
-      <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
-      <input type="range" id="minV" min="2" max="30" value="2">
+      <div id="minVWrap">
+        <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
+        <input type="range" id="minV" min="2" max="30" value="2">
+      </div>
       <div class="lbl">Node color</div>
       <select id="colorMode">
         <option value="dir" selected>by direction</option>
@@ -89,6 +91,7 @@ tr.sel td{background:#22303c}
       </select>
       <div id="viewtabs">
         <button id="tabGraph" class="on">Graph</button>
+        <button id="tabCloud" style="display:none">Cloud</button>
         <button id="tabTable">Table</button>
       </div>
       <button id="resetAll" style="margin-top:10px;width:100%">Reset all</button>
@@ -157,6 +160,19 @@ const state = {
   sortKey:'votes', sortDir:-1
 };
 
+// ---------- point-cloud (all 140k) ----------
+let CLOUD = null;          // columnar payload from /api/cloud
+let cloudStatus = 'idle';  // idle | loading | ready | error
+let CX = null, CY = null;  // Float32Array world positions
+let CGRID = null;          // Map<"gx:gy", number[]> spatial index
+let cloudHover = null;     // hovered cloud point index
+let cloudSelected = null;  // selected cloud point index
+let cloudVisCount = 0;
+let cloudFitted = false;
+const C_CELL = 64, C_HUB_R = 4200, C_SPACING = 6.2, C_GOLDEN = 2.39996321;
+const GENDER_LIST = ['female', 'male', 'unisex'];
+let brandColorMap = null;
+
 // ---------- helpers ----------
 function visiblePerfumes(){
   const q = state.q.toLowerCase();
@@ -200,7 +216,12 @@ function buildChips(elId, items, set, render){
   });
 }
 function buildSidebar(){
-  const cnt = {}; PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
+  const cnt = {};
+  if(state.view === 'cloud' && cloudStatus === 'ready'){
+    for(let i = 0; i < CLOUD.n; i++){ const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1; }
+  } else {
+    PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
+  }
   const dirRender = d => `<span class="sw" style="background:${dirColor(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]} (${cnt[d]||0})`;
   dirRender._color = d => dirColor(d);
   buildChips('dirChips', DIR_ORDER.filter(d => cnt[d]), state.dirs, dirRender);
@@ -234,6 +255,22 @@ function buildLegend(vis){
   }
   html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b"></span>smells like (votes)</div>');
   html.push('<div class="lrow" style="color:var(--muted)">size = community votes</div>');
+  document.getElementById('legend').innerHTML = html.join('');
+}
+function buildLegendCloud(){
+  const cnt = {};
+  for(let i = 0; i < CLOUD.n; i++){ const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1; }
+  const html = [];
+  if(state.colorMode === 'dir'){
+    DIR_ORDER.filter(d => cnt[d]).forEach(d => {
+      html.push(`<div class="lrow"><span class="sw" style="background:${dirColor(d)}"></span>${DIR_EN[d]} <span style="color:var(--muted)">(${cnt[d].toLocaleString('en-US')})</span></div>`);
+    });
+  } else if(state.colorMode === 'gender'){
+    html.push(...GENDER_LIST.map(g => `<div class="lrow"><span class="sw" style="background:${GENDER_COLOR[g]}"></span>${GENDER_EN[g]}</div>`));
+  } else {
+    html.push('<div class="lrow" style="color:var(--muted)">color = brand</div>');
+  }
+  html.push('<div class="lrow" style="color:var(--muted)">position = direction cluster · votes toward the core</div>');
   document.getElementById('legend').innerHTML = html.join('');
 }
 
@@ -287,6 +324,7 @@ function initGraph(vis, edg){
   updateStats(vis, edges);
 }
 function tick(){
+  if(state.view !== 'graph'){ simRunning = false; return; }
   if(alpha < 0.015){ simRunning = false; draw(); return; }
   // grid repulsion
   const CELL = 260, CUT2 = CELL*CELL;
@@ -445,6 +483,193 @@ function draw(){
   ctx.restore();
 }
 
+// ---------- point cloud (all 140k) ----------
+function ensureCloud(cb){
+  if(cloudStatus === 'ready'){ cb(); return; }
+  if(cloudStatus === 'loading') return;
+  cloudStatus = 'loading';
+  document.getElementById('stats').textContent = 'loading 140k point cloud…';
+  fetch('/api/cloud')
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(c => { CLOUD = c; cloudStatus = 'ready'; computeCloudLayout(); cb(); })
+    .catch(e => {
+      cloudStatus = 'error';
+      document.getElementById('stats').textContent =
+        'cloud unavailable — serve this page via graph_server.py (it provides /api/cloud)';
+    });
+}
+function computeCloudLayout(){
+  const n = CLOUD.n;
+  CX = new Float32Array(n); CY = new Float32Array(n);
+  const byDir = {};
+  for(let i = 0; i < n; i++) (byDir[CLOUD.dirs[i]] = byDir[CLOUD.dirs[i]] || []).push(i);
+  const hub = {};
+  DIR_ORDER.forEach((d, i) => {
+    const ang = (i / DIR_ORDER.length) * Math.PI * 2 - Math.PI / 2;
+    hub[i] = { x: Math.cos(ang) * C_HUB_R, y: Math.sin(ang) * C_HUB_R };
+  });
+  for(const ds in byDir){
+    const arr = byDir[ds];
+    arr.sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);   // popular toward the core
+    const h = hub[+ds] || { x: 0, y: 0 };
+    for(let k = 0; k < arr.length; k++){
+      const pi = arr[k], ang = k * C_GOLDEN, rad = C_SPACING * Math.sqrt(k + 0.6);
+      CX[pi] = h.x + Math.cos(ang) * rad;
+      CY[pi] = h.y + Math.sin(ang) * rad;
+    }
+  }
+  CGRID = new Map();
+  for(let i = 0; i < n; i++){
+    const key = Math.floor(CX[i] / C_CELL) + ':' + Math.floor(CY[i] / C_CELL);
+    let a = CGRID.get(key); if(!a){ a = []; CGRID.set(key, a); } a.push(i);
+  }
+}
+function cloudVisible(i){
+  if(!state.dirs.has(DIR_ORDER[CLOUD.dirs[i]])) return false;
+  if(!state.genders.has(GENDER_LIST[CLOUD.genders[i]])) return false;
+  const y = CLOUD.years[i];
+  if(!state.eras.has(y ? (Math.floor(y / 10) * 10) + 's' : '—')) return false;
+  if(state.q){
+    const s = (CLOUD.brands[i] + ' ' + CLOUD.names[i]).toLowerCase();
+    if(s.indexOf(state.q) < 0) return false;
+  }
+  return true;
+}
+function brandColorOf(b){
+  if(!brandColorMap) brandColorMap = new Map();
+  let c = brandColorMap.get(b);
+  if(c === undefined){ c = brandColor(b); brandColorMap.set(b, c); }
+  return c;
+}
+function cloudColorKey(i){
+  if(state.colorMode === 'gender') return CLOUD.genders[i];
+  if(state.colorMode === 'brand') return brandColorOf(CLOUD.brands[i]);
+  return CLOUD.dirs[i];
+}
+function cloudColorVal(key){
+  if(state.colorMode === 'gender') return GENDER_COLOR[GENDER_LIST[key]] || '#5a6472';
+  if(state.colorMode === 'brand') return key;   // already a color string
+  return dirColor(DIR_ORDER[key]);
+}
+function drawCloud(){
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if(!CLOUD || cloudStatus !== 'ready') return;
+  const k = transform.k, tx = transform.x, ty = transform.y;
+  const wx0 = (0 - W / 2 - tx) / k - 20 / k, wx1 = (W - W / 2 - tx) / k + 20 / k;
+  const wy0 = (0 - H / 2 - ty) / k - 20 / k, wy1 = (H - H / 2 - ty) / k + 20 / k;
+  const groups = {};                        // colorKey -> flat [x,y,...] screen coords
+  let vis = 0;
+  const cgx0 = Math.floor(wx0 / C_CELL), cgx1 = Math.floor(wx1 / C_CELL);
+  const cgy0 = Math.floor(wy0 / C_CELL), cgy1 = Math.floor(wy1 / C_CELL);
+  for(let cgx = cgx0; cgx <= cgx1; cgx++){
+    for(let cgy = cgy0; cgy <= cgy1; cgy++){
+      const arr = CGRID.get(cgx + ':' + cgy);
+      if(!arr) continue;
+      for(let j = 0; j < arr.length; j++){
+        const i = arr[j];
+        if(!cloudVisible(i)) continue;
+        const sx = CX[i] * k + tx + W / 2, sy = CY[i] * k + ty + H / 2;
+        (groups[cloudColorKey(i)] = groups[cloudColorKey(i)] || []).push(sx, sy);
+        vis++;
+      }
+    }
+  }
+  cloudVisCount = vis;
+  const ptSize = k > 2.5 ? 2.6 : (k > 0.8 ? 1.9 : 1.5);
+  for(const key in groups){
+    ctx.fillStyle = cloudColorVal(key);
+    ctx.beginPath();
+    const a = groups[key];
+    for(let j = 0; j < a.length; j += 2) ctx.rect(a[j], a[j + 1], ptSize, ptSize);
+    ctx.fill();
+  }
+  if(cloudHover != null){
+    ctx.beginPath(); ctx.arc(CX[cloudHover] * k + tx + W / 2, CY[cloudHover] * k + ty + H / 2, 6, 0, 7);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+  }
+  if(cloudSelected != null){
+    ctx.beginPath(); ctx.arc(CX[cloudSelected] * k + tx + W / 2, CY[cloudSelected] * k + ty + H / 2, 8, 0, 7);
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#5fb3b3'; ctx.stroke();
+  }
+  updateCloudStats();
+}
+function updateCloudStats(){
+  document.getElementById('stats').textContent =
+    cloudVisCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') +
+    ' perfumes · point cloud · snapshot ' + DATA.built;
+}
+function pickCloud(mx, my){
+  if(!CLOUD || cloudStatus !== 'ready') return null;
+  const wx = (mx - W / 2 - transform.x) / transform.k;
+  const wy = (my - H / 2 - transform.y) / transform.k;
+  const cgx = Math.floor(wx / C_CELL), cgy = Math.floor(wy / C_CELL);
+  const thr = 12 / transform.k;
+  let best = null, bestD = 1e9;
+  for(let dx = -1; dx <= 1; dx++) for(let dy = -1; dy <= 1; dy++){
+    const arr = CGRID.get((cgx + dx) + ':' + (cgy + dy));
+    if(!arr) continue;
+    for(let j = 0; j < arr.length; j++){
+      const i = arr[j];
+      if(!cloudVisible(i)) continue;
+      const d = Math.hypot(CX[i] - wx, CY[i] - wy);
+      if(d < thr && d < bestD){ best = i; bestD = d; }
+    }
+  }
+  return best;
+}
+function showCloudTooltip(mx, my, i){
+  const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
+  tooltip.style.display = 'block';
+  tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
+  tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
+  tooltip.innerHTML = `<b>${CLOUD.brands[i]} — ${CLOUD.names[i]}</b>
+    <div class="tm">${CLOUD.years[i] || '—'} · ${GENDER_EN[g] || g} · ${DIR_EN[d] || d} · ${CLOUD.votes[i].toLocaleString('en-US')} votes${CLOUD.ratings[i] ? ` · ★${CLOUD.ratings[i]}` : ''}</div>`;
+}
+function cloudUrl(i){
+  const slug = s => encodeURIComponent(String(s).trim().replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
+  return `https://www.fragrantica.com/perfume/${slug(CLOUD.brands[i])}/${slug(CLOUD.names[i])}-${CLOUD.ids[i]}.html`;
+}
+function selectCloudPoint(i){
+  cloudSelected = i;
+  const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
+  document.getElementById('details').classList.add('open');
+  document.getElementById('detBrand').textContent = CLOUD.brands[i];
+  document.getElementById('detName').textContent = CLOUD.names[i];
+  document.getElementById('detBadges').innerHTML =
+    `${CLOUD.years[i] ? `<span class="badge">${CLOUD.years[i]}</span>` : ''}
+     <span class="badge" style="border-color:${GENDER_COLOR[g]};color:${GENDER_COLOR[g]}">${GENDER_EN[g] || g}</span>
+     <span class="badge" style="border-color:${dirColor(d)};color:${dirColor(d)}">${DIR_EN[d] || d}</span>`;
+  const inGraph = byId[CLOUD.ids[i]];
+  document.getElementById('detBody').innerHTML = `
+    <div class="sec"><h3>Community</h3><p>★ ${CLOUD.ratings[i] || '—'} · ${CLOUD.votes[i].toLocaleString('en-US')} votes</p></div>
+    <div class="sec"><p style="color:var(--muted);font-size:12px">Point cloud covers the full ${CLOUD.n.toLocaleString('en-US')}-perfume base.${inGraph ? ' This one is also in the Graph view (top-180) — full notes, accords and smells-like are there.' : ' Open it on Fragrantica for full notes and accords.'}</p></div>
+    ${inGraph ? '<div class="sec"><button id="cloudToGraph" style="background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px">Open in Graph view</button></div>' : ''}
+    <div class="sec"><p style="color:var(--muted);font-size:11px">id ${CLOUD.ids[i]} · <a href="${cloudUrl(i)}" target="_blank" style="color:var(--accent)">page on Fragrantica</a></p></div>`;
+  const b = document.getElementById('cloudToGraph');
+  if(b) b.onclick = () => { setView('graph'); selectPerfume(CLOUD.ids[i]); centerOn(CLOUD.ids[i]); };
+  drawCloud();
+}
+function fitCloud(){
+  if(!CLOUD) return;
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for(let i = 0; i < CLOUD.n; i++){
+    if(CX[i] < minX) minX = CX[i];
+    if(CX[i] > maxX) maxX = CX[i];
+    if(CY[i] < minY) minY = CY[i];
+    if(CY[i] > maxY) maxY = CY[i];
+  }
+  const k = Math.min(2.5, Math.max(0.02, Math.min(W / (maxX - minX), H / (maxY - minY))));
+  transform.k = k;
+  transform.x = -((minX + maxX) / 2) * k;
+  transform.y = -((minY + maxY) / 2) * k;
+  drawCloud();
+}
+function renderNow(){
+  if(state.view === 'cloud'){ if(cloudStatus === 'ready') drawCloud(); }
+  else if(state.view === 'graph'){ draw(); }
+}
+
 // ---------- interactions ----------
 let dragNode = null, panning = false, lastM = null, moved = false;
 function pickNode(mx, my){
@@ -460,8 +685,9 @@ function pickNode(mx, my){
 canvas.addEventListener('mousedown', e => {
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
-  const n = pickNode(mx, my);
   moved = false; lastM = {mx, my};
+  if(state.view === 'cloud'){ panning = true; return; }   // cloud points are static — pan only
+  const n = pickNode(mx, my);
   if(n){ dragNode = n; }
   else { panning = true; }
 });
@@ -480,7 +706,13 @@ window.addEventListener('mousemove', e => {
       transform.x += mx-lastM.mx; transform.y += my-lastM.my;
     }
     lastM = {mx, my};
-    draw();
+    renderNow();
+    return;
+  }
+  if(state.view === 'cloud'){
+    const i = pickCloud(mx, my);
+    if(i !== cloudHover){ cloudHover = i; drawCloud(); }
+    if(i != null) showCloudTooltip(mx, my, i); else tooltip.style.display = 'none';
     return;
   }
   // hover
@@ -500,6 +732,11 @@ window.addEventListener('mousemove', e => {
   } else tooltip.style.display = 'none';
 });
 window.addEventListener('mouseup', e => {
+  if(state.view === 'cloud'){
+    if(panning && !moved && lastM){ const i = pickCloud(lastM.mx, lastM.my); if(i != null) selectCloudPoint(i); }
+    dragNode = null; panning = false; lastM = null;
+    return;
+  }
   if(dragNode && !moved){ selectPerfume(dragNode.id); }
   else if(panning && !moved){ /* click on empty: deselect */ }
   dragNode = null; panning = false; lastM = null;
@@ -513,11 +750,12 @@ canvas.addEventListener('wheel', e => {
   transform.x = mx-W/2 - (mx-W/2-transform.x)*(nk/oldK);
   transform.y = my-H/2 - (my-H/2-transform.y)*(nk/oldK);
   transform.k = nk;
-  draw();
+  renderNow();
 }, {passive:false});
 
 // ---------- view controls ----------
 function fitView(){
+  if(state.view === 'cloud'){ fitCloud(); return; }
   if(!nodes.length) return;
   let minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9;
   for(const n of nodes){ minX=Math.min(minX,n.x-n.r-40); maxX=Math.max(maxX,n.x+n.r+40); minY=Math.min(minY,n.y-n.r-40); maxY=Math.max(maxY,n.y+n.r+40); }
@@ -537,12 +775,13 @@ function zoomBy(f){
   const oldK = transform.k;
   const nk = Math.min(6, Math.max(0.08, oldK*f));
   transform.x *= nk/oldK; transform.y *= nk/oldK; transform.k = nk;
-  draw();
+  renderNow();
 }
 document.getElementById('zIn').onclick = () => zoomBy(1.3);
 document.getElementById('zOut').onclick = () => zoomBy(0.77);
 document.getElementById('zFit').onclick = fitView;
 document.getElementById('zReset').onclick = () => {
+  if(state.view === 'cloud'){ fitCloud(); return; }
   const perDir = {};
   nodes.forEach(n => {
     const d = n.dir;
@@ -553,11 +792,36 @@ document.getElementById('zReset').onclick = () => {
 };
 canvas.addEventListener('dblclick', e => {
   const r = canvas.getBoundingClientRect();
-  const n = pickNode(e.clientX-r.left, e.clientY-r.top);
+  const mx = e.clientX-r.left, my = e.clientY-r.top;
+  if(state.view === 'cloud'){
+    const i = pickCloud(mx, my);
+    if(i != null){
+      transform.k = Math.max(transform.k, 1.5);
+      transform.x = -CX[i]*transform.k; transform.y = -CY[i]*transform.k;
+      selectCloudPoint(i); drawCloud();
+    }
+    return;
+  }
+  const n = pickNode(mx, my);
   if(n){ centerOn(n.id); selectPerfume(n.id); }
 });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
+  if(state.view === 'cloud'){
+    if(cloudStatus !== 'ready' || !state.q) return;
+    const q = state.q.toLowerCase();
+    let best = -1, bestV = -1;
+    for(let i = 0; i < CLOUD.n; i++){
+      if(!cloudVisible(i)) continue;
+      if((CLOUD.brands[i]+' '+CLOUD.names[i]).toLowerCase().includes(q) && CLOUD.votes[i] > bestV){ bestV = CLOUD.votes[i]; best = i; }
+    }
+    if(best >= 0){
+      transform.k = Math.max(transform.k, 1.5);
+      transform.x = -CX[best]*transform.k; transform.y = -CY[best]*transform.k;
+      selectCloudPoint(best); drawCloud();
+    }
+    return;
+  }
   const vis = visiblePerfumes(); if(!vis.length) return;
   const q = state.q.toLowerCase();
   const t = vis.find(p => p.name.toLowerCase() === q) ||
@@ -659,6 +923,10 @@ function updateStats(vis, edg){
     `${vis.length} perfumes · ${edg.length} edges · ${votes.toLocaleString('en-US')} votes`;
 }
 function applyFilters(){
+  if(state.view === 'cloud'){
+    if(cloudStatus === 'ready'){ drawCloud(); buildLegendCloud(); }
+    return;
+  }
   const vis = visiblePerfumes();
   const visIds = new Set(vis.map(p => p.id));
   const edg = visibleEdges(visIds);
@@ -678,6 +946,7 @@ document.getElementById('colorMode').addEventListener('change', e => {
 });
 document.getElementById('resetAll').onclick = () => {
   state.q = ''; state.minV = 2; state.selected = null;
+  cloudSelected = null; cloudHover = null;
   state.dirs = new Set(DIR_ORDER);
   state.genders = new Set(GENDERS);
   state.eras = new Set(ERAS);
@@ -689,20 +958,36 @@ document.getElementById('resetAll').onclick = () => {
   applyFilters();
 };
 document.getElementById('tabGraph').onclick = () => setView('graph');
+document.getElementById('tabCloud').onclick = () => setView('cloud');
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   state.view = v;
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
+  document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
   document.getElementById('tabTable').classList.toggle('on', v==='table');
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
+  document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
   canvas.style.visibility = v==='table' ? 'hidden' : 'visible';
-  if(v==='table') renderTable();
+  document.getElementById('hint').textContent =
+    v==='cloud' ? 'wheel — zoom · drag — pan · click — details · ⤢ — fit · filters apply to the cloud too'
+    : 'wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit';
+  buildSidebar();
+  if(v==='cloud'){
+    ensureCloud(() => { if(state.view==='cloud' && !cloudFitted){ fitCloud(); cloudFitted = true; } });
+  } else if(v==='graph'){
+    draw();
+  } else {
+    renderTable();
+  }
 }
 
 // ---------- init ----------
 buildSidebar();
 resize();
 applyFilters();
+// Cloud tab needs graph_server.py (serves /api/cloud). In a static context the
+// probe fails and the tab stays hidden; the force graph works regardless.
+fetch('/api/snapshot').then(r => { if(r.ok) document.getElementById('tabCloud').style.display=''; }).catch(() => {});
 </script>
 </body>
 </html>

@@ -56,7 +56,7 @@ WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
   AND s.up_votes + s.down_votes >= 2
 """
 
-SNAP_SQL = "SELECT formatDateTime(fromUnixTimestamp(max(scraped_at)), '%Y-%m-%d') d FROM fragrances"
+SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
 
 def main():
     print('extracting nodes...')

@@ -1,6 +1,17 @@
 -- Fragrantica full base -> ClickHouse
 -- Source: Kaggle ledecanteur/fragrantica-perfumes (140,228 records, .com snapshot 2026-09-19)
 -- Import: see import.sh (clickhouse-local) or clickhouse-client --multiquery < schema.sql
+--
+-- Production notes:
+--   * Categorical columns use Enum8 for type safety + 1-byte storage. The value sets are
+--     validated against the snapshot (zero out-of-set / empty values), so strict inserts
+--     are safe; an unexpected value fails loudly instead of silently polluting the column.
+--   * family is LowCardinality(String): 563 distinct phrases across 140k rows.
+--   * Timestamps are DateTime (same footprint as UInt32, but date-aware; min/max/format
+--     work natively). last_comment_at = epoch means "no comments yet".
+--   * fragrances is ReplacingMergeTree(scraped_at): re-inserting a row with the same id and
+--     a newer scraped_at replaces the old one after a merge. Read with FINAL (as the graph
+--     builder does) for immediate consistency, or OPTIMIZE TABLE ... FINAL to force a merge.
 
 CREATE TABLE IF NOT EXISTS fragrances
 (
@@ -11,9 +22,11 @@ CREATE TABLE IF NOT EXISTS fragrances
     slug String,
     collection LowCardinality(String),
     year Nullable(Int16),
-    gender LowCardinality(String),          -- female / male / unisex (official label)
-    family String,                          -- EN family phrase from description ("Floral Woody Musk")
-    direction LowCardinality(String),       -- 9 directions (RU): восточный/цветочный/фужерный/древесный/гурманский/кожаный/шипр/свежий/другое
+    gender Enum8('female' = 1, 'male' = 2, 'unisex' = 3),  -- official label
+    family LowCardinality(String),          -- EN family phrase from description ("Floral Woody Musk"); 563 distinct
+    direction Enum8(                        -- 9 olfactive directions (RU labels stored)
+        'восточный' = 1, 'цветочный' = 2, 'фужерный' = 3, 'древесный' = 4, 'гурманский' = 5,
+        'кожаный' = 6, 'шипр' = 7, 'свежий' = 8, 'другое' = 9),
     perfumers Array(String),
     top_notes Array(String),
     middle_notes Array(String),
@@ -40,24 +53,24 @@ CREATE TABLE IF NOT EXISTS fragrances
     popularity Float64,
     compound_magnitude Float64,
     recent_magnitude Float64,
-    last_comment_at UInt64,                 -- unix seconds
-    scraped_at UInt64,                      -- unix seconds, page capture stamp
+    last_comment_at DateTime,               -- unix seconds; epoch = no comments yet
+    scraped_at DateTime,                    -- page capture stamp; ReplacingMergeTree version
     description String
 )
-ENGINE = MergeTree
+ENGINE = ReplacingMergeTree(scraped_at)
 ORDER BY (id);
 
 CREATE TABLE IF NOT EXISTS fragrance_similar
 (
     id UInt32,
     similar_id UInt32,
-    kind LowCardinality(String),            -- reminds (carousel votes) / also_liked (algorithmic)
+    kind Enum8('also_liked' = 1, 'reminds' = 2),  -- reminds (carousel votes) / also_liked (algorithmic)
     up_votes UInt32,
     down_votes UInt32
 )
 ENGINE = MergeTree
 ORDER BY (id, similar_id);
 
--- Scraper updates (fragrantica_scrape.py -> updates.jsonl) merge into fragrances via:
---   ALTER TABLE fragrances UPDATE ... WHERE id IN (SELECT id FROM updates)  -- targeted
--- or recreate the table as ReplacingMergeTree(scraped_at) and load snapshot+updates.
+-- Scraper updates (fragrantica_scrape.py -> updates.jsonl): re-insert rows with a newer
+-- scraped_at; ReplacingMergeTree collapses same-id rows to the latest on merge. Query with
+-- FINAL for immediate consistency, or OPTIMIZE TABLE fragrances FINAL to force a merge.

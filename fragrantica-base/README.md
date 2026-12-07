@@ -3,6 +3,11 @@
 A graph of the entire Fragrantica database: **140,228 perfumes**, **2.47 million**
 "smells like" links. English interface, public data, no personal information.
 
+The graph is **hybrid** and served **live from ClickHouse**: a force-directed focus graph
+(top-180 perfumes per direction, with full notes/accords/smells-like) plus a point cloud of
+all 140,228 perfumes. `graph_server.py` queries ClickHouse on each request — the graph is not
+a static snapshot.
+
 ## Data
 
 Source: the public Fragrantica dump from September 2026 (`ledecanteur/fragrantica-perfumes`,
@@ -23,20 +28,30 @@ links, and community vote counts (have/had/want).
 4. **`clickhouse/build_base_graph.py`** — builds the self-contained `base-graph.html` from
    ClickHouse: top-180 perfumes by votes across 9 directions + "smells like" edges
    (votes ≥ 2).
+5. **`clickhouse/graph_server.py`** — the **live graph server**: queries ClickHouse for the
+   force-graph payload and the 140k point cloud, and serves the hybrid graph plus a JSON API
+   (`/`, `/api/cloud`, `/api/snapshot`, `/api/refresh`). This is how the graph works with
+   ClickHouse. Run `python3 graph_server.py [port]` (default 8090).
 
 ## clickhouse/
 
-- `schema.sql` — `fragrances` and `fragrance_similar` tables (ClickHouse syntax).
+- `schema.sql` — `fragrances` and `fragrance_similar` tables (production-ready: Enum8 for
+  gender/direction/kind, LowCardinality family, DateTime, ReplacingMergeTree).
 - `import.sh` — JSONL import + parquet export.
-- `build_base_graph.py` — graph builder (ClickHouse → HTML).
-- `base-graph-template.html` — graph template with a `__DATA__` placeholder.
-- `base-graph.html` — the built graph (self-contained, open it directly).
+- `graph_server.py` — **live graph server** (ClickHouse → hybrid graph + JSON API). The
+  primary, interactive way to use the graph.
+- `build_base_graph.py` — static export: builds a self-contained `base-graph.html` (force
+  graph only; the point cloud needs `graph_server.py`).
+- `base-graph-template.html` — graph template with a `__DATA__` placeholder (force graph +
+  point cloud; the Cloud tab auto-hides when no backend is present).
+- `base-graph.html` — the built static graph (self-contained, open it directly).
 
 ## Notes
 
 - No full scraping needed: the base is a ready-made public dump. The scraper is for
   incremental updates of individual perfumes.
-- ClickHouse runs locally (server or `clickhouse-local`); the graph is a single self-contained
-  HTML file with no external dependencies.
+- ClickHouse runs locally (server or `clickhouse-local`). For the live, ClickHouse-backed
+  graph run `graph_server.py`; `base-graph.html` is a self-contained static fallback (force
+  graph only, no external dependencies).
 - The graph is built by olfactory directions and main accords (not individual notes): nodes
   are top perfumes by votes, edges are "smells like" links and shared accords.
