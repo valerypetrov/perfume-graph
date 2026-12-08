@@ -71,6 +71,20 @@ CREATE TABLE IF NOT EXISTS fragrance_similar
 ENGINE = MergeTree
 ORDER BY (id, similar_id);
 
+-- Community-sourced "what people say" summaries (ai_summary in the raw dump):
+-- standardized pros/cons phrases with up/down votes. Powers the search page's
+-- opinion bars and the "people say" filter. Imported by import_opinions.py.
+CREATE TABLE IF NOT EXISTS perfume_opinions
+(
+    perfume_id UInt32,
+    kind Enum8('pros' = 1, 'cons' = 2),
+    text String,                        -- standardized phrase, e.g. "Long-lasting fragrance"
+    up_votes UInt32,
+    down_votes UInt32
+)
+ENGINE = MergeTree
+ORDER BY (perfume_id, kind, text);
+
 -- Scraper updates (fragrantica_scrape.py -> updates.jsonl): re-insert rows with a newer
 -- scraped_at; ReplacingMergeTree collapses same-id rows to the latest on merge. Query with
 -- FINAL for immediate consistency, or OPTIMIZE TABLE fragrances FINAL to force a merge.

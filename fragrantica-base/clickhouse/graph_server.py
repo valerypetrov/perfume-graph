@@ -426,6 +426,14 @@ def build_search(p):
     mv = (p.get('mv') or [''])[0]
     if mv.isdigit():
         w.append(f"ifNull(have,0)+ifNull(had,0)+ifNull(want,0) >= {int(mv)}")
+    # "what people say" filter: say=<kind>:<phrase> — perfumes carrying this
+    # community opinion phrase (top phrases come from /api/opinion_phrases)
+    say = (p.get('say') or [''])[0].strip()
+    if ':' in say:
+        kind, phrase = say.split(':', 1)
+        if kind in ('pros', 'cons') and phrase:
+            w.append(f"id IN (SELECT perfume_id FROM perfume_opinions"
+                     f" WHERE kind = '{kind}' AND text = {_hl(phrase[:120])})")
     for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
                      ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
         try:
@@ -506,7 +514,21 @@ def build_perfume(pid):
                   f" FROM fragrance_similar AS s LEFT JOIN fragrances AS f ON f.id = s.similar_id"
                   f" WHERE s.id = {pid} AND s.kind = '{kind}' ORDER BY v DESC, s.similar_id ASC LIMIT 15")
 
-    return {'p': rows[0], 'reminds': carousel('reminds'), 'alsoLiked': carousel('also_liked')}
+    def opinions(kind):
+        return ch(f"SELECT text AS t, up_votes AS u, down_votes AS d FROM perfume_opinions"
+                  f" WHERE perfume_id = {pid} AND kind = '{kind}'"
+                  f" ORDER BY (up_votes - down_votes) DESC, t ASC LIMIT 6")
+
+    return {'p': rows[0], 'reminds': carousel('reminds'), 'alsoLiked': carousel('also_liked'),
+            'opinions': {'pros': opinions('pros'), 'cons': opinions('cons')}}
+
+
+def build_opinion_phrases(kind, limit=16):
+    """Most frequent community opinion phrases — powers the 'people say' facet."""
+    kind = 'cons' if kind == 'cons' else 'pros'
+    return ch(f"SELECT text AS t, count() AS c, sum(up_votes) AS u, sum(down_votes) AS d"
+              f" FROM perfume_opinions WHERE kind = '{kind}' GROUP BY text"
+              f" ORDER BY c DESC, u DESC LIMIT {int(limit)}")
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----
@@ -673,6 +695,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/opinion_phrases':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                kind = (qs.get('kind') or ['pros'])[0]
+                self._send(200, json.dumps(
+                    _bounded('op:' + kind, TTL, lambda: build_opinion_phrases(kind)),
+                    ensure_ascii=False))
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))

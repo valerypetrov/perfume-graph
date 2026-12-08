@@ -175,6 +175,7 @@ input:focus,select:focus{border-color:var(--accent)}
     <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
     <div class="fsec" id="secDay"><div class="fhead">Occasion</div><div class="chips" id="chDay"></div></div>
+    <div class="fsec" id="secSay"><div class="fhead">People say</div><div class="chips" id="chSay"></div></div>
     <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
     <div class="fsec"><div class="fhead">Min votes (have+had+want)</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
@@ -218,10 +219,10 @@ const LIMIT = 24;
 const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rect x='13' y='2' width='6' height='3' fill='currentColor'/><rect x='14' y='5' width='4' height='3' fill='currentColor'/><rect x='9' y='8' width='14' height='20' rx='3' fill='currentColor'/></svg>";
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-           season:'', daypart:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
+           season:'', daypart:'', say:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-  season:'', daypart:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
+  season:'', daypart:'', say:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -255,7 +256,7 @@ function fixLoadedImgs(root){
 /* ---------- hash state ---------- */
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
-  ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort'};
+  ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say'};
 const DEFAULTS = {mv:'100', sort:'rating'};
 function syncHash(){
   const p = new URLSearchParams();
@@ -285,6 +286,8 @@ function readHash(){
       F.season = SEASONS.includes(v) ? v : '';
     } else if(k === 'daypart'){
       F.daypart = DAYPARTS.includes(v) ? v : '';
+    } else if(k === 'say'){
+      F.say = v.slice(0, 120);
     } else if(NUM_KEYS.includes(k)){
       F[k] = /^\d+(\.\d+)?$/.test(v) ? v.slice(0, 8) : (DEFAULTS[k] || '');
     } else {
@@ -310,6 +313,7 @@ function params(){
   for(const k of ['notes','accords','brands','perfumers']) if(F[k].length) p.set(k, F[k].join(','));
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
+  if(F.say) p.set('say', F.say);
   for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
   p.set('sort', F.sort);
   p.set('limit', LIMIT);
@@ -425,6 +429,27 @@ function renderStaticChips(){
   chipRow($('chDay'), DAYPARTS.map(s => ({v:s, l:s === 'day' ? 'Daytime' : 'Night'})),
     v => F.daypart === v,
     v => { F.daypart = F.daypart === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  renderSayChips();
+}
+
+/* ---------- "People say" facet: most frequent community opinion phrases ---------- */
+let sayPhrases = null;
+function renderSayChips(){
+  const box = $('chSay');
+  if(!box) return;
+  if(!sayPhrases){
+    sayPhrases = Promise.all([
+      fetch('/api/opinion_phrases?kind=pros').then(r => r.json()),
+      fetch('/api/opinion_phrases?kind=cons').then(r => r.json())
+    ]).catch(() => null);
+  }
+  sayPhrases.then(res => {
+    if(!res || !Array.isArray(res[0])) return;
+    const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
+      .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
+    chipRow(box, items, v => F.say === v,
+      v => { F.say = (F.say === v ? '' : v); renderSayChips(); syncHash(); doSearch(true); });
+  });
 }
 
 /* ---------- suggest facets (notes/accords/brands/perfumers) ---------- */
@@ -556,6 +581,24 @@ function renderDetail(d){
         '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div>' + esc(n) + '</div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
   const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
   const perf = (p.perfumers || []).map(x => '<span class="chip">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
+  // "What people say" — community opinion phrases with vote bars (green pros / red cons)
+  const ops = d.opinions || {};
+  const opBar = (o, good) => {
+    const net = Math.max(1, (o.u || 0) - (o.d || 0));
+    const w = Math.min(100, Math.round(16 + 84 * Math.log(1 + net) / Math.log(401)));
+    const col = good ? '#4a9d6e' : '#c0564a';
+    return '<div style="display:flex;align-items:center;gap:9px;margin:5px 0">' +
+      '<span style="flex:1;font-size:13px;line-height:1.35">' + esc(o.t) + '</span>' +
+      '<span style="width:104px;height:7px;border-radius:4px;background:rgba(128,128,128,.18);overflow:hidden;flex:none">' +
+      '<span style="display:block;height:100%;width:' + w + '%;background:' + col + '"></span></span>' +
+      '<span style="flex:none;width:72px;text-align:right;font-size:11.5px;color:var(--muted)">▲' + fmt(o.u) +
+      (o.d ? ' ▼' + fmt(o.d) : '') + '</span></div>';
+  };
+  const opSec = ((ops.pros || []).length || (ops.cons || []).length)
+    ? '<div class="dsec"><h3>What people say</h3>' +
+      (ops.pros || []).map(o => opBar(o, true)).join('') +
+      (ops.cons || []).map(o => opBar(o, false)).join('') + '</div>'
+    : '';
   $('detail').innerHTML =
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
     '<button id="dClose" title="Close">×</button>' +
@@ -577,7 +620,7 @@ function renderDetail(d){
       histBox('Longevity', p.longevity_avg, p.longevity_hist, 5) +
       histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
       histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
-    '</div></div>' +
+    '</div></div>' + opSec +
     ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
     '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
       voteBars('Seasons', p.seasons, SEASONS) +
