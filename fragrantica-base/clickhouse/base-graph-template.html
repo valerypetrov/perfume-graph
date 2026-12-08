@@ -281,6 +281,8 @@ const tooltip = document.getElementById('tooltip');
 let W = 0, H = 0, dpr = 1;
 let nodes = [], edges = [], nodeById = {};
 let transform = {x:0, y:0, k:1};
+let target = {x:0, y:0, k:1};
+let camRAF = null, camAnimating = false;
 let alpha = 1, simRunning = false, firstLoad = true;
 const HUB_R = 1400;
 const hubs = {};
@@ -288,6 +290,31 @@ DIR_ORDER.forEach((d,i) => {
   const ang = (i/DIR_ORDER.length)*Math.PI*2 - Math.PI/2;
   hubs[d] = {x:Math.cos(ang)*HUB_R, y:Math.sin(ang)*HUB_R};
 });
+// Smooth camera: every view change eases toward `target` instead of jumping,
+// so zoom/fit/center glide. Pointer-pan stays 1:1 (direct) for responsiveness.
+function setCam(x, y, k, instant){
+  target.x = x; target.y = y; target.k = k;
+  if(instant){ transform.x = x; transform.y = y; transform.k = k; stopCam(); renderNow(); return; }
+  startCam();
+}
+function startCam(){
+  if(camRAF) return;
+  camAnimating = true;
+  const step = () => {
+    const e = 0.2;
+    transform.x += (target.x - transform.x)*e;
+    transform.y += (target.y - transform.y)*e;
+    transform.k += (target.k - transform.k)*e;
+    const done = Math.abs(target.x-transform.x) < 0.4 &&
+                 Math.abs(target.y-transform.y) < 0.4 &&
+                 Math.abs(target.k-transform.k) < 0.0015;
+    if(done){ transform.x = target.x; transform.y = target.y; transform.k = target.k; camRAF = null; camAnimating = false; }
+    else camRAF = requestAnimationFrame(step);
+    renderNow();
+  };
+  camRAF = requestAnimationFrame(step);
+}
+function stopCam(){ if(camRAF){ cancelAnimationFrame(camRAF); camRAF = null; } camAnimating = false; }
 function resize(){
   const r = canvas.parentElement.getBoundingClientRect();
   dpr = window.devicePixelRatio || 1;
@@ -312,7 +339,7 @@ function initGraph(vis, edg){
   const perDir = {};
   nodes = vis.map(p => {
     const o = old[p.id];
-    const n = {id:p.id, p, r:nodeR(p), dir:p.dir, x:0, y:0, vx:0, vy:0};
+    const n = {id:p.id, p, r:nodeR(p), dir:p.dir, x:0, y:0, vx:0, vy:0, ph:Math.random()*Math.PI*2};
     if(o){ n.x = o.x; n.y = o.y; }
     else { const d = p.dir; seatAt(n, (perDir[d]=(perDir[d]||0)+1)-1, d); }
     return n;
@@ -323,7 +350,7 @@ function initGraph(vis, edg){
   nodes.forEach(n => n.deg = deg[n.id]||0);
   alpha = Object.keys(old).length ? 0.4 : 1;
   if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
-  if(firstLoad){ fitView(); firstLoad = false; }
+  if(firstLoad){ fitView(true); firstLoad = false; }
   updateStats(vis, edges);
 }
 // Zoom-adaptive spread: as the user zooms in, the layout re-relaxes so nodes
@@ -404,6 +431,13 @@ function draw(){
   ctx.save();
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
+  // living drift: subtle per-node float (screen-constant) so the graph feels alive
+  const _now = performance.now();
+  const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
+  for(const n of nodes){
+    n.rx = n.x + Math.sin(_now*0.00052 + n.ph)*_dAmp;
+    n.ry = n.y + Math.cos(_now*0.00043 + n.ph*1.7)*_dAmp;
+  }
   const hov = state.hover;
   const neigh = new Set();
   if(hov){ neigh.add(hov); (adj[hov]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
@@ -439,7 +473,7 @@ function draw(){
     const key = hov ? (hi ? 'H' : 'L') + v : 'N' + v;
     let bt = eb.get(key);
     if(!bt){ bt = {v, hi, segs: []}; eb.set(key, bt); }
-    bt.segs.push(a.x, a.y, b.x, b.y);
+    bt.segs.push(a.rx, a.ry, b.rx, b.ry);
   }
   for(const bt of eb.values()){
     const alphaE = hov ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
@@ -452,10 +486,10 @@ function draw(){
   }
   // nodes — skip off-screen so high node counts stay fast
   for(const n of nodes){
-    const sx = n.x*transform.k + W/2 + transform.x, sy = n.y*transform.k + H/2 + transform.y;
+    const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
     ctx.globalAlpha = hov ? (neigh.has(n.id)?1:0.18) : 1;
-    ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7);
+    ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
     if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
     else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
@@ -489,7 +523,7 @@ function draw(){
     return b.p.votes - a.p.votes || b.r - a.r;
   });
   for(const n of prio){
-    const sx = n.x*transform.k + W/2 + transform.x, sy = n.y*transform.k + H/2 + transform.y;
+    const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id);
     let show;
@@ -501,19 +535,30 @@ function draw(){
     if(!show) continue;
     const label = n.p.name;
     const pad = 3*fs/11, hh = fs+4;
-    const y = n.y + n.r + fs*0.55 + hh/2;
+    const y = n.ry + n.r + fs*0.55 + hh/2;
     const w = ctx.measureText(label).width;
-    const rect = {x1:n.x-w/2-pad, y1:y-hh/2, x2:n.x+w/2+pad, y2:y+hh/2};
+    const rect = {x1:n.rx-w/2-pad, y1:y-hh/2, x2:n.rx+w/2+pad, y2:y+hh/2};
     if(!isFocus && overlaps(rect)) continue;
     placed.push(rect);
     ctx.globalAlpha = hov && !isFocus ? 0.15 : 1;
     ctx.fillStyle = 'rgba(14,17,22,0.75)';
     ctx.fillRect(rect.x1, rect.y1, rect.x2-rect.x1, rect.y2-rect.y1);
     ctx.fillStyle = '#dce3ec';
-    ctx.fillText(label, n.x, y+fs*0.35);
+    ctx.fillText(label, n.rx, y+fs*0.35);
     ctx.globalAlpha = 1;
   }
   ctx.restore();
+}
+// Idle "breathing": keep repainting with the drift offsets so the graph feels
+// alive, but yield to the simulation, camera easing and pointer interaction.
+let driftRAF = null, driftLast = 0;
+function driftLoop(){
+  driftRAF = null;
+  if(state.view === 'graph' && !simRunning && !camAnimating && !dragNode && !panning && state.hover == null){
+    const _t = performance.now();
+    if(_t - driftLast > 32){ driftLast = _t; draw(); }   // ~30fps idle breathing (cheap)
+  }
+  driftRAF = requestAnimationFrame(driftLoop);
 }
 
 // ---------- point cloud (all 140k) ----------
@@ -736,7 +781,9 @@ window.addEventListener('mousemove', e => {
       if(!simRunning){ simRunning = true; alpha = Math.max(alpha, 0.15); requestAnimationFrame(tick); }
       else alpha = Math.max(alpha, 0.15);
     } else if(panning){
-      transform.x += mx-lastM.mx; transform.y += my-lastM.my;
+      const dx = mx-lastM.mx, dy = my-lastM.my;
+      transform.x += dx; transform.y += dy;
+      target.x += dx; target.y += dy;   // keep target synced so easing doesn't fight pan
     }
     lastM = {mx, my};
     renderNow();
@@ -778,38 +825,31 @@ canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
-  const oldK = transform.k;
+  const oldK = target.k;
   const nk = Math.min(6, Math.max(0.08, oldK * (e.deltaY < 0 ? 1.12 : 0.89)));
-  transform.x = mx-W/2 - (mx-W/2-transform.x)*(nk/oldK);
-  transform.y = my-H/2 - (my-H/2-transform.y)*(nk/oldK);
-  transform.k = nk;
-  renderNow();
+  setCam(mx-W/2 - (mx-W/2-target.x)*(nk/oldK),
+         my-H/2 - (my-H/2-target.y)*(nk/oldK), nk);
   scheduleZoomRelayout();
 }, {passive:false});
 
 // ---------- view controls ----------
-function fitView(){
+function fitView(instant){
   if(state.view === 'cloud'){ fitCloud(); return; }
   if(!nodes.length) return;
   let minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9;
   for(const n of nodes){ minX=Math.min(minX,n.x-n.r-40); maxX=Math.max(maxX,n.x+n.r+40); minY=Math.min(minY,n.y-n.r-40); maxY=Math.max(maxY,n.y+n.r+40); }
   const k = Math.min(2.5, Math.max(0.05, Math.min(W/(maxX-minX), H/(maxY-minY))));
-  transform.k = k;
-  transform.x = -((minX+maxX)/2)*k;
-  transform.y = -((minY+maxY)/2)*k;
-  draw();
+  setCam(-((minX+maxX)/2)*k, -((minY+maxY)/2)*k, k, instant);
 }
 function centerOn(id){
   const n = nodeById[id]; if(!n) return;
-  const k = Math.max(transform.k, 1.0);
-  transform.k = k; transform.x = -n.x*k; transform.y = -n.y*k;
-  draw();
+  const k = Math.max(target.k, 1.0);
+  setCam(-n.x*k, -n.y*k, k);
 }
 function zoomBy(f){
-  const oldK = transform.k;
+  const oldK = target.k;
   const nk = Math.min(6, Math.max(0.08, oldK*f));
-  transform.x *= nk/oldK; transform.y *= nk/oldK; transform.k = nk;
-  renderNow();
+  setCam(target.x*nk/oldK, target.y*nk/oldK, nk);
   scheduleZoomRelayout();
 }
 document.getElementById('zIn').onclick = () => zoomBy(1.3);
@@ -1010,6 +1050,7 @@ function setView(v){
   if(v==='cloud'){
     ensureCloud(() => { if(state.view==='cloud' && !cloudFitted){ fitCloud(); cloudFitted = true; } });
   } else if(v==='graph'){
+    target.x = transform.x; target.y = transform.y; target.k = transform.k;
     draw();
   } else {
     renderTable();
@@ -1020,6 +1061,7 @@ function setView(v){
 buildSidebar();
 resize();
 applyFilters();
+driftLoop();
 // Cloud tab needs graph_server.py (serves /api/cloud). In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
 fetch('/api/snapshot').then(r => { if(r.ok) document.getElementById('tabCloud').style.display=''; }).catch(() => {});
