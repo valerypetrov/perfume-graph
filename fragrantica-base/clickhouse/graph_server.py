@@ -17,7 +17,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      notes = exact full-note matches OR-ed (chip multi-select).
                      gzip, small bounded cache.
   GET /api/note_perfumes?q=...&notes=...
-                     force-graph payload (nodes+edges) for note matches <= 1500.
+                     force-graph payload (nodes+edges) for note matches <= 5000.
   GET /search        perfume search page (browse UI: search + facets + detail).
   GET /api/facets    global facet lists (brands/notes/accords/perfumers/genders/dirs).
   GET /api/suggest?type=&q=
@@ -290,7 +290,7 @@ def get_random_perfume():
 def get_similar_batch(ids):
     """Top-4 reminds-neighbors for each of up to 50 perfumes — one pass over
     the edge table, powers the hover 'more like this' chips on search cards."""
-    ids = sorted({int(i) for i in ids if str(i).strip().isdigit()})[:50]
+    ids = sorted({int(i) for i in ids if _dig(str(i).strip())})[:50]
     if not ids:
         return {}
     idlist = ','.join(map(str, ids))
@@ -439,6 +439,12 @@ def _hl(s):
     return "unhex('" + s.encode('utf-8').hex() + "')"
 
 
+def _dig(s, n=10):
+    """True only for short digit strings (len<=n). Guards int() against giant
+    literals that break ClickHouse (Code 62) and 4300+ digit ValueError."""
+    return isinstance(s, str) and s.isdigit() and len(s) <= n
+
+
 def search_clauses(p):
     """WHERE clauses for the current filter set — shared by /api/search and
     /api/result_stats so histograms always describe exactly the shown results."""
@@ -476,12 +482,12 @@ def search_clauses(p):
         op = '=' if (p.get('daypart_not') or ['0'])[0] == '1' else '>'
         w.append(f"daypart['{dp}'] {op} 0")
     ymin, ymax = (p.get('ymin') or [''])[0], (p.get('ymax') or [''])[0]
-    if ymin.isdigit():
+    if _dig(ymin):
         w.append(f"year >= {int(ymin)}")
-    if ymax.isdigit():
+    if _dig(ymax):
         w.append(f"year <= {int(ymax)}")
     mv = (p.get('mv') or [''])[0]
-    if mv.isdigit():
+    if _dig(mv):
         w.append(f"ifNull(have,0)+ifNull(had,0)+ifNull(want,0) >= {int(mv)}")
     # "what people say" filter: say=<kind>:<phrase> — perfumes carrying this
     # community opinion phrase (top phrases come from /api/opinion_phrases)
@@ -508,17 +514,28 @@ def search_clauses(p):
     return w
 
 
+# shared by /api/search, /api/result_stats and /api/export.csv so the loved
+# ranking and every count derived from it describe the same set (>=3 opinions).
+_LOVED_JOIN = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) AS net"
+               " FROM perfume_opinions GROUP BY perfume_id HAVING count() >= 3) AS o"
+               " ON fragrances.id = o.perfume_id")
+
+
 def build_result_stats(p):
     """Year + rating histograms of the current result set (one request, two
-    cheap aggregate queries over the same WHERE as /api/search)."""
+    cheap aggregate queries over the same WHERE as /api/search). When sort=loved
+    the same opinion join applies, so the histograms describe exactly the ranked
+    result set and stay consistent with the /api/search total."""
     w = search_clauses(p)
+    sort_key = (p.get('sort') or ['rating'])[0]
     base = (' WHERE ' + ' AND '.join(w)) if w else ''
     extra = lambda cond: base + (' AND ' if base else ' WHERE ') + cond
-    total = ch(f"SELECT count() AS c FROM fragrances{base}")[0]['c']
-    yrs = ch(f"SELECT year AS y, count() AS c FROM fragrances"
+    join = _LOVED_JOIN if sort_key == 'loved' else ''
+    total = ch(f"SELECT count() AS c FROM fragrances{join}{base}")[0]['c']
+    yrs = ch(f"SELECT year AS y, count() AS c FROM fragrances{join}"
              f"{extra('year IS NOT NULL AND year > 1900 AND year <= 2100')}"
              " GROUP BY y ORDER BY y")
-    rts = ch(f"SELECT toInt32(rating_avg * 2) AS b, count() AS c FROM fragrances"
+    rts = ch(f"SELECT toInt32(rating_avg * 2) AS b, count() AS c FROM fragrances{join}"
              f"{extra('rating_avg IS NOT NULL')}"
              " GROUP BY b ORDER BY b")
     return {'total': total,
@@ -530,18 +547,15 @@ def build_search(p):
     w = search_clauses(p)
     sort_key = (p.get('sort') or ['rating'])[0]
     lim = (p.get('limit') or ['24'])[0]
-    limit = min(int(lim), 60) if lim.isdigit() else 24
+    limit = min(int(lim), 60) if _dig(lim) else 24
     off = (p.get('offset') or [''])[0]
-    offset = min(int(off), 100000) if off.isdigit() else 0
+    offset = min(int(off), 100000) if _dig(off) else 0
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     if sort_key == 'loved':
         # community verdict: net opinion score (up-down) over all reviews;
         # only perfumes with >= 3 opinions join the ranking
-        join = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) AS net"
-                " FROM perfume_opinions GROUP BY perfume_id HAVING count() >= 3) AS o"
-                " ON fragrances.id = o.perfume_id")
-        total = ch(f"SELECT count() AS c FROM fragrances{join}{where}")[0]['c']
-        rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
+        total = ch(f"SELECT count() AS c FROM fragrances{_LOVED_JOIN}{where}")[0]['c']
+        rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{_LOVED_JOIN}{where}"
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
         return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
@@ -722,9 +736,7 @@ def build_csv(p):
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
     if sort_key == 'loved':
-        join = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) AS net"
-                " FROM perfume_opinions GROUP BY perfume_id HAVING count() >= 3) AS o"
-                " ON fragrances.id = o.perfume_id")
+        join = _LOVED_JOIN
         order = 'o.net DESC, id ASC'
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
               f" ORDER BY {order} LIMIT 10000")
@@ -792,6 +804,9 @@ def cached(key, fn):
             return e[1]
     val = fn()
     with _cache_lock:
+        # bounded: user-controllable keys (nbr/sb/rs) must not grow without limit
+        while len(_cache) >= 512:
+            _cache.pop(min(_cache, key=lambda kk: _cache[kk][0]))
         _cache[key] = (now, val)
     return val
 
@@ -916,7 +931,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/neighbors':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]
-                if not pid.isdigit() or not (0 < int(pid) < 10**7):
+                if not _dig(pid) or not (0 < int(pid) < 10**7):
                     self._send(400, json.dumps({'error': 'bad id'}))
                 else:
                     self._send(200, json.dumps(cached('nbr' + pid,
@@ -954,7 +969,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/perfume':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]
-                if not pid.isdigit():
+                if not _dig(pid):
                     self._send(400, json.dumps({'error': 'bad id'}))
                 else:
                     d = get_perfume(int(pid))
@@ -991,7 +1006,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/path':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]
-                ok = (a.isdigit() and b.isdigit()
+                ok = (_dig(a) and _dig(b)
                       and 0 < int(a) < 10**7 and 0 < int(b) < 10**7)
                 if not ok:
                     self._send(400, json.dumps({'error': 'bad ids'}))
