@@ -187,21 +187,22 @@ def note_match_sql(q):
     tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
     if not tokens:
         return None
-    cond = ' OR '.join("positionCaseInsensitive(x, unhex('%s')) > 0"
-                       % t.encode('utf-8').hex() for t in tokens)
-    return f"arrayExists(x -> {cond}, {_NOTE_ARR})"
+    # intersection: a perfume must match EVERY token (one arrayExists each, AND-ed)
+    return ' AND '.join(
+        "arrayExists(x -> positionCaseInsensitive(x, unhex('%s')) > 0, %s)"
+        % (t.encode('utf-8').hex(), _NOTE_ARR) for t in tokens)
 
 
 def note_match_notes(sel):
-    """Chip multi-select: case-insensitive FULL-note matches, OR-ed across chips.
+    """Chip multi-select: case-insensitive FULL-note matches, INTERSECTED across chips (must carry EVERY note).
     Each chip is one note name — names may contain commas ('Cupuacu, Cupuassu'),
     so clients send repeated notes= params, never a comma-joined string."""
     notes = [n.strip()[:80] for n in sel if n and n.strip()][:8]
     if not notes:
         return None
-    cond = ' OR '.join("lowerUTF8(x) = lowerUTF8(unhex('%s'))"
-                       % n.encode('utf-8').hex() for n in notes)
-    return f"arrayExists(x -> {cond}, {_NOTE_ARR})"
+    return ' AND '.join(
+        "arrayExists(x -> lowerUTF8(x) = lowerUTF8(unhex('%s')), %s)"
+        % (n.encode('utf-8').hex(), _NOTE_ARR) for n in notes)
 
 
 def build_note_perfumes(q, sel=None):

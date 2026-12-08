@@ -283,9 +283,10 @@ function noteMatch(p){
 }
 function visiblePerfumes(){
   const q = state.q.toLowerCase();
+  const nm = state.noteMask;   // server match set (chips + free text); noteMatch only ever sees free text
   return (state.dyn ? state.dyn.perf : PERF).filter(p =>
     state.dirs.has(p.dir) && state.genders.has(p.gender) && state.eras.has(eraOf(p)) &&
-    (!q || (p.brand+' '+p.name).toLowerCase().includes(q)) && noteMatch(p));
+    (!q || (p.brand+' '+p.name).toLowerCase().includes(q)) && (nm ? nm[p.id] === 1 : noteMatch(p)));
 }
 function visibleEdges(visIds){
   const s = new Set(visIds);
@@ -1782,6 +1783,7 @@ function loadDynRows(q, qs, total, done){
       perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
       rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
     }));
+    perf.forEach(p => { byId[p.id] = p; });           // dyn nodes must be in byId: selectPerfume reads byId[id] and bails otherwise
     perf.forEach(p => state.eras.add(eraOf(p)));      // decades missing from the static set
     const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0)}));
     const jad = {};
