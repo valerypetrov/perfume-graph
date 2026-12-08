@@ -7,8 +7,9 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /              graph HTML. The force-graph payload (top-500 per direction +
                      "smells like" edges) is queried from ClickHouse and embedded
                      into base-graph-template.html (__DATA__), cached for TTL s.
-  GET /api/cloud     all 140k perfumes as compact columnar JSON (gzip), used by
-                     the point-cloud view; cached for TTL s.
+  GET /api/cloud     all 140k perfumes as compact columnar JSON (gzip) — nodes
+                     plus "smells like" edges (votes>=2) for the LOD graph view;
+                     cached for TTL s.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   clears the in-memory cache (next request recomputes).
 
@@ -91,6 +92,16 @@ SELECT id, brand, name, ifNull(year,0) year, gender, direction dir,
 FROM fragrances
 """
 
+# undirected "smells like" edges across the full 140k base (votes >= 2),
+# deduplicated to the strongest vote count per pair — powers LOD edge drawing.
+EDGE_ALL_SQL = """
+SELECT least(id, similar_id) AS a, greatest(id, similar_id) AS b,
+       max(up_votes + down_votes) AS v
+FROM fragrance_similar
+WHERE up_votes + down_votes >= 2
+GROUP BY a, b
+"""
+
 
 def build_force():
     """Return the force-graph payload {nodes, edges, urls, built}."""
@@ -141,9 +152,17 @@ def build_cloud():
         genders.append(GENDER_IDX.get(r['gender'], 2))
         ratings.append(round(r['rating'], 1))
         votes.append(r['votes'])
+    pos = {pid: i for i, pid in enumerate(ids)}
+    ea, eb, ev = [], [], []
+    for e in ch(EDGE_ALL_SQL):
+        ai, bi = pos.get(e['a']), pos.get(e['b'])
+        if ai is None or bi is None or ai == bi:
+            continue
+        ea.append(ai); eb.append(bi); ev.append(e['v'])
     return {'n': len(ids), 'ids': ids, 'names': names, 'brands': brands,
             'years': years, 'dirs': dirs, 'genders': genders,
-            'ratings': ratings, 'votes': votes}
+            'ratings': ratings, 'votes': votes,
+            'ea': ea, 'eb': eb, 'ev': ev}
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----

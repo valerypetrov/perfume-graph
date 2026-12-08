@@ -170,6 +170,8 @@ let cloudSelected = null;  // selected cloud point index
 let cloudVisCount = 0;
 let cloudFitted = false;
 const C_CELL = 64, C_HUB_R = 4200, C_SPACING = 6.2, C_GOLDEN = 2.39996321;
+const CLOUD_EDGE_CAP = 6000;   // LOD: draw "smells like" edges only below this many on-screen nodes
+let CLOUD_ADJ = null;          // node idx -> flat [neighborIdx, votes, ...], built on cloud load
 const GENDER_LIST = ['female', 'male', 'unisex'];
 let brandColorMap = null;
 
@@ -238,8 +240,9 @@ function buildSidebar(){
   });
   const eraRender = e2 => e2;
   buildChips('eras', ERAS, state.eras, eraRender);
-  document.getElementById('subnote').textContent =
-    `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
+  document.getElementById('subnote').textContent = state.view === 'cloud'
+    ? `All 140,228 perfumes (Fragrantica, snapshot ${DATA.built}) as a point cloud. Zoom into a cluster to reveal its "smells like" edges (≥2 votes).`
+    : `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
 }
 function buildLegend(vis){
   const html = [];
@@ -271,6 +274,7 @@ function buildLegendCloud(){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand</div>');
   }
   html.push('<div class="lrow" style="color:var(--muted)">position = direction cluster · votes toward the core</div>');
+  html.push('<div class="lrow"><span class="ln" style="background:#9eb2c7"></span>smells like (appears on zoom)</div>');
   document.getElementById('legend').innerHTML = html.join('');
 }
 
@@ -601,6 +605,7 @@ function computeCloudLayout(){
     const key = Math.floor(CX[i] / C_CELL) + ':' + Math.floor(CY[i] / C_CELL);
     let a = CGRID.get(key); if(!a){ a = []; CGRID.set(key, a); } a.push(i);
   }
+  if(CLOUD.ea) buildCloudAdj();   // pre-build LOD adjacency so zooming never hitches
 }
 function cloudVisible(i){
   if(!state.dirs.has(DIR_ORDER[CLOUD.dirs[i]])) return false;
@@ -637,6 +642,7 @@ function drawCloud(){
   const wx0 = (0 - W / 2 - tx) / k - 20 / k, wx1 = (W - W / 2 - tx) / k + 20 / k;
   const wy0 = (0 - H / 2 - ty) / k - 20 / k, wy1 = (H - H / 2 - ty) / k + 20 / k;
   const groups = {};                        // colorKey -> flat [x,y,...] screen coords
+  const visIdx = [];                        // on-screen node indices, for LOD edges
   let vis = 0;
   const cgx0 = Math.floor(wx0 / C_CELL), cgx1 = Math.floor(wx1 / C_CELL);
   const cgy0 = Math.floor(wy0 / C_CELL), cgy1 = Math.floor(wy1 / C_CELL);
@@ -649,11 +655,13 @@ function drawCloud(){
         if(!cloudVisible(i)) continue;
         const sx = CX[i] * k + tx + W / 2, sy = CY[i] * k + ty + H / 2;
         (groups[cloudColorKey(i)] = groups[cloudColorKey(i)] || []).push(sx, sy);
+        visIdx.push(i);
         vis++;
       }
     }
   }
   cloudVisCount = vis;
+  if(CLOUD.ea && vis && vis < CLOUD_EDGE_CAP) drawCloudEdges(visIdx, k, tx, ty);
   const ptSize = k > 2.5 ? 2.6 : (k > 0.8 ? 1.9 : 1.5);
   for(const key in groups){
     ctx.fillStyle = cloudColorVal(key);
@@ -671,6 +679,53 @@ function drawCloud(){
     ctx.lineWidth = 2.5; ctx.strokeStyle = '#5fb3b3'; ctx.stroke();
   }
   updateCloudStats();
+}
+// LOD "smells like" edges for the 140k cloud, built from CLOUD.ea/eb/ev.
+// Each edge is stroked once (from its lower-index endpoint), batched by votes.
+function buildCloudAdj(){
+  const n = CLOUD.n, ea = CLOUD.ea, eb = CLOUD.eb, ev = CLOUD.ev;
+  CLOUD_ADJ = new Array(n);
+  for(let i = 0; i < n; i++) CLOUD_ADJ[i] = [];
+  for(let e = 0; e < ea.length; e++){
+    const a = ea[e], b = eb[e], v = ev[e];
+    CLOUD_ADJ[a].push(b, v);
+    CLOUD_ADJ[b].push(a, v);
+  }
+}
+function drawCloudEdges(visIdx, k, tx, ty){
+  if(!CLOUD_ADJ) buildCloudAdj();
+  const visSet = new Set(visIdx);
+  const W2 = W / 2, H2 = H / 2;
+  const batches = {};
+  let drawn = 0;
+  const MAXDRAW = 25000;
+  const fade = Math.min(1, (CLOUD_EDGE_CAP - visIdx.length) / (CLOUD_EDGE_CAP * 0.5));
+  for(let t = 0; t < visIdx.length && drawn < MAXDRAW; t++){
+    const i = visIdx[t];
+    const adj = CLOUD_ADJ[i];
+    const ax = CX[i] * k + tx + W2, ay = CY[i] * k + ty + H2;
+    for(let q = 0; q < adj.length; q += 2){
+      const j = adj[q], v = adj[q + 1];
+      if(j < i || !visSet.has(j)) continue;
+      const bucket = v < 20 ? v : 20;
+      const arr = batches[bucket] || (batches[bucket] = []);
+      arr.push(ax, ay, CX[j] * k + tx + W2, CY[j] * k + ty + H2);
+      if(++drawn >= MAXDRAW) break;
+    }
+  }
+  ctx.lineWidth = 0.6;
+  for(const bucket in batches){
+    const v = +bucket;
+    const alpha = (0.05 + (v / 20) * 0.25) * fade;
+    ctx.strokeStyle = 'rgba(158,178,199,' + alpha.toFixed(3) + ')';
+    ctx.beginPath();
+    const a = batches[bucket];
+    for(let p = 0; p < a.length; p += 4){
+      ctx.moveTo(a[p], a[p + 1]);
+      ctx.lineTo(a[p + 2], a[p + 3]);
+    }
+    ctx.stroke();
+  }
 }
 function updateCloudStats(){
   document.getElementById('stats').textContent =
@@ -1048,7 +1103,7 @@ function setView(v){
     : 'wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit';
   buildSidebar();
   if(v==='cloud'){
-    ensureCloud(() => { if(state.view==='cloud' && !cloudFitted){ fitCloud(); cloudFitted = true; } });
+    ensureCloud(() => { if(state.view==='cloud'){ buildLegendCloud(); if(!cloudFitted){ fitCloud(); cloudFitted = true; } } });
   } else if(v==='graph'){
     target.x = transform.x; target.y = transform.y; target.k = transform.k;
     draw();
