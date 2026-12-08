@@ -1563,7 +1563,9 @@ function updateNoteStatus(){
   if(!state.noteQ){ el.style.display = 'none'; return; }
   el.style.display = '';
   let suf = '';
-  if(state.dyn) suf = ' — all shown in the graph';
+  if(state.dyn) suf = state.dynCapped
+    ? ` — showing the top ${state.dyn.perf.length.toLocaleString('en-US')} of ${state.noteCount.toLocaleString('en-US')} by votes`
+    : ' — all shown in the graph';
   else if(state.view === 'cloud' && state.noteCount) suf = ' — all shown in the cloud';
   else if(state.noteCount) suf = ' — graph shows the top-500-per-direction overlap (' + visiblePerfumes().length.toLocaleString('en-US') + ')';
   el.textContent = state.noteCount.toLocaleString('en-US') + ' perfumes match' + suf +
@@ -1579,8 +1581,9 @@ function applyNoteFilter(){
     return;
   }
   state.noteLoading = true; updateNoteStatus();
-  // chips = exact multi-select (notes=); free text = substring tokens (q=)
-  const qs = sel.length ? 'notes=' + encodeURIComponent(sel.join(','))
+  // chips = exact multi-select (repeated notes= params — note names may
+  // contain commas); free text = substring tokens (q=)
+  const qs = sel.length ? sel.map(n => 'notes=' + encodeURIComponent(n)).join('&')
                         : 'q=' + encodeURIComponent(q);
   fetch('/api/note_filter?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
@@ -1765,9 +1768,9 @@ function toggleNotesAll(){
     btn.textContent = 'Show top 12';
   }).catch(() => { btn.textContent = 'Show all notes'; });
 }
-const DYN_MAX = 1500;
+const DYN_MAX = 5000;
 function loadDynRows(q, qs, total, done){
-  state.dyn = null;
+  state.dyn = null; state.dynCapped = false;
   if(!total || total > DYN_MAX){ done(); return; }
   fetch('/api/note_perfumes?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
@@ -1785,6 +1788,7 @@ function loadDynRows(q, qs, total, done){
       (jad[e.a]=jad[e.a]||[]).push(e); (jad[e.b]=jad[e.b]||[]).push(e);
     });
     state.dyn = { perf, edges, adj: jad };
+    state.dynCapped = total > perf.length;   // server trimmed to its cap
     applyFilters(); updateNoteStatus();
     done();
   }).catch(() => done());

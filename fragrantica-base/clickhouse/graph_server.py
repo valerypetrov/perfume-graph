@@ -179,7 +179,7 @@ def build_note_filter(q, sel=None):
     return {'ids': ids, 'total': len(ids), 'maxId': max(ids) if ids else 0}
 
 
-DYN_MAX = 1500   # above this the force graph stays on the static top-500 subset
+DYN_MAX = 5000   # above this the force graph stays on the static top-500 subset
 
 
 def note_match_sql(q):
@@ -192,8 +192,10 @@ def note_match_sql(q):
 
 
 def note_match_notes(sel):
-    """Chip multi-select: case-insensitive FULL-note matches, OR-ed across chips."""
-    notes = [n.strip()[:40] for n in sel if n and n.strip()][:8]
+    """Chip multi-select: case-insensitive FULL-note matches, OR-ed across chips.
+    Each chip is one note name — names may contain commas ('Cupuacu, Cupuassu'),
+    so clients send repeated notes= params, never a comma-joined string."""
+    notes = [n.strip()[:80] for n in sel if n and n.strip()][:8]
     if not notes:
         return None
     cond = ' OR '.join("lowerUTF8(x) = lowerUTF8(unhex('%s'))"
@@ -904,12 +906,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/note_filter':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
-                sel = [s for s in (qs.get('notes') or [''])[0].split(',') if s.strip()][:8]
+                sel = [s for s in (qs.get('notes') or []) if s.strip()][:8]
                 self._send(200, get_note_filter_gz(q, sel or None), gzipped=True)
             elif path == '/api/note_perfumes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
-                sel = [s for s in (qs.get('notes') or [''])[0].split(',') if s.strip()][:8]
+                sel = [s for s in (qs.get('notes') or []) if s.strip()][:8]
                 self._send(200, get_note_perfumes_gz(q, sel or None), gzipped=True)
             elif path == '/api/neighbors':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
