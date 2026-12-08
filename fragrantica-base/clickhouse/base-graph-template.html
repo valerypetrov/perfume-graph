@@ -619,7 +619,7 @@ function buildCloudClusters(){
   NODE_CLUST = new Int32Array(n);
   for(const c of list){
     for(let m = 0; m < c.sorted.length; m++){       // popular toward the cluster core
-      const i = c.sorted[m], ang = m * C_GOLDEN, rad = C_EXP_SPACING * Math.sqrt(m + 0.6);
+      const i = c.sorted[m], ang = m * C_GOLDEN, rad = c.rad * Math.sqrt((m + 0.6) / c.count);
       NODE_CLUST[i] = c.idx;
       CX[i] = c.cx + Math.cos(ang) * rad;
       CY[i] = c.cy + Math.sin(ang) * rad;
