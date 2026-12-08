@@ -76,12 +76,40 @@ input:focus,select:focus{border-color:var(--accent)}
 .hst .bar{fill:var(--accent);opacity:.72}
 .hst .lb{font-size:9px;fill:var(--muted)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s;position:relative}
 .card:hover{border-color:var(--accent)}
 .mlt{display:none;flex-wrap:wrap;gap:4px;margin-top:6px}
 .card:hover .mlt,.card:focus-within .mlt{display:flex}
 .mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlt .chip .v{opacity:.55;margin-left:4px}
+.cmpAdd{position:absolute;top:6px;right:6px;z-index:2;font-size:13px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);opacity:0;transition:opacity .12s}
+.card:hover .cmpAdd{opacity:1}
+.cmpAdd.on{opacity:1;background:var(--sel);border-color:var(--sel);color:var(--sel-text)}
+#dCmp{position:absolute;top:12px;right:48px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#dCmp:hover{color:var(--text);background:var(--panel2)}
+#dCmp.on{color:var(--sel)}
+#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmpTray .slot .x{margin-left:6px;opacity:.6;cursor:pointer}
+#cmpTray .slot .x:hover{opacity:1;color:var(--bad)}
+#cmpGo{padding:5px 14px;border-radius:8px;border:1px solid var(--sel-border);background:var(--sel);color:var(--sel-text);font-weight:600;font-size:13px}
+#cmpGo:disabled{opacity:.45;cursor:default}
+#cmpClr{cursor:pointer;opacity:.6;padding:2px 4px}
+#cmpClr:hover{opacity:1;color:var(--bad)}
+#cmpOv{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:70;display:none;overflow-y:auto;padding:30px 14px}
+#cmpOv.open{display:block}
+#cmpBox{max-width:900px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
+#cmpClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#cmpClose:hover{color:var(--text);background:var(--panel2)}
+.cmpTable{width:100%;border-collapse:collapse;font-size:13px}
+.cmpTable th,.cmpTable td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.cmpTable th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;width:130px}
+.cmpTable .cname{font-weight:700;cursor:pointer}
+.cmpTable .cname:hover{color:var(--accent)}
+.cmpHist{display:flex;align-items:flex-end;gap:2px;height:34px}
+.cmpHist .hb{background:var(--accent);opacity:.75;border-radius:1px}
+.cmpSec{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.accShared{background:var(--sel);border-color:var(--sel);color:var(--sel-text);font-weight:600}
 .card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thumb{flex:0 0 56px;height:74px;border-radius:8px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .thumb svg{width:26px;height:34px;opacity:.5}
@@ -398,6 +426,7 @@ function cardHtml(p){
   const rt = p.rating != null ? '<span class="star">★</span> ' + (+p.rating).toFixed(2) : '—';
   const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
   return '<div class="card" tabindex="0" data-id="' + p.id + '">' +
+    '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">⚖</button>' +
     '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
       '<div class="cbrand">' + esc(p.brand) + '</div>' +
@@ -443,6 +472,8 @@ function renderGrid(reset){
   loadMlt(g);
 }
 $('grid').addEventListener('click', e => {
+  const ca = e.target.closest('.cmpAdd');
+  if(ca){ toggleCmp(+ca.dataset.cmp, ca.dataset.label); return; }
   const chip = e.target.closest('.mlt .chip');
   if(chip){ openDetail(+chip.dataset.nbr); return; }
   const c = e.target.closest('.card');
@@ -578,6 +609,8 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
 }
 $('resetAll').onclick = () => {
   resetF();
+  cmpState.ids = []; cmpState.labels = {};
+  renderCmpTray(); closeCmp();
   document.querySelectorAll('.sugin').forEach(i => { i.value = ''; });
   applyStateToUI(); syncHash(); doSearch(true);
 };
@@ -660,6 +693,7 @@ function renderDetail(d){
     : '';
   $('detail').innerHTML =
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
+    '<button id="dCmp" title="Add to compare">⚖</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand">' + esc(p.brand) + '</div>' +
@@ -698,6 +732,8 @@ function renderDetail(d){
   $('overlay').scrollTop = 0;
   fixLoadedImgs($('detail'));
   $('dClose').onclick = closeDetail;
+  $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
+  syncCmpMarks();
   $('dBack').onclick = () => { if(detailStack.length) openDetail(detailStack.pop(), true); };
   $('detail').querySelectorAll('.dsim .sc').forEach(el =>
     el.addEventListener('click', () => openDetail(+el.dataset.id)));
@@ -706,7 +742,7 @@ function renderDetail(d){
 }
 function closeDetail(){ $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null; }
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closePerfumer(); closeDetail(); } });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closeCmp(); closePerfumer(); closeDetail(); } });
 
 /* ---------- perfumer profile ---------- */
 function openPerfumer(name){
@@ -752,6 +788,117 @@ function openPerfumer(name){
   });
 }
 function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+
+/* ---------- compare mode (C7) ---------- */
+const cmpState = { ids: [], labels: {} };
+function toggleCmp(id, label){
+  if(label) cmpState.labels[id] = label;
+  const i = cmpState.ids.indexOf(id);
+  if(i >= 0) cmpState.ids.splice(i, 1);
+  else { cmpState.ids.push(id); if(cmpState.ids.length > 2) cmpState.ids.shift(); }
+  renderCmpTray();
+  syncCmpMarks();
+}
+function syncCmpMarks(){
+  document.querySelectorAll('.cmpAdd').forEach(b => b.classList.toggle('on', cmpState.ids.includes(+b.dataset.cmp)));
+  const dc = $('dCmp');
+  if(dc && curDetailId != null) dc.classList.toggle('on', cmpState.ids.includes(curDetailId));
+}
+function renderCmpTray(){
+  let t = $('cmpTray');
+  if(!t){
+    t = document.createElement('div'); t.id = 'cmpTray';
+    document.body.appendChild(t);
+    t.addEventListener('click', e => {
+      if(e.target.id === 'cmpClr'){
+        cmpState.ids = []; cmpState.labels = {};
+        renderCmpTray(); syncCmpMarks(); closeCmp(); return;
+      }
+      const x = e.target.closest('.slot .x');
+      if(x){ toggleCmp(+x.dataset.id); return; }
+      if(e.target.id === 'cmpGo' && cmpState.ids.length === 2) openCmp();
+    });
+  }
+  if(!cmpState.ids.length){ t.style.display = 'none'; t.innerHTML = ''; return; }
+  t.style.display = 'flex';
+  t.innerHTML = cmpState.ids.map(id =>
+      '<span class="slot">' + esc(cmpState.labels[id] || ('perfume #' + id)) +
+      '<span class="x" data-id="' + id + '">✕</span></span>').join('') +
+    '<button id="cmpGo"' + (cmpState.ids.length < 2 ? ' disabled' : '') + '>' +
+    (cmpState.ids.length < 2 ? 'pick one more…' : '⚖ Compare') + '</button>' +
+    '<span id="cmpClr" title="Clear">✕</span>';
+}
+function fetchPerf(id){
+  return fetch('/api/perfume?id=' + id).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => d.p);
+}
+function closeCmp(){ const ov = $('cmpOv'); if(ov) ov.classList.remove('open'); }
+function openCmp(){
+  let ov = $('cmpOv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'cmpOv';
+    ov.innerHTML = '<div id="cmpBox"><button id="cmpClose" title="Close">×</button><div id="cmpBody"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeCmp(); });
+    $('cmpClose').onclick = closeCmp;
+  }
+  ov.classList.add('open');
+  $('cmpBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">loading…</div>';
+  Promise.all([fetchPerf(cmpState.ids[0]), fetchPerf(cmpState.ids[1])])
+    .then(ps => renderCmp(ps[0], ps[1]))
+    .catch(e => { $('cmpBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>'; });
+}
+function cmpRow(label, va, vb){
+  return '<tr><th>' + label + '</th><td>' + va + '</td><td>' + vb + '</td></tr>';
+}
+function cmpHist(h){
+  const ents = Object.entries(h || {}).map(x => [parseFloat(x[0]), x[1]])
+    .filter(x => !isNaN(x[0])).sort((a, b) => a[0] - b[0]);
+  if(!ents.length) return '<span style="color:var(--muted)">no data</span>';
+  const max = Math.max.apply(null, ents.map(x => x[1]));
+  const bw = Math.max(7, Math.floor(170 / ents.length));
+  return '<div class="cmpHist" title="' + esc(ents.map(x => x[0] + '★: ' + x[1]).join(' · ')) + '">' +
+    ents.map(x => '<div class="hb" style="height:' + Math.max(2, Math.round(x[1] / max * 32)) + 'px;width:' + bw + 'px"></div>').join('') + '</div>';
+}
+function renderCmp(a, b){
+  const rt = p => p.rating != null
+    ? '★ ' + (+p.rating).toFixed(2) + ' <span style="color:var(--muted)">(' + fmt(p.rating_votes) + ' votes)</span>' : '—';
+  const accA = a.accords || [], accB = b.accords || [];
+  const setB = new Set(accB), setA = new Set(accA);
+  const shared = accA.filter(x => setB.has(x));
+  const onlyA = accA.filter(x => !setB.has(x));
+  const onlyB = accB.filter(x => !setA.has(x));
+  const chips = arr => arr.length ? arr.map(x => '<span class="chip">' + esc(x) + '</span>').join(' ')
+                                  : '<span style="color:var(--muted)">none</span>';
+  $('cmpBody').innerHTML =
+    '<h2 style="margin-bottom:14px">⚖ Compare</h2>' +
+    '<table class="cmpTable"><tr><th></th>' +
+      '<td class="cname" data-cid="' + a.id + '">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
+      '<td class="cname" data-cid="' + b.id + '">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
+    cmpRow('Year', a.year || 'n.d.', b.year || 'n.d.') +
+    cmpRow('Gender', esc(GENDER_EN[a.gender] || a.gender), esc(GENDER_EN[b.gender] || b.gender)) +
+    cmpRow('Direction', esc(DIR_EN[a.dir] || a.dir), esc(DIR_EN[b.dir] || b.dir)) +
+    cmpRow('Family', esc(a.family || '—'), esc(b.family || '—')) +
+    cmpRow('Rating', rt(a), rt(b)) +
+    cmpRow('Have / Had / Want', fmt(a.have) + ' / ' + fmt(a.had) + ' / ' + fmt(a.want),
+                                        fmt(b.have) + ' / ' + fmt(b.had) + ' / ' + fmt(b.want)) +
+    cmpRow('Longevity', bar('LNG', +a.longevity_avg, 5), bar('LNG', +b.longevity_avg, 5)) +
+    cmpRow('Sillage', bar('SIL', +a.sillage_avg, 4), bar('SIL', +b.sillage_avg, 4)) +
+    cmpRow('Price value', bar('VAL', +a.price_value_avg, 5), bar('VAL', +b.price_value_avg, 5)) +
+    cmpRow('Rating distribution', cmpHist(a.rating_hist), cmpHist(b.rating_hist)) +
+    '</table>' +
+    '<div style="margin-top:16px"><div class="cmpSec">Shared accords (' + shared.length + ')</div>' +
+      '<div class="chips">' + (shared.length ? shared.map(x => '<span class="chip accShared">' + esc(x) + '</span>').join(' ')
+                                              : '<span style="color:var(--muted)">none</span>') + '</div></div>' +
+    '<div class="row2" style="margin-top:12px">' +
+      '<div style="flex:1"><div class="cmpSec">Only in ' + esc((a.brand + ' ' + a.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyA) + '</div></div>' +
+      '<div style="flex:1"><div class="cmpSec">Only in ' + esc((b.brand + ' ' + b.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyB) + '</div></div>' +
+    '</div>';
+  $('cmpBody').querySelectorAll('.cname').forEach(el =>
+    el.onclick = () => { closeCmp(); openDetail(+el.dataset.cid); });
+}
 
 /* ---------- result histograms (C5) ---------- */
 function hsvg(pairs, w, h, fmtX){
