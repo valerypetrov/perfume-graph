@@ -36,6 +36,8 @@ canvas{display:block;width:100%;height:100%}
 #zoomctl button{width:34px;height:34px;border-radius:8px;background:rgba(22,27,35,.92);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
 #zoomctl button:hover{border-color:var(--accent)}
 #hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:rgba(14,17,22,.7);padding:4px 8px;border-radius:6px;z-index:4}
+#emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
+#emptyHint button{margin-top:10px;background:var(--panel2);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px}
 #tooltip{position:absolute;pointer-events:none;background:rgba(22,27,35,.96);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:none;max-width:300px;z-index:8}
 #tooltip b{font-size:13px}
 #tooltip .tm{color:var(--muted);font-size:11px;margin-top:2px}
@@ -118,6 +120,7 @@ tr.sel td{background:#22303c}
       <button id="zReset" title="Rebuild layout">⟲</button>
     </div>
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
+    <div id="emptyHint"></div>
     <div id="tooltip"></div>
     <div id="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <div id="details">
@@ -607,16 +610,21 @@ function driftLoop(){
 }
 
 // ---------- point cloud (all 140k) ----------
+let cloudPendingCbs = [];
 function ensureCloud(cb){
   if(cloudStatus === 'ready'){ cb(); return; }
-  if(cloudStatus === 'loading') return;
+  if(cloudStatus === 'loading'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
   fetch('/api/cloud')
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(c => { CLOUD = c; cloudStatus = 'ready'; computeCloudLayout(); cb(); })
+    .then(c => {
+      CLOUD = c; cloudStatus = 'ready'; computeCloudLayout();
+      const cbs = [cb].concat(cloudPendingCbs); cloudPendingCbs = [];
+      cbs.forEach(f => f());
+    })
     .catch(e => {
-      cloudStatus = 'error';
+      cloudStatus = 'error'; cloudPendingCbs = [];
       document.getElementById('stats').textContent =
         'cloud unavailable — serve this page via graph_server.py (it provides /api/cloud)';
     });
@@ -727,7 +735,7 @@ function drawCloud(){
         if(px < -M || px > W + M || py < -M || py > H + M) continue;
         (groups[cloudColorKey(i)] = groups[cloudColorKey(i)] || []).push(px, py);
         visIdx.push(i); vis++;
-        if(k > C_LABEL_K && lab < 22){ labelBuf.push([px, py, i]); lab++; }
+        if((k > C_LABEL_K || (state.noteMask && c.fcount <= 40)) && lab < 22){ labelBuf.push([px, py, i]); lab++; }
       }
     } else {                                       // zoomed out -> cluster blob
       blobs.push({ c, sx, sy, r: Math.max(7, Math.min(C_EXPAND_PX - 1, sr)) });
@@ -865,8 +873,26 @@ function pickCloud(mx, my){
 // Click a cluster blob -> ease the camera so its whole member cloud fills the view.
 function focusCluster(ci){
   const c = CLUSTERS && CLUSTERS[ci]; if(!c) return;
+  if(state.noteMask && c.fcount && c.fcount < c.count){ fitMaskedMembers(c); return; }
   const kFit = Math.min(CLOUD_KMAX, Math.max(0.05, (Math.min(W, H) * 0.46) / c.rad));
   setCam(-c.cx * kFit, -c.cy * kFit, kFit);
+}
+// Fit the camera to the masked (note-filtered) members of a cluster instead of its full blob.
+function fitMaskedMembers(c){
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cnt = 0;
+  for(const i of c.sorted){
+    if(!cloudVisible(i)) continue;
+    cnt++;
+    if(CX[i] < x0) x0 = CX[i];
+    if(CX[i] > x1) x1 = CX[i];
+    if(CY[i] < y0) y0 = CY[i];
+    if(CY[i] > y1) y1 = CY[i];
+  }
+  if(!cnt) return;
+  const bw = Math.max(x1 - x0, 40), bh = Math.max(y1 - y0, 40);
+  const kFit = Math.max(C_EXPAND_K * 1.35, (Math.min(W, H) * 0.42) / Math.max(bw, bh));
+  const k = Math.min(CLOUD_KMAX, kFit);
+  setCam(-(x0 + x1) / 2 * k, -(y0 + y1) / 2 * k, k);
 }
 // Nearest filter-passing cluster whose on-screen disk contains (mx,my); idx or null.
 function clusterAt(mx, my){
@@ -1209,6 +1235,7 @@ function applyNoteFilter(){
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false;
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
+    rescueForceEmpty();
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
@@ -1272,6 +1299,40 @@ function updateStats(vis, edg){
   document.getElementById('stats').textContent =
     `${vis.length} perfumes · ${edg.length} edges · ${votes.toLocaleString('en-US')} votes`;
 }
+function rescueFocusTopCluster(){
+  if(state.view !== 'cloud' || !CLUSTERS) return;
+  const c = CLUSTERS.filter(x => x.fcount > 0).sort((a, b) => b.fcount - a.fcount)[0];
+  if(c) focusCluster(c.idx);
+}
+function rescueToCloud(){
+  setView('cloud');
+  ensureCloud(rescueFocusTopCluster);
+}
+function rescueForceEmpty(){
+  if(state.view !== 'graph' || !state.noteMask || !state.noteCount) return;
+  if(visiblePerfumes().length > 0 || cloudStatus === 'error') return;
+  rescueToCloud();
+}
+function updateEmptyHint(){
+  const el = document.getElementById('emptyHint');
+  if(!el) return;
+  if(state.view !== 'graph' || visiblePerfumes().length > 0){ el.style.display = 'none'; return; }
+  const notes = state.noteMask && state.noteCount > 0;
+  if(!notes && !state.q){ el.style.display = 'none'; return; }
+  el.textContent = '';
+  const msg = document.createElement('div');
+  msg.textContent = notes
+    ? state.noteCount.toLocaleString('en-US') + ' of 140,228 perfumes match your notes filter — none are in the top-500-per-direction focus graph.'
+    : 'No perfumes match the current filters.';
+  el.appendChild(msg);
+  if(notes && cloudStatus !== 'error'){
+    const b = document.createElement('button');
+    b.textContent = 'Show them in the cloud';
+    b.onclick = rescueToCloud;
+    el.appendChild(b);
+  }
+  el.style.display = 'block';
+}
 function applyFilters(){
   if(state.view === 'cloud'){
     if(cloudStatus === 'ready'){ drawCloud(); buildLegendCloud(); }
@@ -1283,6 +1344,7 @@ function applyFilters(){
   initGraph(vis, edg);
   buildLegend(vis);
   renderTable();
+  updateEmptyHint();
 }
 document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim(); applyFilters(); });
 let noteDebounce = null;
@@ -1340,6 +1402,7 @@ function setView(v){
   } else {
     renderTable();
   }
+  updateEmptyHint();
 }
 
 // ---------- init ----------
