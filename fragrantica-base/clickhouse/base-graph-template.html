@@ -79,6 +79,10 @@ tr.sel td{background:#22303c}
       <div class="radios" id="genders"></div>
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
+      <div class="lbl">Notes</div>
+      <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
+      <div class="chips" id="noteChips"></div>
+      <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
       <div id="minVWrap">
         <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
         <input type="range" id="minV" min="2" max="30" value="2">
@@ -157,7 +161,8 @@ const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender =
 const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
   minV:2, colorMode:'dir', selected:null, hover:null, view:'graph',
-  sortKey:'votes', sortDir:-1
+  sortKey:'votes', sortDir:-1,
+  noteQ:'', noteMask:null, noteCount:0, noteLoading:false
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -190,11 +195,22 @@ const GENDER_LIST = ['female', 'male', 'unisex'];
 let brandColorMap = null;
 
 // ---------- helpers ----------
+function noteTokens(){ return state.noteQ.split(/[\s,]+/).filter(Boolean).map(t => t.toLowerCase()); }
+function noteStr(p){
+  if(p._ns === undefined) p._ns = (p.top+'|'+p.mid+'|'+p.base+'|'+p.flat).toLowerCase();
+  return p._ns;
+}
+function noteMatch(p){
+  const toks = noteTokens();
+  if(!toks.length) return true;
+  const s = noteStr(p);
+  return toks.every(t => s.includes(t));
+}
 function visiblePerfumes(){
   const q = state.q.toLowerCase();
   return PERF.filter(p =>
     state.dirs.has(p.dir) && state.genders.has(p.gender) && state.eras.has(eraOf(p)) &&
-    (!q || (p.brand+' '+p.name).toLowerCase().includes(q)));
+    (!q || (p.brand+' '+p.name).toLowerCase().includes(q)) && noteMatch(p));
 }
 function visibleEdges(visIds){
   const s = new Set(visIds);
@@ -234,7 +250,10 @@ function buildChips(elId, items, set, render){
 function buildSidebar(){
   const cnt = {};
   if(state.view === 'cloud' && cloudStatus === 'ready'){
-    for(let i = 0; i < CLOUD.n; i++){ const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1; }
+    for(let i = 0; i < CLOUD.n; i++){
+    if(state.noteMask && !state.noteMask[CLOUD.ids[i]]) continue;
+    const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1;
+  }
   } else {
     PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
   }
@@ -276,7 +295,10 @@ function buildLegend(vis){
 }
 function buildLegendCloud(){
   const cnt = {};
-  for(let i = 0; i < CLOUD.n; i++){ const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1; }
+  for(let i = 0; i < CLOUD.n; i++){
+    if(state.noteMask && !state.noteMask[CLOUD.ids[i]]) continue;
+    const d = DIR_ORDER[CLOUD.dirs[i]]; cnt[d] = (cnt[d]||0)+1;
+  }
   const html = [];
   if(state.colorMode === 'dir'){
     DIR_ORDER.filter(d => cnt[d]).forEach(d => {
@@ -612,7 +634,8 @@ function buildCloudClusters(){
       const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
       list.push({ idx: list.length, dir: d, gen: g, members, sorted,
         cx: hx + Math.cos(gAng) * C_SUB_R, cy: hy + Math.sin(gAng) * C_SUB_R,
-        count: members.length, rad: Math.min(C_EXP_SPACING * Math.sqrt(members.length), C_RAD_MAX) });
+        count: members.length, fcount: members.length,
+        rad: Math.min(C_EXP_SPACING * Math.sqrt(members.length), C_RAD_MAX) });
     }
   }
   CLUSTERS = list;
@@ -636,10 +659,22 @@ function computeCloudLayout(){
     let a = CGRID.get(key); if(!a){ a = []; CGRID.set(key, a); } a.push(i);
   }
   if(CLOUD.ea) buildCloudAdj();   // pre-build LOD adjacency so zooming never hitches
+  recomputeClusterCounts();       // honest blob counts if a note filter is already active
+}
+
+function recomputeClusterCounts(){
+  if(!CLUSTERS || !CLOUD) return;
+  for(const c of CLUSTERS){
+    if(!state.noteMask){ c.fcount = c.count; continue; }
+    let n = 0;
+    for(const i of c.members) if(state.noteMask[CLOUD.ids[i]]) n++;
+    c.fcount = n;
+  }
 }
 function cloudVisible(i){
   if(!state.dirs.has(DIR_ORDER[CLOUD.dirs[i]])) return false;
   if(!state.genders.has(GENDER_LIST[CLOUD.genders[i]])) return false;
+  if(state.noteMask && !state.noteMask[CLOUD.ids[i]]) return false;
   const y = CLOUD.years[i];
   if(!state.eras.has(y ? (Math.floor(y / 10) * 10) + 's' : '—')) return false;
   if(state.q){
@@ -676,6 +711,7 @@ function drawCloud(){
   for(const c of CLUSTERS){
     if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
     if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(state.noteMask && !c.fcount) continue;
     const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
     if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
     if(sr > C_EXPAND_PX && k > C_EXPAND_K){        // zoomed in -> reconstruct into nodes
@@ -710,7 +746,7 @@ function drawCloud(){
     if(b.r >= 15){
       ctx.fillStyle = '#e6edf5'; ctx.font = '600 11px system-ui,-apple-system,sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(b.c.count.toLocaleString('en-US'), b.sx, b.sy);
+      ctx.fillText((state.noteMask ? b.c.fcount : b.c.count).toLocaleString('en-US'), b.sx, b.sy);
     }
   }
   if(labelBuf.length) drawCloudLabels();
@@ -793,9 +829,13 @@ function drawCloudEdges(visIdx, k, tx, ty){
 }
 function updateCloudStats(){
   const nc = CLUSTERS ? CLUSTERS.length : 0;
-  const txt = cloudVisCount > 0
-    ? cloudVisCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') + ' perfumes visible · ' + nc + ' clusters'
-    : CLOUD.n.toLocaleString('en-US') + ' perfumes · ' + nc + ' clusters — zoom into one to expand';
+  let txt;
+  if(cloudVisCount > 0)
+    txt = cloudVisCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') + ' perfumes visible · ' + nc + ' clusters';
+  else if(state.noteMask)
+    txt = state.noteCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') + ' perfumes match notes · ' + nc + ' clusters';
+  else
+    txt = CLOUD.n.toLocaleString('en-US') + ' perfumes · ' + nc + ' clusters — zoom into one to expand';
   document.getElementById('stats').textContent = txt + ' · snapshot ' + DATA.built;
 }
 function pickCloud(mx, my){
@@ -1140,6 +1180,56 @@ function renderTable(){
   });
 }
 
+// ---------- notes filter ----------
+function updateNoteStatus(){
+  const el = document.getElementById('noteStatus');
+  if(state.noteLoading){ el.style.display = ''; el.textContent = 'searching notes…'; return; }
+  if(!state.noteQ){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.textContent = state.noteCount.toLocaleString('en-US') + ' perfumes match' +
+    (state.noteCount ? '' : ' — try fewer or broader tokens');
+}
+function applyNoteFilter(){
+  const q = document.getElementById('noteQ').value.trim().slice(0, 200);
+  state.noteQ = q;
+  if(!q){
+    state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+    recomputeClusterCounts(); updateNoteStatus(); applyFilters();
+    return;
+  }
+  state.noteLoading = true; updateNoteStatus();
+  fetch('/api/note_filter?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
+    if(state.noteQ !== q) return;                     // a newer query won the race
+    const mask = new Uint8Array((d.maxId || 0) + 1);
+    for(const id of d.ids) mask[id] = 1;
+    state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false;
+    recomputeClusterCounts(); updateNoteStatus(); applyFilters();
+  }).catch(() => {
+    if(state.noteQ !== q) return;
+    state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
+  });
+}
+function buildNoteChips(){
+  fetch('/api/notes').then(r => r.json()).then(list => {
+    const el = document.getElementById('noteChips');
+    if(!el || !Array.isArray(list) || !list.length) return;
+    el.innerHTML = '';
+    list.slice(0, 12).forEach(it => {
+      const c = document.createElement('span');
+      c.className = 'chip';
+      const k = it.c >= 1000 ? (it.c / 1000).toFixed(1) + 'k' : it.c;
+      c.innerHTML = it.note + ' <span style="opacity:.55">' + k + '</span>';
+      c.title = it.c.toLocaleString('en-US') + ' perfumes';
+      c.onclick = () => {
+        const inp = document.getElementById('noteQ');
+        inp.value = inp.value.trim().toLowerCase() === it.note.toLowerCase() ? '' : it.note;
+        applyNoteFilter();
+      };
+      el.appendChild(c);
+    });
+  }).catch(() => {});   // static hosting: no server, chips stay hidden
+}
+
 // ---------- stats / filters ----------
 function updateStats(vis, edg){
   const votes = vis.reduce((s,p) => s+p.votes, 0);
@@ -1159,6 +1249,13 @@ function applyFilters(){
   renderTable();
 }
 document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim(); applyFilters(); });
+let noteDebounce = null;
+document.getElementById('noteQ').addEventListener('input', () => {
+  clearTimeout(noteDebounce); noteDebounce = setTimeout(applyNoteFilter, 450);
+});
+document.getElementById('noteQ').addEventListener('keydown', e => {
+  if(e.key === 'Enter'){ clearTimeout(noteDebounce); applyNoteFilter(); }
+});
 document.getElementById('minV').addEventListener('input', e => {
   state.minV = +e.target.value;
   document.getElementById('minVVal').textContent = e.target.value;
@@ -1170,6 +1267,9 @@ document.getElementById('colorMode').addEventListener('change', e => {
 });
 document.getElementById('resetAll').onclick = () => {
   state.q = ''; state.minV = 2; state.selected = null;
+  state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+  document.getElementById('noteQ').value = '';
+  updateNoteStatus(); recomputeClusterCounts();
   cloudSelected = null; cloudHover = null;
   state.dirs = new Set(DIR_ORDER);
   state.genders = new Set(GENDERS);
@@ -1214,6 +1314,7 @@ driftLoop();
 // Cloud tab needs graph_server.py (serves /api/cloud). In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
 fetch('/api/snapshot').then(r => { if(r.ok) document.getElementById('tabCloud').style.display=''; }).catch(() => {});
+buildNoteChips();
 </script>
 </body>
 </html>

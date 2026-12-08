@@ -30,7 +30,8 @@ links, and community vote counts (have/had/want).
    (votes ≥ 2).
 5. **`clickhouse/graph_server.py`** — the **live graph server**: queries ClickHouse for the
    force-graph payload and the full 140k cloud (nodes + 429k "smells like" edges), and serves
-   the hybrid graph plus a JSON API (`/`, `/api/cloud`, `/api/snapshot`, `/api/refresh`). This
+   the hybrid graph plus a JSON API (`/`, `/api/cloud`, `/api/notes`, `/api/note_filter`,
+   `/api/snapshot`, `/api/refresh`). This
    is how the graph works with ClickHouse. Run `python3 graph_server.py [port]` (default 8090).
 
 ## clickhouse/
@@ -55,5 +56,11 @@ links, and community vote counts (have/had/want).
   graph only, no external dependencies).
 - The graph is built by olfactory directions and main accords (not individual notes): nodes
   are top perfumes by votes, edges are "smells like" links and shared accords.
-- The Cloud tab renders all 140,228 perfumes. "smells like" edges (≥2 votes) are drawn only
-  when you zoom into a cluster, so the full-base overview stays a clean point cloud.
+- The Cloud tab renders all 140,228 perfumes as 27 direction × gender clusters: labeled
+  blobs at overview zoom; clicking (or zooming into) a blob reconstructs it as a
+  constellation of its members with "smells like" edges (≥2 votes) and name labels — every
+  perfume is reachable without overloading the browser.
+- The sidebar **Notes** filter matches every query token (space- or comma-separated,
+  case-insensitive substring) against each perfume's top/middle/base notes; popular-note
+  chips are one-click suggestions. It applies to the force graph, the table, and the cloud
+  (blob labels, legend and stats reflect the filtered subset).

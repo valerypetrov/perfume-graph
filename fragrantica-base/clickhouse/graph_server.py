@@ -10,6 +10,11 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/cloud     all 140k perfumes as compact columnar JSON (gzip) — nodes
                      plus "smells like" edges (votes>=2) for the LOD graph view;
                      cached for TTL s.
+  GET /api/notes     top perfume notes by popularity (sidebar chip suggestions).
+  GET /api/note_filter?q=...
+                     ids of perfumes whose notes match ALL query tokens
+                     (case-insensitive substring over top/middle/base/flat notes);
+                     gzip, small bounded cache.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   clears the in-memory cache (next request recomputes).
 
@@ -25,6 +30,7 @@ import sys
 import os
 import threading
 import urllib.parse
+import re
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
@@ -101,6 +107,34 @@ FROM fragrance_similar
 WHERE up_votes + down_votes >= 2
 GROUP BY a, b
 """
+
+# ---- note filtering ----
+# top/middle/base(+flat) notes are Array(String); a perfume matches when EVERY
+# query token occurs (case-insensitive substring) in at least one of its notes.
+# Tokens go in as unhex('<hex>') literals — no quoting, no injection surface.
+_NOTE_ARR = "arrayConcat(top_notes, middle_notes, base_notes, flat_notes)"
+
+NOTE_TOP_SQL = f"""
+SELECT note, count() AS c
+FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)
+ARRAY JOIN ns AS note
+WHERE note != ''
+GROUP BY note
+ORDER BY c DESC
+LIMIT 24
+"""
+
+
+def build_note_filter(q):
+    tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
+    if not tokens:
+        return {'ids': [], 'total': 0, 'maxId': 0}
+    where = ' AND '.join(
+        "arrayExists(x -> positionCaseInsensitive(x, unhex('%s')) > 0, %s)"
+        % (t.encode('utf-8').hex(), _NOTE_ARR) for t in tokens)
+    rows = ch(f"SELECT id FROM fragrances WHERE {where}")
+    ids = [r['id'] for r in rows]
+    return {'ids': ids, 'total': len(ids), 'maxId': max(ids) if ids else 0}
 
 
 def build_force():
@@ -196,6 +230,26 @@ def get_cloud_gz():
     return cached('cloud_gz', _build)
 
 
+# user-typed note queries -> unbounded keys, so keep a small bounded gzip cache
+_note_cache = {}
+
+
+def get_note_filter_gz(q):
+    key = q.lower()
+    now = time.time()
+    with _cache_lock:
+        e = _note_cache.get(key)
+        if e and now - e[0] < TTL:
+            return e[1]
+    body = gzip.compress(json.dumps(build_note_filter(q),
+                                    separators=(',', ':')).encode('utf-8'), 6)
+    with _cache_lock:
+        while len(_note_cache) >= 16:
+            _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
+        _note_cache[key] = (now, body)
+    return body
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def _send(self, code, body, ctype='application/json', gzipped=False):
         if isinstance(body, str):
@@ -217,6 +271,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, get_force_html(), 'text/html; charset=utf-8')
             elif path == '/api/cloud':
                 self._send(200, get_cloud_gz(), gzipped=True)
+            elif path == '/api/notes':
+                self._send(200, json.dumps(cached('notes_top', lambda: ch(NOTE_TOP_SQL))))
+            elif path == '/api/note_filter':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                q = (qs.get('q') or [''])[0][:200]
+                self._send(200, get_note_filter_gz(q), gzipped=True)
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))
@@ -252,6 +312,10 @@ def prewarm():
         get_cloud_gz()
     except Exception as e:
         print('prewarm cloud warning:', e)
+    try:
+        cached('notes_top', lambda: ch(NOTE_TOP_SQL))
+    except Exception as e:
+        print('prewarm notes warning:', e)
 
 
 if __name__ == '__main__':
