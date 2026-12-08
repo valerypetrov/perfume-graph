@@ -11,7 +11,11 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden}
 #app{display:flex;height:100vh}
 #sidebar{width:305px;min-width:305px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column}
-#sidebar .inner{overflow-y:auto;padding:14px;flex:1}
+#sidebar .inner{overflow-y:auto;padding:14px;flex:1;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+#sidebar .inner::-webkit-scrollbar{width:8px}
+#sidebar .inner::-webkit-scrollbar-track{background:transparent}
+#sidebar .inner::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+#sidebar .inner::-webkit-scrollbar-thumb:hover{background:#3d4a5e}
 h1{font-size:15px;margin-bottom:2px}
 .sub{color:var(--muted);font-size:11px;margin-bottom:10px}
 .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:14px 0 6px}
@@ -82,6 +86,7 @@ tr.sel td{background:#22303c}
       <div class="lbl">Notes</div>
       <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
       <div class="chips" id="noteChips"></div>
+      <span class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</span>
       <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
       <div id="minVWrap">
         <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
@@ -1209,24 +1214,55 @@ function applyNoteFilter(){
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
   });
 }
+let notesTopList = null, notesAllList = null;
+function renderNoteChips(list){
+  const el = document.getElementById('noteChips');
+  if(!el) return;
+  el.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  list.forEach(it => {
+    const c = document.createElement('span');
+    c.className = 'chip';
+    const k = it.c >= 1000 ? (it.c / 1000).toFixed(1) + 'k' : it.c;
+    c.textContent = it.note + ' ';
+    const s = document.createElement('span');
+    s.style.opacity = '.55'; s.textContent = k;
+    c.appendChild(s);
+    c.title = it.c.toLocaleString('en-US') + ' perfumes';
+    c.onclick = () => {
+      const inp = document.getElementById('noteQ');
+      inp.value = inp.value.trim().toLowerCase() === it.note.toLowerCase() ? '' : it.note;
+      applyNoteFilter();
+    };
+    frag.appendChild(c);
+  });
+  el.appendChild(frag);
+}
+function toggleNotesAll(){
+  const btn = document.getElementById('notesAllBtn');
+  if(notesAllList){
+    notesAllList = null;
+    renderNoteChips(notesTopList.slice(0, 12));
+    btn.textContent = 'Show all notes';
+    return;
+  }
+  btn.textContent = 'loading…';
+  fetch('/api/notes?all=1').then(r => r.json()).then(list => {
+    notesAllList = list;
+    renderNoteChips(list);
+    btn.textContent = 'Show top 12';
+  }).catch(() => { btn.textContent = 'Show all notes'; });
+}
 function buildNoteChips(){
   fetch('/api/notes').then(r => r.json()).then(list => {
-    const el = document.getElementById('noteChips');
-    if(!el || !Array.isArray(list) || !list.length) return;
-    el.innerHTML = '';
-    list.slice(0, 12).forEach(it => {
-      const c = document.createElement('span');
-      c.className = 'chip';
-      const k = it.c >= 1000 ? (it.c / 1000).toFixed(1) + 'k' : it.c;
-      c.innerHTML = it.note + ' <span style="opacity:.55">' + k + '</span>';
-      c.title = it.c.toLocaleString('en-US') + ' perfumes';
-      c.onclick = () => {
-        const inp = document.getElementById('noteQ');
-        inp.value = inp.value.trim().toLowerCase() === it.note.toLowerCase() ? '' : it.note;
-        applyNoteFilter();
-      };
-      el.appendChild(c);
-    });
+    if(!Array.isArray(list) || !list.length) return;
+    notesTopList = list;
+    renderNoteChips(list.slice(0, 12));
+    const btn = document.getElementById('notesAllBtn');
+    if(btn){
+      btn.style.display = 'inline-block';
+      btn.onclick = toggleNotesAll;
+    }
   }).catch(() => {});   // static hosting: no server, chips stay hidden
 }
 

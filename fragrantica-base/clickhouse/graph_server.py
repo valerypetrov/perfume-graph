@@ -124,6 +124,16 @@ ORDER BY c DESC
 LIMIT 24
 """
 
+NOTE_ALL_SQL = f"""
+SELECT note, count() AS c
+FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)
+ARRAY JOIN ns AS note
+WHERE note != ''
+GROUP BY note
+ORDER BY c DESC
+LIMIT 5000
+"""
+
 
 def build_note_filter(q):
     tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
@@ -272,7 +282,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/cloud':
                 self._send(200, get_cloud_gz(), gzipped=True)
             elif path == '/api/notes':
-                self._send(200, json.dumps(cached('notes_top', lambda: ch(NOTE_TOP_SQL))))
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                all_notes = (qs.get('all') or ['0'])[0] == '1'
+                sql = NOTE_ALL_SQL if all_notes else NOTE_TOP_SQL
+                self._send(200, json.dumps(cached('notes_all' if all_notes else 'notes_top',
+                                                  lambda s=sql: ch(s))))
             elif path == '/api/note_filter':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
