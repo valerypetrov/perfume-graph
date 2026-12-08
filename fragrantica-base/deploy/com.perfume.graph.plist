@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.perfume.graph</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/python3</string>
+        <string>/Users/valerypetrov/workspace/fragrantica-base/clickhouse/graph_server.py</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/valerypetrov/workspace/fragrantica-base/clickhouse</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>StandardOutPath</key>
+    <string>/Users/valerypetrov/Library/Logs/perfume-graph.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/valerypetrov/Library/Logs/perfume-graph.log</string>
+</dict>
+</plist>

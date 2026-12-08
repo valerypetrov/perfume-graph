@@ -52,7 +52,10 @@ pros/cons phrases with up/down votes (imported into the separate `perfume_opinio
 `/api/perfumer?name=` (portfolio: stats, signature notes, top works) ·
 `/api/neighbors?id=` (on-demand graph expansion) · `/api/similar_batch?ids=` (top-4
 "smells like" neighbors for up to 50 perfumes) · `/api/random` (feeling lucky) ·
-`/api/lookup` (corpus-wide search fallback) · `/api/snapshot`, `/api/refresh`.
+`/api/lookup` (corpus-wide search fallback) · `/api/path?a=&b=` (shortest connection
+chain between two perfumes through the community graph, both edge kinds, both
+directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
+`/api/snapshot`, `/api/refresh`.
 
 ## clickhouse/
 
@@ -66,14 +69,17 @@ pros/cons phrases with up/down votes (imported into the separate `perfume_opinio
   search over brand/perfume/note; facets for gender, direction, season, occasion, family,
   collection, year range, min votes, min rating/longevity/sillage/price-value, notes/accords/
   brands/perfumers with autocomplete, and **"People say"** (top community pros/cons phrases
-  as one-click filters); 8 sorts including Bayesian top-rated (prior 500 votes toward the
-  base mean); year + rating **histograms of the current result set**; paginated card grid
+  as one-click filters); 9 sorts including Bayesian top-rated (prior 500 votes toward the
+  base mean) and **Community loved** (net opinion score across community reviews, ≥3
+  opinions); year + rating **histograms of the current result set**; paginated card grid
   with bottle images, hover **"more like this"** chips (top "smells like" neighbors) and a
   per-card **⚖ compare** button; detail modal with vote histograms, community
   seasons/occasion/gender, note pyramid, accords, perfumers (click → **perfumer profile**:
   stats, signature notes, top works), description, **"What people say"** pros/cons bars,
   "smells like" + "also liked" carousels; **compare mode** — pick any two perfumes for a
-  side-by-side table with rating-distribution histograms and shared/unique accords;
+  side-by-side table with rating-distribution histograms and shared/unique accords, plus a
+  🧭 **path finder** — BFS through the community graph showing how two perfumes are
+  connected (hop-by-hop chain, each node clickable);
   🎲 random perfume and keyboard shortcuts (`/` focus search, `r` random, Esc close).
   Filter state is shareable via the URL hash; light/dark theme is shared with the graph page;
   layout adapts to mobile (touch devices reveal hover-only controls).
@@ -126,3 +132,8 @@ pros/cons phrases with up/down votes (imported into the separate `perfume_opinio
   down_votes)`.
 - A **light/dark theme** toggle (☀/☾ beside the zoom controls) recolours the UI and the canvas;
   the choice persists in `localStorage`.
+- **macOS auto-start**: `deploy/com.perfume.graph.plist` is a LaunchAgent template
+  (KeepAlive + RunAtLoad, logs to `~/Library/Logs/perfume-graph.log`). Install with
+  `cp deploy/com.perfume.graph.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.perfume.graph.plist`.
+  ClickHouse itself is not managed by the agent — start it first (the server recovers
+  automatically once the database is reachable; `/api/health` reports the state).

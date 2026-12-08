@@ -23,7 +23,11 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      autocomplete for one facet (brands/notes/accords/perfumers).
   GET /api/search    search + filter + sort + paginate the full 140k base.
   GET /api/perfume?id=
-                     full detail row + "smells like" / "also liked" carousels.
+                    full detail row + "smells like" / "also liked" carousels.
+  GET /api/path?a=&b=
+                    shortest connection chain between two perfumes through the
+                    community graph (reminds + also_liked edges, both directions).
+  GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   clears the in-memory cache (next request recomputes).
 
@@ -45,6 +49,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
 SEARCH_TPL = os.path.join(BASE, 'search-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
+START_TS = time.time()
 
 # direction / gender are stored canonically (RU direction labels, EN gender);
 # the cloud payload ships them as small integer indices to keep the JSON compact.
@@ -508,13 +513,24 @@ def build_result_stats(p):
 
 def build_search(p):
     w = search_clauses(p)
-    where = (' WHERE ' + ' AND '.join(w)) if w else ''
-    total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
-    sort = SORT_SQL.get((p.get('sort') or ['rating'])[0], SORT_SQL['rating'])
+    sort_key = (p.get('sort') or ['rating'])[0]
     lim = (p.get('limit') or ['24'])[0]
     limit = min(int(lim), 60) if lim.isdigit() else 24
     off = (p.get('offset') or [''])[0]
     offset = min(int(off), 100000) if off.isdigit() else 0
+    where = (' WHERE ' + ' AND '.join(w)) if w else ''
+    if sort_key == 'loved':
+        # community verdict: net opinion score (up-down) over all reviews;
+        # only perfumes with >= 3 opinions join the ranking
+        join = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) AS net"
+                " FROM perfume_opinions GROUP BY perfume_id HAVING count() >= 3) AS o"
+                " ON fragrances.id = o.perfume_id")
+        total = ch(f"SELECT count() AS c FROM fragrances{join}{where}")[0]['c']
+        rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
+                  f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+    total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
+    sort = SORT_SQL.get(sort_key, SORT_SQL['rating'])
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
               f" ORDER BY {sort} LIMIT {limit} OFFSET {offset}")
     return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
@@ -617,6 +633,69 @@ def build_perfumer(name):
                f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
                f" GROUP BY x ORDER BY c DESC LIMIT 10")
     return {'name': name, 'stats': stats, 'notes': notes, 'perfumes': rows}
+
+
+# ---- community graph pathfinder (E5) ----
+# BFS over fragrance_similar in both directions (reminds + also_liked edges).
+# The graph is small-world (avg degree ~18, hubs in the thousands), so most
+# pairs connect within 2-3 hops; frontier and edge caps keep worst cases sane.
+_PATH_FRONTIER_CAP = 4000
+_PATH_EDGE_CAP = 250000
+
+
+def _path_nodes(ids):
+    rows = ch("SELECT id, brand, name, year, url, rating_avg AS rating,"
+              " ifNull(rating_votes,0) AS rvotes FROM fragrances"
+              f" WHERE id IN ({','.join(map(str, ids[:20]))})")
+    by = {r['id']: r for r in rows}
+    return [by[i] for i in ids if i in by]
+
+
+def build_path(a, b, depth=4):
+    if a == b:
+        return {'found': True, 'depth': 0, 'path': _path_nodes([a])}
+    parent = {a: None}          # id -> (prev_id, edge_kind)
+    frontier = [a]
+    found = None
+    for _ in range(depth):
+        if not frontier:
+            break
+        ids = ','.join(map(str, frontier[:_PATH_FRONTIER_CAP]))
+        rows = ch(f"SELECT id, similar_id, kind FROM fragrance_similar"
+                  f" WHERE id IN ({ids}) OR similar_id IN ({ids})"
+                  f" LIMIT {_PATH_EDGE_CAP}")
+        nxt = []
+        for r in rows:
+            s, t, k = r['id'], r['similar_id'], r['kind']
+            if s in parent and t not in parent:
+                parent[t] = (s, k)
+                if t == b:
+                    found = t
+                    break
+                nxt.append(t)
+            elif t in parent and s not in parent:
+                parent[s] = (t, k)
+                if s == b:
+                    found = s
+                    break
+                nxt.append(s)
+        if found is not None:
+            break
+        frontier = nxt[:_PATH_FRONTIER_CAP]
+    if found is None:
+        return {'found': False, 'depth': depth, 'path': [], 'reached': len(parent)}
+    chain, kinds, cur = [found], [], found
+    while parent[cur] is not None:
+        prev_id, kind = parent[cur]
+        chain.append(prev_id)
+        kinds.append(kind)
+        cur = prev_id
+    chain.reverse()
+    kinds.reverse()
+    nodes = _path_nodes(chain)
+    for i, nd in enumerate(nodes):
+        nd['via'] = kinds[i - 1] if i > 0 else ''
+    return {'found': True, 'depth': len(chain) - 1, 'path': nodes}
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----
@@ -813,6 +892,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(
                         _bounded('pf:' + name.lower(), TTL, lambda: build_perfumer(name)),
                         ensure_ascii=False))
+            elif path == '/api/path':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]
+                ok = (a.isdigit() and b.isdigit()
+                      and 0 < int(a) < 10**7 and 0 < int(b) < 10**7)
+                if not ok:
+                    self._send(400, json.dumps({'error': 'bad ids'}))
+                else:
+                    lo, hi = min(int(a), int(b)), max(int(a), int(b))
+                    self._send(200, json.dumps(
+                        _bounded('pth:%d:%d' % (lo, hi), TTL,
+                                 lambda: build_path(lo, hi)), ensure_ascii=False))
+            elif path == '/api/health':
+                t0 = time.time()
+                try:
+                    n = ch("SELECT count() AS c FROM fragrances")[0]['c']
+                    ok, err = True, ''
+                except Exception as e:
+                    n, ok, err = 0, False, str(e)[:200]
+                self._send(200, json.dumps({
+                    'ok': ok, 'rows': n, 'db_ms': int((time.time() - t0) * 1000),
+                    'uptime_s': int(time.time() - START_TS), 'error': err}))
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))
