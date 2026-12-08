@@ -531,6 +531,22 @@ def build_opinion_phrases(kind, limit=16):
               f" ORDER BY c DESC, u DESC LIMIT {int(limit)}")
 
 
+def build_perfumer(name):
+    """Perfumer profile: stats, signature notes, top-30 perfumes by rating votes."""
+    h = _hl(name[:60])
+    rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS rvotes,"
+              f" ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS votes, family, url"
+              f" FROM fragrances WHERE has(perfumers, {h})"
+              f" ORDER BY rating_votes DESC, id ASC LIMIT 30")
+    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
+               f" min(year) AS y0, max(year) AS y1"
+               f" FROM fragrances WHERE has(perfumers, {h}) AND rating_avg IS NOT NULL")[0]
+    notes = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+               f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
+               f" GROUP BY x ORDER BY c DESC LIMIT 10")
+    return {'name': name, 'stats': stats, 'notes': notes, 'perfumes': rows}
+
+
 # ---- in-memory cache (key -> (timestamp, value)) ----
 _cache = {}
 _cache_lock = threading.Lock()
@@ -701,6 +717,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps(
                     _bounded('op:' + kind, TTL, lambda: build_opinion_phrases(kind)),
                     ensure_ascii=False))
+            elif path == '/api/perfumer':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                name = (qs.get('name') or [''])[0].strip()[:60]
+                if not name:
+                    self._send(400, json.dumps({'error': 'bad name'}))
+                else:
+                    self._send(200, json.dumps(
+                        _bounded('pf:' + name.lower(), TTL, lambda: build_perfumer(name)),
+                        ensure_ascii=False))
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))

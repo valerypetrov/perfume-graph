@@ -148,6 +148,15 @@ input:focus,select:focus{border-color:var(--accent)}
 #dBack{position:absolute;top:12px;right:56px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
 #dBack:hover{color:var(--text);background:var(--panel2)}
 #dLoading{padding:60px 20px;text-align:center;color:var(--muted)}
+/* perfumer profile overlay */
+#pfOverlay{position:fixed;inset:0;z-index:90;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#pfBox{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+#pfBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
+#pfBox button:hover{border-color:var(--accent)}
+.pfRow{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px}
+.pfRow:hover{background:var(--row-hov,rgba(128,128,128,.08))}
+.pfRow .pfName{flex:1}
+.pfRow .pfMeta{color:var(--muted);font-size:11.5px;white-space:nowrap}
 @media (max-width:860px){#wrap{flex-direction:column}#rail{flex:0 0 auto;max-height:38vh;border-right:none;border-bottom:1px solid var(--border)}}
 @media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}}
 </style>
@@ -580,7 +589,7 @@ function renderDetail(d){
     : '<div class="pyr">' + [['Top', p.top_notes], ['Middle', p.middle_notes], ['Base', p.base_notes]].map(([t, ns]) =>
         '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div>' + esc(n) + '</div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
   const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
-  const perf = (p.perfumers || []).map(x => '<span class="chip">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
+  const perf = (p.perfumers || []).map(x => '<span class="chip" data-pf="' + esc(x) + '" style="cursor:pointer" title="Open perfumer profile">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
   // "What people say" — community opinion phrases with vote bars (green pros / red cons)
   const ops = d.opinions || {};
   const opBar = (o, good) => {
@@ -642,10 +651,57 @@ function renderDetail(d){
   $('dBack').onclick = () => { if(detailStack.length) openDetail(detailStack.pop(), true); };
   $('detail').querySelectorAll('.dsim .sc').forEach(el =>
     el.addEventListener('click', () => openDetail(+el.dataset.id)));
+  $('detail').querySelectorAll('[data-pf]').forEach(el =>
+    el.addEventListener('click', () => openPerfumer(el.dataset.pf)));
 }
 function closeDetail(){ $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null; }
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDetail(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closePerfumer(); closeDetail(); } });
+
+/* ---------- perfumer profile ---------- */
+function openPerfumer(name){
+  let ov = $('pfOverlay');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'pfOverlay';
+    ov.innerHTML = '<div id="pfBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closePerfumer(); });
+  }
+  $('pfBox').innerHTML = '<div id="dLoading">loading…</div>';
+  ov.style.display = 'block';
+  fetch('/api/perfumer?name=' + encodeURIComponent(name)).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
+    if(d.error) throw new Error(d.error);
+    const s = d.stats || {};
+    $('pfBox').innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+      '<h2 style="font-size:17px">Perfumer: ' + esc(d.name) + '</h2>' +
+      '<button id="pfClose">✕ close</button></div>' +
+      '<div style="color:var(--muted);font-size:12.5px;margin-bottom:14px">' +
+        fmt(s.n) + ' perfumes · avg ★ ' + (s.avg_r != null ? s.avg_r : '—') +
+        (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') + '</div>' +
+      ((d.notes || []).length
+        ? '<div style="margin-bottom:14px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Signature notes</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:5px">' +
+          d.notes.map(n => '<span class="chip">' + esc(n.n) + '<span class="cnt">' + fmt(n.c) + '</span></span>').join('') +
+          '</div></div>'
+        : '') +
+      '<div>' + (d.perfumes || []).map(p =>
+        '<div class="pfRow" data-id="' + p.id + '">' +
+        '<span class="pfName">' + esc(p.brand) + ' — <b>' + esc(p.name) + '</b>' +
+        (p.year ? ' <span style="color:var(--muted)">(' + p.year + ')</span>' : '') + '</span>' +
+        '<span class="pfMeta">' + (p.rating != null ? '★ ' + (+p.rating).toFixed(2) + ' · ' : '') + fmt(p.rvotes) + ' votes</span></div>').join('') + '</div>';
+    $('pfClose').onclick = closePerfumer;
+    $('pfBox').querySelectorAll('.pfRow').forEach(el =>
+      el.onclick = () => { closePerfumer(); openDetail(+el.dataset.id); });
+  }).catch(e => {
+    $('pfBox').innerHTML = '<p style="color:var(--muted)">Could not load profile: ' + esc(e.message || e) + '</p>' +
+      '<button id="pfClose" style="margin-top:10px">✕ close</button>';
+    const b = $('pfClose'); if(b) b.onclick = closePerfumer;
+  });
+}
+function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- init ---------- */
 readHash();
