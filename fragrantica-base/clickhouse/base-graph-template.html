@@ -71,6 +71,20 @@ tr.sel td{background:var(--row-sel)}
 #viewtabs{display:flex;gap:6px;margin-top:12px}
 #viewtabs button{flex:1;background:var(--panel2);border:1px solid var(--border);color:var(--muted);border-radius:7px;padding:6px;cursor:pointer;font-size:12px}
 #viewtabs button.on{border-color:var(--accent);color:var(--text)}
+#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:30;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.45);font-size:12.5px}
+#cmpTray .cmpSlot{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:4px 9px;cursor:pointer}
+#cmpTray .cmpSlot:hover{border-color:var(--accent)}
+#cmpTray button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
+#cmpTray button:hover{border-color:var(--accent)}
+#cmpOverlay{position:fixed;inset:0;z-index:80;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#cmpBox{max-width:880px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+#cmpBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
+#cmpBox button:hover{border-color:var(--accent)}
+.cmpTable{width:100%;border-collapse:collapse;font-size:12.5px}
+.cmpTable th,.cmpTable td{padding:6px 9px;border-bottom:1px solid var(--border);vertical-align:top;text-align:left}
+.cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
+.cmpTable th[scope=row]{font-weight:500;width:110px}
+.cmpTable td{white-space:normal}
 </style>
 </head>
 <body>
@@ -220,7 +234,7 @@ const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender =
 
 const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
-  minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false,
+  minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
   sortKey:'votes', sortDir:-1,
   noteQ:'', noteMask:null, noteCount:0, noteLoading:false, dyn:null
 };
@@ -1324,6 +1338,7 @@ function selectPerfume(id){
     <div class="sec"><h3>Smells like (by votes)</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
     <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
+    <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${p.perfumers}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${p.acc}</p></div>`:''}
@@ -1336,6 +1351,8 @@ function selectPerfume(id){
   });
   const expBtn = document.getElementById('detExpand');
   if(expBtn) expBtn.onclick = () => expandNode(p.id, expBtn);
+  const cmpBtn = document.getElementById('detCompare');
+  if(cmpBtn) cmpBtn.onclick = () => { toggleCompare(p.id); selectPerfume(p.id); };
   draw();
   renderTable();
 }
@@ -1344,6 +1361,97 @@ document.getElementById('detClose').onclick = () => {
   state.selected = null;
   draw(); renderTable();
 };
+
+// ---------- compare two perfumes side-by-side ----------
+(function initCompareUI(){
+  const tray = document.createElement('div'); tray.id = 'cmpTray'; document.body.appendChild(tray);
+  const ov = document.createElement('div'); ov.id = 'cmpOverlay';
+  ov.innerHTML = '<div id="cmpBox"></div>'; document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if(e.target === ov) closeCompare(); });
+})();
+const cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toggleCompare(id){
+  const i = state.compare.indexOf(id);
+  if(i >= 0) state.compare.splice(i, 1);
+  else { state.compare.push(id); if(state.compare.length > 2) state.compare.shift(); }
+  renderCmpTray();
+}
+function renderCmpTray(){
+  const t = document.getElementById('cmpTray');
+  if(!t) return;
+  if(!state.compare.length){ t.style.display = 'none'; t.innerHTML = ''; return; }
+  t.style.display = 'flex';
+  const slot = id => {
+    const p = byId[id];
+    return p ? `<span class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></span>` : '';
+  };
+  t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
+    state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
+    (state.compare.length === 2 ? '<button id="cmpGo" style="margin-left:6px">Compare</button>'
+                                 : '<span style="color:var(--muted);margin-left:6px">pick one more…</span>') +
+    '<button id="cmpClear" title="Clear" style="margin-left:4px">✕</button>';
+  t.querySelectorAll('.cmpSlot').forEach(el => el.onclick = () => toggleCompare(+el.dataset.id));
+  const go = document.getElementById('cmpGo'); if(go) go.onclick = openCompare;
+  document.getElementById('cmpClear').onclick = () => { state.compare = []; renderCmpTray(); };
+}
+function cmpRow(label, va, vb){
+  return `<tr><th scope="row">${label}</th><td>${va || '—'}</td><td>${vb || '—'}</td></tr>`;
+}
+async function openCompare(){
+  if(state.compare.length !== 2) return;
+  const [ia, ib] = state.compare;
+  const A = byId[ia], B = byId[ib];
+  if(!A || !B) return;
+  document.getElementById('cmpBox').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="font-size:17px">⚖ Side-by-side</h2>
+      <button id="cmpClose">✕ close</button>
+    </div>
+    <table class="cmpTable">
+      <tr><th></th><th>${cEsc(A.brand)} — <b>${cEsc(A.name)}</b></th><th>${cEsc(B.brand)} — <b>${cEsc(B.name)}</b></th></tr>
+      ${cmpRow('Year', A.year, B.year)}
+      ${cmpRow('Gender', GENDER_EN[A.gender] || A.gender, GENDER_EN[B.gender] || B.gender)}
+      ${cmpRow('Direction', `<span style="color:${dirColor(A.dir)}">●</span> ${DIR_EN[A.dir] || A.dir}`, `<span style="color:${dirColor(B.dir)}">●</span> ${DIR_EN[B.dir] || B.dir}`)}
+      ${cmpRow('Family', cEsc(A.family), cEsc(B.family))}
+      ${cmpRow('Rating', A.rating ? `★ ${A.rating} <span style="color:var(--muted)">(${(A.rvotes||0).toLocaleString('en-US')})</span>` : '', B.rating ? `★ ${B.rating} <span style="color:var(--muted)">(${(B.rvotes||0).toLocaleString('en-US')})</span>` : '')}
+      ${cmpRow('Votes', (A.votes||0).toLocaleString('en-US'), (B.votes||0).toLocaleString('en-US'))}
+      ${cmpRow('Have/Had/Want', `${(A.have||0).toLocaleString('en-US')} / ${(A.had||0).toLocaleString('en-US')} / ${(A.want||0).toLocaleString('en-US')}`, `${(B.have||0).toLocaleString('en-US')} / ${(B.had||0).toLocaleString('en-US')} / ${(B.want||0).toLocaleString('en-US')}`)}
+      ${cmpRow('Perfumers', cEsc(A.perfumers), cEsc(B.perfumers))}
+      ${cmpRow('Top notes', cEsc(A.top), cEsc(B.top))}
+      ${cmpRow('Heart', cEsc(A.mid), cEsc(B.mid))}
+      ${cmpRow('Base', cEsc(A.base), cEsc(B.base))}
+      ${cmpRow('Accords', cEsc(A.acc), cEsc(B.acc))}
+    </table>
+    <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>`;
+  document.getElementById('cmpOverlay').style.display = 'block';
+  document.getElementById('cmpClose').onclick = closeCompare;
+  try {
+    const [na, nb] = await Promise.all([
+      fetch('/api/neighbors?id=' + ia).then(r => r.json()),
+      fetch('/api/neighbors?id=' + ib).then(r => r.json())
+    ]);
+    const setB = new Set((nb.edges || []).map(e => e[1]));
+    const meta = {};
+    (na.nodes || []).forEach(n => meta[n[0]] = n);
+    (nb.nodes || []).forEach(n => { if(!meta[n[0]]) meta[n[0]] = n; });
+    const shared = (na.edges || []).filter(e => setB.has(e[1]) && e[1] !== ia && e[1] !== ib)
+      .sort((x, y) => (y[2]+y[3]) - (x[2]+x[3])).slice(0, 10);
+    const dna = document.getElementById('cmpDna');
+    if(!dna) return;
+    dna.innerHTML = shared.length
+      ? shared.map(e => { const m = meta[e[1]] || [];
+          return `<div class="simrow"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${e[2]} ▼${e[3]}</span></div>`; }).join('')
+      : '<p>No shared "smells like" neighbors in the top-30 lists of either perfume.</p>';
+  } catch(err){
+    const dna = document.getElementById('cmpDna');
+    if(dna) dna.textContent = 'failed to load shared neighbors: ' + err;
+  }
+}
+function closeCompare(){
+  const ov = document.getElementById('cmpOverlay');
+  if(ov) ov.style.display = 'none';
+}
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closeCompare(); });
 
 // ---------- table ----------
 const COLS = [
@@ -1688,6 +1796,7 @@ document.getElementById('colorMode').addEventListener('change', e => {
 });
 document.getElementById('resetAll').onclick = () => {
   state.q = ''; state.minV = 2; state.selected = null; state.bridges = false;
+  state.compare = []; renderCmpTray(); closeCompare();
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
