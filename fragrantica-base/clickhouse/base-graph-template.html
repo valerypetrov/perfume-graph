@@ -105,7 +105,7 @@ tr.sel td{background:var(--row-sel)}
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
       <div class="lbl">Notes</div>
-      <input type="text" id="noteQ" placeholder="e.g. rose oud — any token matches">
+      <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
       <div class="chips" id="noteChips"></div>
       <span class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</span>
       <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
@@ -279,7 +279,7 @@ function noteMatch(p){
   const toks = noteTokens();
   if(!toks.length) return true;
   const s = noteStr(p);
-  return toks.some(t => s.includes(t));   // multi-match: any token
+  return toks.every(t => s.includes(t));  // intersection: every token must match (mirrors server)
 }
 function visiblePerfumes(){
   const q = state.q.toLowerCase();
@@ -1306,7 +1306,7 @@ document.getElementById('q').addEventListener('keydown', e => {
 // ---------- details ----------
 function selectPerfume(id){
   state.selected = id;
-  const p = byId[id];
+  const p = byId[id] || (nodeById[id] && nodeById[id].p);   // fallback: node-carried perfume (dyn/expand sources)
   if(!p) return;
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').textContent = p.brand;
