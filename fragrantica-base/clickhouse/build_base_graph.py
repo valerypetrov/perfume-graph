@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ClickHouse (fragrantica) -> self-contained base-graph.html.
 
-Pulls the top-180 perfumes by community votes in each of the 9 directions,
+Pulls the top-500 perfumes by community votes in each of the 9 directions,
 plus "smells like" edges (votes >= 2, top-8 per perfume), deposits them into
 base-graph-template.html (the __DATA__ placeholder), writes
 clickhouse/base-graph.html and a copy into perfume-graph-dist/.
@@ -38,7 +38,7 @@ FROM (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
   FROM fragrances WHERE direction != ''
-) WHERE rk <= 180
+) WHERE rk <= 500
 """
 
 TOP_IDS_SQL = """
@@ -46,7 +46,7 @@ SELECT id FROM (
   SELECT id, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
   FROM fragrances WHERE direction != ''
-) WHERE rk <= 180
+) WHERE rk <= 500
 """
 
 EDGE_SQL = f"""

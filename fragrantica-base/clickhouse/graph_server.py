@@ -4,7 +4,7 @@
 The browser cannot talk to ClickHouse directly (CORS + exposing :8123 would let
 anyone run arbitrary queries), so this thin server sits in front and returns JSON:
 
-  GET /              graph HTML. The force-graph payload (top-180 per direction +
+  GET /              graph HTML. The force-graph payload (top-500 per direction +
                      "smells like" edges) is queried from ClickHouse and embedded
                      into base-graph-template.html (__DATA__), cached for TTL s.
   GET /api/cloud     all 140k perfumes as compact columnar JSON (gzip), used by
@@ -64,7 +64,7 @@ FROM (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
   FROM fragrances WHERE direction != ''
-) WHERE rk <= 180
+) WHERE rk <= 500
 """
 
 TOP_IDS_SQL = """
@@ -72,7 +72,7 @@ SELECT id FROM (
   SELECT id, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
   FROM fragrances WHERE direction != ''
-) WHERE rk <= 180
+) WHERE rk <= 500
 """
 
 EDGE_SQL = f"""

@@ -239,7 +239,7 @@ function buildSidebar(){
   const eraRender = e2 => e2;
   buildChips('eras', ERAS, state.eras, eraRender);
   document.getElementById('subnote').textContent =
-    `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-180 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
+    `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
 }
 function buildLegend(vis){
   const html = [];
@@ -427,19 +427,33 @@ function draw(){
     ctx.globalAlpha = 0.2; ctx.strokeStyle = dirColor(d); ctx.lineWidth = 1.2; ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  // edges
+  // edges — batched by (hover-state, votes): ~40 strokes/frame instead of one
+  // per edge. Identical look, far faster when the edge count is high.
   const zoomFade = Math.min(1, transform.k*1.2);
+  const eb = new Map();
   for(const e of edges){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
-    let alphaE = (0.05 + Math.min(e.v,40)/40*0.3) * zoomFade;
-    if(hov) alphaE = (e.a===hov || e.b===hov) ? 0.9 : 0.02;
-    ctx.strokeStyle = `rgba(120,160,170,${alphaE})`;
-    ctx.lineWidth = 0.4 + Math.min(e.v,40)/40*1.6;
-    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    const v = Math.min(e.v,40);
+    const hi = !!(hov && (e.a===hov || e.b===hov));
+    const key = hov ? (hi ? 'H' : 'L') + v : 'N' + v;
+    let bt = eb.get(key);
+    if(!bt){ bt = {v, hi, segs: []}; eb.set(key, bt); }
+    bt.segs.push(a.x, a.y, b.x, b.y);
   }
-  // nodes
+  for(const bt of eb.values()){
+    const alphaE = hov ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
+    ctx.strokeStyle = `rgba(120,160,170,${alphaE})`;
+    ctx.lineWidth = 0.4 + bt.v/40*1.6;
+    ctx.beginPath();
+    const s = bt.segs;
+    for(let i=0; i<s.length; i+=4){ ctx.moveTo(s[i], s[i+1]); ctx.lineTo(s[i+2], s[i+3]); }
+    ctx.stroke();
+  }
+  // nodes — skip off-screen so high node counts stay fast
   for(const n of nodes){
+    const sx = n.x*transform.k + W/2 + transform.x, sy = n.y*transform.k + H/2 + transform.y;
+    if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
     ctx.globalAlpha = hov ? (neigh.has(n.id)?1:0.18) : 1;
     ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
@@ -475,6 +489,8 @@ function draw(){
     return b.p.votes - a.p.votes || b.r - a.r;
   });
   for(const n of prio){
+    const sx = n.x*transform.k + W/2 + transform.x, sy = n.y*transform.k + H/2 + transform.y;
+    if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id);
     let show;
     if(hov) show = isFocus;
@@ -660,7 +676,7 @@ function selectCloudPoint(i){
   const inGraph = byId[CLOUD.ids[i]];
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>Community</h3><p>★ ${CLOUD.ratings[i] || '—'} · ${CLOUD.votes[i].toLocaleString('en-US')} votes</p></div>
-    <div class="sec"><p style="color:var(--muted);font-size:12px">Point cloud covers the full ${CLOUD.n.toLocaleString('en-US')}-perfume base.${inGraph ? ' This one is also in the Graph view (top-180) — full notes, accords and smells-like are there.' : ' Open it on Fragrantica for full notes and accords.'}</p></div>
+    <div class="sec"><p style="color:var(--muted);font-size:12px">Point cloud covers the full ${CLOUD.n.toLocaleString('en-US')}-perfume base.${inGraph ? ' This one is also in the Graph view (top-500) — full notes, accords and smells-like are there.' : ' Open it on Fragrantica for full notes and accords.'}</p></div>
     ${inGraph ? '<div class="sec"><button id="cloudToGraph" style="background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px">Open in Graph view</button></div>' : ''}
     <div class="sec"><p style="color:var(--muted);font-size:11px">id ${CLOUD.ids[i]} · <a href="${cloudUrl(i)}" target="_blank" style="color:var(--accent)">page on Fragrantica</a></p></div>`;
   const b = document.getElementById('cloudToGraph');
