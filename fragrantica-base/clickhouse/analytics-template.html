@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perfume Analytics — Fragrantica Graph</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252;
+--good:#6fae6f;--bad:#c0564a;--fem:#e07a9b;--male:#5b8dd6}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a;
+--good:#3f7d3f;--bad:#a03a30;--fem:#c0567f;--male:#3a6bb0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:22px 26px 10px}
+header h1{font-size:21px;margin:0}
+header .sub{color:var(--muted);font-size:13px}
+header nav{margin-left:auto;display:flex;gap:10px;align-items:center}
+header a{color:var(--accent);text-decoration:none;font-size:13px}
+header a:hover{text-decoration:underline}
+#themeBtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:8px;padding:4px 10px;cursor:pointer;font-size:14px}
+main{max-width:1080px;margin:0 auto;padding:6px 20px 60px}
+#grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){#grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px 20px;min-width:0}
+.card.wide{grid-column:1/-1}
+.card h2{font-size:15px;margin:0 0 3px}
+.card .hint{color:var(--muted);font-size:12px;margin-bottom:12px}
+svg text{fill:var(--muted);font-size:11px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 10px}
+.legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+/* ranked list rows */
+.row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:9px;margin:3px 0;
+text-decoration:none;color:var(--text);border:1px solid transparent}
+.row:hover{background:var(--panel2);border-color:var(--border)}
+.row .rk{width:20px;text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.row .nm{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm b{font-weight:600}
+.row .nm .br{color:var(--muted);font-size:11.5px}
+.row .tr{flex:none;width:120px;height:8px;background:var(--panel2);border-radius:5px;overflow:hidden}
+.row .fl{display:block;height:100%;background:var(--accent);border-radius:5px}
+.row .vl{flex:none;width:64px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;font-weight:600;
+background:var(--panel2);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.badge.gold{color:var(--star);border-color:var(--star)}
+.badge.teal{color:var(--accent);border-color:var(--accent)}
+.stat{font-variant-numeric:tabular-nums}
+#opinionCols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media(max-width:720px){#opinionCols{grid-template-columns:minmax(0,1fr)}}
+.colHead{font-size:12.5px;font-weight:600;margin:0 0 8px;display:flex;align-items:center;gap:6px}
+.colHead .dot{width:9px;height:9px;border-radius:50%}
+.opRow{display:flex;align-items:center;gap:8px;margin:4px 0}
+.opRow .tx{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opRow .tr{flex:none;width:90px;height:7px;background:var(--panel2);border-radius:4px;overflow:hidden}
+.opRow .fl{display:block;height:100%;border-radius:4px}
+.opRow .ct{flex:none;width:52px;text-align:right;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+#loading{padding:40px;text-align:center;color:var(--muted)}
+#err{color:var(--bad);padding:20px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 Perfume Analytics</h1>
+  <span class="sub" id="sub">crunching the catalog…</span>
+  <nav>
+    <a href="/">← Graph</a>
+    <a href="/search">Search</a>
+    <a href="/timeline">Timeline</a>
+    <button id="themeBtn" title="Light / dark theme">☀</button>
+  </nav>
+</header>
+<main>
+  <div id="err"></div>
+  <div id="loading">loading analytics…</div>
+  <div id="grid" style="display:none">
+    <div class="card" id="dirCard">
+      <h2>Olfactory direction mix</h2>
+      <div class="hint">how the whole catalog splits across the nine directions</div>
+      <div id="dirChart"></div>
+    </div>
+    <div class="card" id="trendCard">
+      <h2>Launches per decade</h2>
+      <div class="hint">stacked by community gender · hover a bar for detail</div>
+      <div class="legend">
+        <span><i style="background:var(--fem)"></i>female</span>
+        <span><i style="background:var(--male)"></i>male</span>
+        <span><i style="background:var(--good)"></i>unisex</span>
+      </div>
+      <div id="trendChart"></div>
+    </div>
+    <div class="card wide" id="wantCard">
+      <h2>Most wanted right now</h2>
+      <div class="hint">the community's wishlist, ranked by “want” votes — click to open in search</div>
+      <div id="wantList"></div>
+    </div>
+    <div class="card" id="beastCard">
+      <h2>Beast-mode performers</h2>
+      <div class="hint">long-lasting + strong sillage, with real ratings (≥50 votes)</div>
+      <div id="beastList"></div>
+    </div>
+    <div class="card" id="gemCard">
+      <h2>Hidden gems</h2>
+      <div class="hint">highly rated but low-visibility — Bayesian-shrunk score</div>
+      <div id="gemList"></div>
+    </div>
+    <div class="card wide" id="noseCard">
+      <h2>The noses behind the catalog</h2>
+      <div class="hint">most prolific perfumers · avg rating across their works</div>
+      <div id="noseList"></div>
+    </div>
+    <div class="card wide" id="opinionCard">
+      <h2>What people say</h2>
+      <div class="hint" id="opHint">the most-upvoted opinion phrases across the catalog</div>
+      <div id="opinionCols">
+        <div><div class="colHead"><span class="dot" style="background:var(--good)"></span>Most praised</div><div id="prosList"></div></div>
+        <div><div class="colHead"><span class="dot" style="background:var(--bad)"></span>Most criticized</div><div id="consList"></div></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+'use strict';
+const DIR_EN = {'восточный':'Oriental','цветочный':'Floral','фужерный':'Fougère','древесный':'Woody',
+'гурманский':'Gourmand','кожаный':'Leather','шипр':'Chypre','свежий':'Fresh','другое':'Other'};
+const DIR_COLOR = {'Oriental':'#e0b252','Floral':'#e07a9b','Fougère':'#6fae6f','Woody':'#a58a6f',
+'Gourmand':'#e08d6d','Leather':'#9b5a44','Chypre':'#5f8a8b','Fresh':'#56b7d6','Other':'#6b7280'};
+const $ = id => document.getElementById(id);
+const fmt = n => (n == null ? '—' : Number(n).toLocaleString('en-US'));
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function applyTheme(t){
+  document.body.classList.toggle('light', t === 'light');
+  $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+  try{ localStorage.setItem('pgTheme', t); }catch(e){}
+}
+let DATA = null;
+const searchUrl = p => '/search?q=' + encodeURIComponent((p.brand + ' ' + p.name).trim());
+const star = r => r == null ? '' : '⭐ ' + Number(r).toFixed(2);
+
+function renderDirs(){
+  const rows = DATA.directions, max = Math.max(...rows.map(d => d.n));
+  let s = '';
+  rows.forEach(d => {
+    const en = DIR_EN[d.dir] || d.dir, col = DIR_COLOR[en] || 'var(--accent)';
+    const pct = (d.n / max * 100).toFixed(1);
+    s += `<div class="opRow"><span class="tx" title="${esc(en)}">${esc(en)}</span>` +
+         `<span class="tr"><span class="fl" style="width:${pct}%;background:${col}"></span></span>` +
+         `<span class="ct">${fmt(d.n)}</span></div>`;
+  });
+  $('dirChart').innerHTML = s;
+}
+
+function renderTrends(){
+  const decs = DATA.launch_trends, W = 580, H = 210, PAD = 50;
+  const max = Math.max(...decs.map(d => d.n));
+  const bw = (W - PAD * 2) / decs.length;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  for(let g = 1; g <= 3; g++){
+    const y = H - 26 - (H - 56) * g / 3;
+    s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end" style="font-size:10px">${fmt(Math.round(max * g / 3))}</text>`;
+  }
+  decs.forEach((d, i) => {
+    const x = PAD + i * bw + bw * 0.18, w = bw * 0.64;
+    const tot = Math.max(2, (H - 56) * d.n / max);
+    const hf = tot * d.f / d.n, hm = tot * d.m / d.n, hu = tot - hf - hm;
+    let y = H - 26;
+    const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${d.d}s · ${fmt(d.n)} launches</title></rect>`; };
+    s += seg(hf, 'var(--fem)') + seg(hm, 'var(--male)') + seg(hu, 'var(--good)');
+    s += `<text x="${x + w/2}" y="${H - 11}" text-anchor="middle" style="font-size:8.5px">${d.d}s</text>`;
+  });
+  s += '</svg>';
+  $('trendChart').innerHTML = s;
+}
+
+function renderWanted(){
+  const rows = DATA.most_wanted, max = Math.max(...rows.map(r => r.want));
+  let s = '';
+  rows.forEach((r, i) => {
+    const pct = (r.want / max * 100).toFixed(1);
+    s += `<a class="row" href="${esc(searchUrl(r))}">` +
+         `<span class="rk">${i + 1}</span>` +
+         `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
+         `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
+         `<span class="vl">♥ ${fmt(r.want)}</span>` +
+         `<span class="badge gold">${star(r.rating)}</span></a>`;
+  });
+  $('wantList').innerHTML = s;
+}
+
+function renderBeasts(){
+  const rows = DATA.beast_modes;
+  let s = '';
+  rows.forEach((r, i) => {
+    s += `<a class="row" href="${esc(searchUrl(r))}">` +
+         `<span class="rk">${i + 1}</span>` +
+         `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
+         `<span class="badge teal">⏱ ${Number(r.lng).toFixed(1)}</span>` +
+         `<span class="badge teal">💨 ${Number(r.sil).toFixed(1)}</span>` +
+         `<span class="badge gold">${star(r.rating)}</span></a>`;
+  });
+  $('beastList').innerHTML = s;
+}
+
+function renderGems(){
+  const rows = DATA.hidden_gems;
+  let s = '';
+  rows.forEach((r, i) => {
+    s += `<a class="row" href="${esc(searchUrl(r))}">` +
+         `<span class="rk">${i + 1}</span>` +
+         `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
+         `<span class="badge gold">${star(r.rating)}</span>` +
+         `<span class="badge">bayes ${Number(r.bayes).toFixed(2)}</span>` +
+         `<span class="vl">${fmt(r.votes)} 👍</span></a>`;
+  });
+  $('gemList').innerHTML = s;
+}
+
+function renderNoses(){
+  const rows = DATA.top_perfumers, max = Math.max(...rows.map(r => r.n));
+  let s = '';
+  rows.forEach((r, i) => {
+    const pct = (r.n / max * 100).toFixed(1);
+    s += `<div class="row">` +
+         `<span class="rk">${i + 1}</span>` +
+         `<span class="nm"><b>${esc(r.p)}</b></span>` +
+         `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
+         `<span class="vl">${fmt(r.n)} works</span>` +
+         `<span class="badge gold">${star(r.avg_rating)}</span></div>`;
+  });
+  $('noseList').innerHTML = s;
+}
+
+function renderOpinions(){
+  const draw = (rows, el, col) => {
+    const max = Math.max(...rows.map(r => Math.abs(r.net)), 1);
+    let s = '';
+    rows.forEach(r => {
+      const pct = (Math.abs(r.net) / max * 100).toFixed(1);
+      s += `<div class="opRow"><span class="tx" title="${esc(r.text)}">${esc(r.text)}</span>` +
+           `<span class="tr"><span class="fl" style="width:${pct}%;background:${col}"></span></span>` +
+           `<span class="ct">${fmt(r.net)}</span></div>`;
+    });
+    $(el).innerHTML = s;
+  };
+  draw(DATA.opinion_pros, 'prosList', 'var(--good)');
+  draw(DATA.opinion_cons, 'consList', 'var(--bad)');
+}
+
+function render(){
+  renderDirs(); renderTrends(); renderWanted(); renderBeasts();
+  renderGems(); renderNoses(); renderOpinions();
+}
+
+fetch('/api/analytics').then(r => {
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}).then(d => {
+  DATA = d;
+  const total = d.directions.reduce((a, x) => a + x.n, 0);
+  const opN = d.opinion_pros.reduce((a, x) => a + x.n, 0) + d.opinion_cons.reduce((a, x) => a + x.n, 0);
+  $('sub').textContent = fmt(total) + ' fragrances · ' + fmt(opN) + ' opinion votes · catalog snapshot';
+  $('opHint').textContent = 'the most-upvoted opinion phrases — covers ' + fmt(opN) +
+    ' votes across rated fragrances';
+  $('loading').style.display = 'none';
+  $('grid').style.display = '';
+  render();
+}).catch(e => {
+  $('loading').style.display = 'none';
+  $('err').style.display = 'block';
+  $('err').textContent = 'failed to load analytics: ' + (e.message || e);
+});
+
+$('themeBtn').onclick = () =>
+  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
+applyTheme((() => { try{ return localStorage.getItem('pgTheme'); }catch(e){ return null; } })() || 'dark');
+</script>
+</body>
+</html>

@@ -52,6 +52,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
 SEARCH_TPL = os.path.join(BASE, 'search-template.html')
 TIMELINE_TPL = os.path.join(BASE, 'timeline-template.html')
+ANALYTICS_TPL = os.path.join(BASE, 'analytics-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
 
@@ -791,6 +792,47 @@ def build_timeline():
             'years': [[r['y'], r['n']] for r in years]}
 
 
+# ---- catalog analytics dashboard ----
+# Catalog-level aggregates ("what the world wears / wants / says") — the kind
+# of view no single platform ships. Cheap: ClickHouse pre-aggregates 140K rows
+# and `cached()` holds the JSON for the TTL.
+def build_analytics():
+    dirs = ch("SELECT toString(direction) AS dir, count() AS n FROM fragrances"
+              " GROUP BY dir ORDER BY n DESC")
+    wanted = ch("SELECT id, brand, name, ifNull(want,0) AS want, ifNull(have,0) AS have,"
+                " round(rating_avg,2) AS rating, ifNull(rating_votes,0) AS votes"
+                " FROM fragrances WHERE ifNull(want,0) > 0"
+                " ORDER BY want DESC, id ASC LIMIT 20")
+    gems = ch("SELECT id, brand, name, round(" + _SHRUNK + ",2) AS bayes,"
+              " round(rating_avg,2) AS rating, ifNull(rating_votes,0) AS votes"
+              " FROM fragrances WHERE ifNull(rating_votes,0) BETWEEN 15 AND 400"
+              "  AND ifNull(rating_avg,0) >= 4.0"
+              " ORDER BY bayes DESC, votes DESC LIMIT 20")
+    beasts = ch("SELECT id, brand, name, round(longevity_avg,2) AS lng,"
+                " round(sillage_avg,2) AS sil, round(rating_avg,2) AS rating,"
+                " ifNull(rating_votes,0) AS votes"
+                " FROM fragrances WHERE longevity_avg >= 4.0 AND sillage_avg >= 3.2"
+                "  AND ifNull(rating_votes,0) >= 50 AND ifNull(rating_avg,0) >= 4.0"
+                " ORDER BY (longevity_avg + sillage_avg) DESC, rating_votes DESC LIMIT 20")
+    noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
+               " round(avg(rating_avg),2) AS avg_rating, sum(ifNull(rating_votes,0)) AS votes"
+               " FROM fragrances WHERE notEmpty(perfumers) AND ifNull(rating_avg,0) > 0"
+               " GROUP BY p HAVING n >= 25 ORDER BY n DESC LIMIT 20")
+    pros = ch("SELECT text, sum(up_votes)-sum(down_votes) AS net,"
+              " sum(up_votes)+sum(down_votes) AS n FROM perfume_opinions"
+              " WHERE kind = 'pros' GROUP BY text ORDER BY net DESC LIMIT 24")
+    cons = ch("SELECT text, sum(up_votes)-sum(down_votes) AS net,"
+              " sum(up_votes)+sum(down_votes) AS n FROM perfume_opinions"
+              " WHERE kind = 'cons' GROUP BY text ORDER BY net DESC LIMIT 24")
+    trends = ch("SELECT intDiv(year,10)*10 AS d, count() AS n,"
+                " countIf(gender = 'female') AS f, countIf(gender = 'male') AS m,"
+                " countIf(gender = 'unisex') AS u FROM fragrances"
+                " WHERE year >= 1900 AND year <= 2027 GROUP BY d ORDER BY d")
+    return {'directions': dirs, 'most_wanted': wanted, 'hidden_gems': gems,
+            'beast_modes': beasts, 'top_perfumers': noses,
+            'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends}
+
+
 # ---- in-memory cache (key -> (timestamp, value)) ----
 _cache = {}
 _cache_lock = threading.Lock()
@@ -998,6 +1040,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/timeline':
                 self._send(200, json.dumps(cached('timeline', build_timeline),
                                            ensure_ascii=False))
+            elif path == '/analytics':
+                self._send(200, open(ANALYTICS_TPL, encoding='utf-8').read(),
+                           'text/html; charset=utf-8')
+            elif path == '/api/analytics':
+                self._send(200, json.dumps(cached('analytics', build_analytics),
+                                           ensure_ascii=False))
             elif path == '/api/export.csv':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 self._send(200, build_csv(qs), 'text/csv; charset=utf-8',
@@ -1068,6 +1116,10 @@ def prewarm():
         cached('facets', build_facets)
     except Exception as e:
         print('prewarm facets warning:', e)
+    try:
+        cached('analytics', build_analytics)
+    except Exception as e:
+        print('prewarm analytics warning:', e)
 
 
 if __name__ == '__main__':
