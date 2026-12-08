@@ -82,6 +82,7 @@ tr.sel td{background:var(--row-sel)}
       <a href="/search" style="display:inline-block;margin:2px 0 8px;font-size:12.5px;color:var(--accent)">Perfume search &amp; filters →</a>
       <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
+      <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
       <div class="lbl">Direction</div>
       <div class="chips" id="dirChips"></div>
       <div class="lbl">Gender</div>
@@ -208,7 +209,7 @@ const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender =
 
 const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
-  minV:2, colorMode:'dir', selected:null, hover:null, view:'graph',
+  minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false,
   sortKey:'votes', sortDir:-1,
   noteQ:'', noteMask:null, noteCount:0, noteLoading:false, dyn:null
 };
@@ -353,6 +354,10 @@ function buildLegend(vis){
   html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b"></span>smells like (votes)</div>');
   html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b;opacity:.4"></span>contested (more down-votes)</div>');
   html.push('<div class="lrow" style="color:var(--muted)">size = community votes</div>');
+  if(state.bridges){
+    const bd = computeBridges();
+    html.push(`<div class="lrow" style="font-size:10.5px;color:#e8c15a;margin-top:4px">⤨ gold ring = cross-direction votes · ${bd.crossEdges} bridge edges in view</div>`);
+  }
   document.getElementById('legend').innerHTML = html.join('');
 }
 function buildLegendCloud(){
@@ -451,7 +456,8 @@ function initGraph(vis, edg){
     return n;
   });
   nodeById = {}; nodes.forEach(n => nodeById[n.id] = n);
-  edges = edg.map(e => ({a:e.a, b:e.b, v:e.v}));
+  edges = edg.map(e => ({a:e.a, b:e.b, v:e.v, up:e.up||0, down:e.down||0}));
+  bridgeCacheKey = null;
   const deg = {}; edges.forEach(e => { deg[e.a]=(deg[e.a]||0)+1; deg[e.b]=(deg[e.b]||0)+1; });
   nodes.forEach(n => n.deg = deg[n.id]||0);
   alpha = Object.keys(old).length ? 0.4 : 1;
@@ -531,6 +537,31 @@ function convexHull(pts){
   const up = []; for(let i=p.length-1; i>=0; i--){ const q=p[i]; while(up.length>=2 && cr(up[up.length-2],up[up.length-1],q)<=0) up.pop(); up.push(q); }
   lo.pop(); up.pop(); return lo.concat(up);
 }
+// ---------- bridge mode: votes that cross direction clusters ----------
+// 62% of reminds-edges connect different directions — those are the "bridges"
+// between scent families. Bridge mode dims non-bridge nodes and rings the
+// bridges with gold proportional to cross-direction votes.
+let bridgeCacheKey = null, bridgeCacheData = null;
+function computeBridges(){
+  const key = edges.length + '|' + (edges.length ? edges[edges.length-1].a + '_' + edges[edges.length-1].b : '-');
+  if(bridgeCacheKey === key && bridgeCacheData) return bridgeCacheData;
+  const votes = new Map(), dirs = new Map();
+  let crossEdges = 0;
+  for(const e of edges){
+    const a = nodeById[e.a], b = nodeById[e.b];
+    if(!a || !b || a.dir === b.dir) continue;
+    const w = (e.up||0) + (e.down||0);
+    crossEdges++;
+    votes.set(e.a, (votes.get(e.a)||0)+w); votes.set(e.b, (votes.get(e.b)||0)+w);
+    for(const pair of [[e.a, b.dir],[e.b, a.dir]]){
+      let m = dirs.get(pair[0]); if(!m){ m = {}; dirs.set(pair[0], m); }
+      m[pair[1]] = (m[pair[1]]||0) + w;
+    }
+  }
+  bridgeCacheKey = key;
+  bridgeCacheData = {votes, dirs, crossEdges};
+  return bridgeCacheData;
+}
 function draw(){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
@@ -577,14 +608,16 @@ function draw(){
     const v = Math.min(e.v,40);
     const hi = !!(hov && (e.a===hov || e.b===hov));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
-    const key = (hov ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + v;
+    const cross = state.bridges && a.dir !== b.dir;  // bridge mode: only cross-dir edges matter
+    const key = (hov ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + v;
     let bt = eb.get(key);
-    if(!bt){ bt = {v, hi, dis, segs: []}; eb.set(key, bt); }
+    if(!bt){ bt = {v, hi, dis, cross, segs: []}; eb.set(key, bt); }
     bt.segs.push(a.rx, a.ry, b.rx, b.ry);
   }
   for(const bt of eb.values()){
     let alphaE = hov ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
     if(bt.dis) alphaE *= 0.4;
+    if(state.bridges && !bt.cross) alphaE *= 0.1;
     ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
     ctx.lineWidth = (0.4 + bt.v/40*1.6) * (bt.dis ? 0.75 : 1);
     ctx.beginPath();
@@ -593,12 +626,25 @@ function draw(){
     ctx.stroke();
   }
   // nodes — skip off-screen so high node counts stay fast
+  const bdBridges = state.bridges ? computeBridges() : null;
   for(const n of nodes){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
-    ctx.globalAlpha = hov ? (neigh.has(n.id)?1:0.18) : 1;
+    let na = hov ? (neigh.has(n.id)?1:0.18) : 1;
+    let cv = 0;
+    if(bdBridges){
+      cv = bdBridges.votes.get(n.id) || 0;
+      if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
+    }
+    ctx.globalAlpha = na;
     ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
+    if(cv > 0 && n.id !== state.selected){
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.6, 0, 7);
+      ctx.strokeStyle = '#e8c15a';
+      ctx.lineWidth = Math.min(3, 0.8 + Math.log2(1+cv)/2.2);
+      ctx.stroke();
+    }
     if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     ctx.globalAlpha = 1;
@@ -1237,8 +1283,18 @@ function selectPerfume(id){
     : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${p.top}</p>`:''}
        ${p.mid?`<p><b style="color:var(--muted)">Heart:</b> ${p.mid}</p>`:''}
        ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${p.base}</p>`:''}`;
+  let bridgeSec = '';
+  if(state.bridges){
+    const m = computeBridges().dirs.get(p.id);
+    if(m){
+      const rows = Object.entries(m).sort((x,y) => y[1]-x[1]).slice(0,6).map(([d,w]) =>
+        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${DIR_EN[d]||d} <b style="margin-left:auto">⚡${w}</b></div>`).join('');
+      bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
+    }
+  }
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>Smells like (by votes)</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
+    ${bridgeSec}
     <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${p.perfumers}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
@@ -1391,6 +1447,17 @@ async function luckyPerfume(){
   btn.disabled = false; btn.textContent = old;
 }
 document.getElementById('luckyBtn').addEventListener('click', luckyPerfume);
+document.getElementById('bridgeBtn').addEventListener('click', () => {
+  state.bridges = !state.bridges;
+  const b = document.getElementById('bridgeBtn');
+  const on = state.bridges;
+  b.style.borderColor = on ? '#e8c15a' : '';
+  b.style.color = on ? '#e8c15a' : '';
+  b.textContent = on ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
+  bridgeCacheKey = null;
+  buildLegend(visiblePerfumes());
+  if(state.view === 'graph') draw();
+});
 
 // ---------- on-demand expansion (satellites beyond the static subset) ----------
 // Click "Explore neighbors in the full corpus" in a perfume's detail panel:
@@ -1435,6 +1502,7 @@ async function expandNode(id, btn){
       edges.push(edge); ed++;
       (adj[a] = adj[a] || []).push(edge); (adj[b] = adj[b] || []).push(edge);
     });
+    bridgeCacheKey = null;
     alpha = Math.max(alpha, 0.6);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
@@ -1591,7 +1659,9 @@ document.getElementById('colorMode').addEventListener('change', e => {
   applyFilters();
 });
 document.getElementById('resetAll').onclick = () => {
-  state.q = ''; state.minV = 2; state.selected = null;
+  state.q = ''; state.minV = 2; state.selected = null; state.bridges = false;
+  { const bb = document.getElementById('bridgeBtn');
+    if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
   document.getElementById('noteQ').value = '';
   updateNoteStatus(); recomputeClusterCounts();
