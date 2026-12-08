@@ -206,6 +206,36 @@ def build_note_perfumes(q):
             'urls': urls, 'total': total, 'capped': total > DYN_MAX}
 
 
+def get_neighbors(pid):
+    """Top-30 reminds-neighbors of a perfume (any direction), for on-demand
+    graph expansion beyond the static top-500 subset."""
+    rows = ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down"
+              f" FROM fragrance_similar WHERE kind = 'reminds'"
+              f" AND (id = {pid} OR similar_id = {pid}) AND up_votes + down_votes >= 2")
+    best = {}
+    for e in rows:
+        other = e['similar_id'] if e['id'] == pid else e['id']
+        if other == pid:
+            continue
+        cur = best.get(other)
+        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+            best[other] = (e['up'], e['down'])
+    total = len(best)
+    items = sorted(best.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:30]
+    if not items:
+        return {'nodes': [], 'edges': [], 'urls': {}, 'total': 0}
+    idlist = ','.join(str(i) for i, _ in items)
+    nodes, urls = [], {}
+    for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
+        urls[str(r['id'])] = r['url']
+        nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
+                      r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
+                      r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
+                      r['votes'], r['descr']])
+    edges = [[pid, i, up, down] for i, (up, down) in items]
+    return {'nodes': nodes, 'edges': edges, 'urls': urls, 'total': total}
+
+
 def build_force():
     """Return the force-graph payload {nodes, edges, urls, built}."""
     rows = ch(TOP_SEL)
@@ -557,6 +587,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
                 self._send(200, get_note_perfumes_gz(q), gzipped=True)
+            elif path == '/api/neighbors':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not pid.isdigit() or not (0 < int(pid) < 10**7):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                else:
+                    self._send(200, json.dumps(cached('nbr' + pid,
+                                     lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
             elif path == '/api/facets':

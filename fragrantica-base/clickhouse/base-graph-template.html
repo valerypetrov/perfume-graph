@@ -547,7 +547,7 @@ function draw(){
   const neigh = new Set();
   if(hov){ neigh.add(hov); (srcAdj()[hov]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
   const byDir = {};
-  for(const n of nodes){ (byDir[n.dir] = byDir[n.dir] || []).push(n); }
+  for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
   for(const d in byDir){
     const arr = byDir[d];
@@ -1234,6 +1234,7 @@ function selectPerfume(id){
        ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${p.base}</p>`:''}`;
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>Smells like (by votes)</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
+    <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore beyond top-500</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${p.perfumers}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${p.acc}</p></div>`:''}
@@ -1244,6 +1245,8 @@ function selectPerfume(id){
   document.querySelectorAll('.simrow').forEach(el => {
     el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
   });
+  const expBtn = document.getElementById('detExpand');
+  if(expBtn) expBtn.onclick = () => expandNode(p.id, expBtn);
   draw();
   renderTable();
 }
@@ -1329,6 +1332,57 @@ function applyNoteFilter(){
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
   });
+}
+// ---------- on-demand expansion (satellites beyond the static top-500) ----------
+// Click "Explore beyond top-500" in a perfume's detail panel: live-fetch its
+// strongest reminds-neighbors and seat them as satellite nodes around it.
+// Satellites live only in the simulation arrays; any filter change / reset
+// rebuilds the graph and drops them (documented behavior).
+async function expandNode(id, btn){
+  if(btn.disabled) return;
+  btn.disabled = true; btn.textContent = '⋯ fetching neighbors…';
+  try{
+    const d = await (await fetch('/api/neighbors?id=' + id)).json();
+    const cx = nodeById[id];
+    if(!cx){ btn.textContent = 'node gone'; return; }
+    if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
+    if(DATA.urls && d.urls) Object.assign(DATA.urls, d.urls);
+    const havePair = new Set(edges.map(e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a));
+    let added = 0;
+    d.nodes.forEach((n, k) => {
+      const pid = n[0];
+      if(!byId[pid]){
+        byId[pid] = {id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
+          perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
+          rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]};
+      }
+      let nn = nodeById[pid];
+      if(!nn){
+        const p = byId[pid];
+        const ang = k * 2.39996, rad = 30 + 10 * Math.sqrt(k + 1);
+        nn = {id:pid, p, r:nodeR(p), dir:p.dir, x:cx.x + Math.cos(ang)*rad, y:cx.y + Math.sin(ang)*rad,
+              vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
+        nodes.push(nn); nodeById[pid] = nn; added++;
+      }
+    });
+    let ed = 0;
+    (d.edges || []).forEach(e => {
+      const a = e[0], b = e[1], up = e[2], down = e[3] || 0;
+      if(!nodeById[a] || !nodeById[b]) return;
+      const key = a < b ? a + '_' + b : b + '_' + a;
+      if(havePair.has(key)) return;
+      havePair.add(key);
+      const edge = {a, b, up, down, v:up + down, sat:true};
+      edges.push(edge); ed++;
+      (adj[a] = adj[a] || []).push(edge); (adj[b] = adj[b] || []).push(edge);
+    });
+    alpha = Math.max(alpha, 0.6);
+    if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
+    btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
+  }catch(err){
+    btn.textContent = 'expansion failed — tap to retry';
+    btn.disabled = false;
+  }
 }
 let notesTopList = null, notesAllList = null;
 function renderNoteChips(list){
