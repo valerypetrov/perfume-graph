@@ -6,3 +6,5 @@
 # collected comment data (grows large) - local only, not tracked
 /fragrantica-base/comments/comments.jsonl
 /fragrantica-base/comments/*.parquet
+/fragrantica-base/comments/scrape_state.json
+/fragrantica-base/comments/*.bak

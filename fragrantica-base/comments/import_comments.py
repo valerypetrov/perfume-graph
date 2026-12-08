@@ -46,6 +46,11 @@ def norm(rec, source):
         pid = int(rec.get("pid") or 0)
     except (TypeError, ValueError):
         pid = 0
+    rating = rec.get("rating")
+    try:
+        rating = int(rating) if rating not in (None, "") else None
+    except (TypeError, ValueError):
+        rating = None
     return {
         "comment_id": (rec.get("comment_id") or "").strip(),
         "pid": pid,
@@ -56,6 +61,8 @@ def norm(rec, source):
         "text": rec.get("text") or "",
         "avatar_url": (rec.get("avatar_url") or "").strip(),
         "gradient_class": (rec.get("gradient_class") or "").strip(),
+        "rating": rating,
+        "votes_json": rec.get("votes_json") or "",
         "source": source,
     }
 

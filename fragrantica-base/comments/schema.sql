@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS fragrantica_comments.comments
     text           String,                  -- full review body, UTF-8, no HTML
     avatar_url     String,
     gradient_class String,                  -- Fragrantica colour-badge CSS class
+    rating         Nullable(Int8),          -- reviewer numeric rating (NULL = unrated), from :perfume-votes
+    votes_json     String,                  -- full :perfume-votes JSON (longevity/sillage/seasons/gender/relation)
     source         LowCardinality(String),  -- fragdb | fragdb_sample | ru_corpus | scrape
     imported_at    DateTime DEFAULT now()
 )
