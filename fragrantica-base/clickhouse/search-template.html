@@ -42,7 +42,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .fhead .fclear:hover{color:var(--bad)}
 .fsec.has .fclear{display:block}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
-.chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;white-space:nowrap}
+.chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .chip:hover{border-color:var(--accent)}
 .chip.on{background:var(--sel);border-color:var(--sel);color:var(--sel-text);font-weight:600}
 .chip.on:hover{border-color:var(--sel-border)}
@@ -72,9 +72,11 @@ input:focus,select:focus{border-color:var(--accent)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s}
 .card:hover{border-color:var(--accent)}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thumb{flex:0 0 56px;height:74px;border-radius:8px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .thumb svg{width:26px;height:34px;opacity:.5}
-.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.thumb img.ld{opacity:1}
 .cinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .cbrand{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cname{font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -103,7 +105,8 @@ input:focus,select:focus{border-color:var(--accent)}
 .dhead{display:flex;gap:18px;margin-bottom:16px}
 .dthumb{flex:0 0 130px;height:172px;border-radius:10px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .dthumb svg{width:44px;height:58px;opacity:.5}
-.dthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.dthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.dthumb img.ld{opacity:1}
 .dtitle{flex:1;min-width:0}
 .dbrand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .dname{font-size:24px;font-weight:700;line-height:1.15;margin:2px 0 6px}
@@ -141,7 +144,12 @@ input:focus,select:focus{border-color:var(--accent)}
 .dfoot{margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .dfoot a.ext{padding:6px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);font-size:13px}
 .dfoot a.ext:hover{background:var(--accent);color:var(--on-accent)}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--tip-bg);border:1px solid var(--bad);color:var(--text);padding:9px 16px;border-radius:10px;font-size:13px;z-index:80;display:none;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#dBack{position:absolute;top:12px;right:56px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
+#dBack:hover{color:var(--text);background:var(--panel2)}
+#dLoading{padding:60px 20px;text-align:center;color:var(--muted)}
 @media (max-width:860px){#wrap{flex-direction:column}#rail{flex:0 0 auto;max-height:38vh;border-right:none;border-bottom:1px solid var(--border)}}
+@media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}}
 </style>
 </head>
 <body>
@@ -192,11 +200,12 @@ input:focus,select:focus{border-color:var(--accent)}
   <main id="main">
     <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span></div>
     <div id="grid"></div>
-    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.</div>
+    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
     <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
   </main>
 </div>
 <div id="overlay"><div id="detail"></div></div>
+<div id="toast"></div>
 
 <script>
 'use strict';
@@ -211,6 +220,8 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
+function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
+  season:'', daypart:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -225,6 +236,21 @@ function applyTheme(t, save){
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
 $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+/* apply the stored theme on load (the toggle only saves) */
+try { applyTheme(localStorage.getItem('pgTheme') === 'light' ? 'light' : 'dark', false); } catch(e) {}
+
+let toastTimer = null;
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4200);
+}
+/* fade bottle images in once decoded (cached images never fire load) */
+document.addEventListener('load', e => { const t = e.target; if(t && t.tagName === 'IMG') t.classList.add('ld'); }, true);
+function fixLoadedImgs(root){
+  root.querySelectorAll('img:not(.ld)').forEach(im => { if(im.complete && im.naturalWidth > 0) im.classList.add('ld'); });
+}
 
 /* ---------- hash state ---------- */
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
@@ -242,6 +268,8 @@ function syncHash(){
   const h = '#/?' + p.toString();
   if(location.hash !== h) history.replaceState(null, '', h);
 }
+const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
+const SORTS = ['rating','votes','popularity','year','name','longevity','sillage','price'];
 function readHash(){
   const m = location.hash.match(/^#\/\?(.*)$/);
   if(!m) return;
@@ -249,9 +277,28 @@ function readHash(){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
     if(v == null) continue;
-    F[k] = (k === 'genders' || k === 'dirs' || k === 'notes' || k === 'accords' || k === 'brands' || k === 'perfumers')
-      ? v.split(',').filter(Boolean) : v;
+    if(['genders','dirs','notes','accords','brands','perfumers'].includes(k)){
+      F[k] = v.split(',').filter(Boolean).slice(0, 12).map(s => s.slice(0, 60));
+    } else if(k === 'sort'){
+      F.sort = SORTS.includes(v) ? v : 'rating';
+    } else if(k === 'season'){
+      F.season = SEASONS.includes(v) ? v : '';
+    } else if(k === 'daypart'){
+      F.daypart = DAYPARTS.includes(v) ? v : '';
+    } else if(NUM_KEYS.includes(k)){
+      F[k] = /^\d+(\.\d+)?$/.test(v) ? v.slice(0, 8) : (DEFAULTS[k] || '');
+    } else {
+      F[k] = v.slice(0, 60);
+    }
   }
+}
+function applyStateToUI(){
+  $('q').value = F.q;
+  $('sort').value = F.sort;
+  $('mv').value = F.mv;
+  for(const id of NUM_KEYS) $(id).value = F[id] || '';
+  renderStaticChips();
+  for(const k in facetApis) facetApis[k].refresh();
 }
 
 /* ---------- search ---------- */
@@ -316,7 +363,7 @@ function bar(lbl, v, max){
 function cardHtml(p){
   const rt = p.rating != null ? '<span class="star">★</span> ' + (+p.rating).toFixed(2) : '—';
   const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
-  return '<div class="card" data-id="' + p.id + '">' +
+  return '<div class="card" tabindex="0" data-id="' + p.id + '">' +
     '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
       '<div class="cbrand">' + esc(p.brand) + '</div>' +
@@ -338,10 +385,17 @@ function renderGrid(reset){
     rendered += add.length;
     g.insertAdjacentHTML('beforeend', add.map(cardHtml).join(''));
   }
+  fixLoadedImgs(g);
 }
 $('grid').addEventListener('click', e => {
   const c = e.target.closest('.card');
   if(c) openDetail(+c.dataset.id);
+});
+$('grid').addEventListener('keydown', e => {
+  if(e.key === 'Enter' || e.key === ' '){
+    const c = e.target.closest('.card');
+    if(c){ e.preventDefault(); openDetail(+c.dataset.id); }
+  }
 });
 $('moreBtn').onclick = () => { offset = rows.length; doSearch(false); };
 
@@ -392,7 +446,7 @@ function makeFacet(kind, stateKey){
   sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; renderChips(); syncHash(); doSearch(true); };
   function add(v){
     if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
-    input.value = ''; closeDrop();
+    input.value = ''; closeDrop(); input.focus();
   }
   function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; }
   function renderDrop(){
@@ -439,14 +493,11 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
   $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
 }
 $('resetAll').onclick = () => {
-  F.q = ''; F.genders = []; F.dirs = []; F.notes = []; F.accords = []; F.brands = []; F.perfumers = [];
-  F.season = ''; F.daypart = ''; F.ymin = ''; F.ymax = ''; F.mv = '100'; F.mr = ''; F.ml = ''; F.ms = ''; F.mpv = ''; F.sort = 'rating';
-  $('q').value = ''; $('sort').value = 'rating';
-  for(const id of ['ymin','ymax','mr','ml','ms','mpv']) $(id).value = '';
-  $('mv').value = '100';
-  for(const k in facetApis) facetApis[k].refresh();
-  renderStaticChips(); syncHash(); doSearch(true);
+  resetF();
+  document.querySelectorAll('.sugin').forEach(i => { i.value = ''; });
+  applyStateToUI(); syncHash(); doSearch(true);
 };
+$('emptyReset').onclick = () => $('resetAll').click();
 
 /* ---------- detail ---------- */
 function histBox(title, avg, hist, maxB, avgSuffix){
@@ -473,14 +524,29 @@ function simCard(s){
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
     (s.v != null ? '<div class="vt">★ ' + fmt(s.v) + ' votes</div>' : '') + '</div>';
 }
-function openDetail(id){
+let curDetailId = null;
+const detailStack = [];
+function openDetail(id, isBack){
+  const ov = $('overlay');
+  if(id === curDetailId && ov.classList.contains('open')) return;
+  if(!isBack && ov.classList.contains('open') && curDetailId != null){
+    detailStack.push(curDetailId);
+    if(detailStack.length > 20) detailStack.shift();
+  }
+  curDetailId = id;
+  $('detail').innerHTML = '<div id="dLoading">loading…</div>';
+  ov.classList.add('open'); ov.scrollTop = 0;
   fetch('/api/perfume?id=' + id).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(d => {
     if(d.error) throw new Error(d.error);
+    if(curDetailId !== id) return;
     renderDetail(d);
-  }).catch(e => { alert('Could not load perfume: ' + (e.message || e)); });
+  }).catch(e => {
+    closeDetail();
+    toast('Could not load perfume: ' + (e.message || e));
+  });
 }
 function renderDetail(d){
   const p = d.p;
@@ -491,6 +557,7 @@ function renderDetail(d){
   const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
   const perf = (p.perfumers || []).map(x => '<span class="chip">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
   $('detail').innerHTML =
+    '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand">' + esc(p.brand) + '</div>' +
@@ -527,20 +594,19 @@ function renderDetail(d){
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
   $('overlay').scrollTop = 0;
+  fixLoadedImgs($('detail'));
   $('dClose').onclick = closeDetail;
+  $('dBack').onclick = () => { if(detailStack.length) openDetail(detailStack.pop(), true); };
   $('detail').querySelectorAll('.dsim .sc').forEach(el =>
     el.addEventListener('click', () => openDetail(+el.dataset.id)));
 }
-function closeDetail(){ $('overlay').classList.remove('open'); }
+function closeDetail(){ $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null; }
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
 document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDetail(); });
 
 /* ---------- init ---------- */
 readHash();
-$('q').value = F.q;
-$('sort').value = F.sort;
-$('mv').value = F.mv;
-for(const id of ['ymin','ymax','mr','ml','ms','mpv']) $(id).value = F[id] || '';
+applyStateToUI();
 fetch('/api/facets').then(r => r.json()).then(f => {
   facets = f;
   $('baseLine').textContent = fmt(f.total) + ' perfumes · Fragrantica snapshot';
@@ -548,6 +614,9 @@ fetch('/api/facets').then(r => r.json()).then(f => {
 }).catch(() => { $('baseLine').textContent = 'Fragrantica base'; });
 syncHash();
 doSearch(true);
+window.addEventListener('hashchange', () => {
+  resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);
+});
 </script>
 </body>
 </html>
