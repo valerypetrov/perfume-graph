@@ -200,10 +200,10 @@ input:focus,select:focus{border-color:var(--accent)}
 #dBack:hover{color:var(--text);background:var(--panel2)}
 #dLoading{padding:60px 20px;text-align:center;color:var(--muted)}
 /* perfumer profile overlay */
-#pfOverlay{position:fixed;inset:0;z-index:90;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
-#pfBox{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
-#pfBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
-#pfBox button:hover{border-color:var(--accent)}
+#pfOverlay,#brOverlay{position:fixed;inset:0;z-index:90;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#pfBox,#brBox{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+#pfBox button,#brBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
+#pfBox button:hover,#brBox button:hover{border-color:var(--accent)}
 .pfRow{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px}
 .pfRow:hover{background:var(--row-hov,rgba(128,128,128,.08))}
 .pfRow .pfName{flex:1}
@@ -238,10 +238,12 @@ input:focus,select:focus{border-color:var(--accent)}
     <option value="longevity">Best longevity</option>
     <option value="sillage">Strongest sillage</option>
     <option value="price">Best price value</option>
+    <option value="controversial" title="Love-it-or-hate-it: highest rating-distribution spread">Most controversial</option>
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
   <button class="tbtn" id="themeBtn" title="Toggle light/dark theme">☀</button>
   <a id="graphLink" href="/">← similarity graph</a>
+  <a href="/analytics" style="margin-left:12px">📊 Analytics</a>
 </div>
 <div id="wrap">
   <aside id="rail">
@@ -348,7 +350,7 @@ function syncHash(){
   if(location.hash !== h) history.replaceState(null, '', h);
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
-const SORTS = ['rating','loved','votes','popularity','year','name','longevity','sillage','price'];
+const SORTS = ['rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
 function readHash(){
   const m = location.hash.match(/^#\/\?(.*)$/);
   if(!m) return;
@@ -457,11 +459,12 @@ function cardHtml(p){
     '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">⚖</button>' +
     '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
-      '<div class="cbrand">' + esc(p.brand) + '</div>' +
+      '<div class="cbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
       '<div class="cname">' + esc(p.name) + '</div>' +
       '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : 'n.d.') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
-      '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span></div>' +
+      '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
+        (p.rstd >= 1.4 ? ' <span style="color:#d99e32;font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
       '<div class="cbars">' + bar('LNG', +p.lng, 5) + bar('SIL', +p.sil, 4) + bar('VAL', +p.val, 5) + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
       '<div class="cmeta">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
@@ -504,6 +507,8 @@ $('grid').addEventListener('click', e => {
   if(ca){ toggleCmp(+ca.dataset.cmp, ca.dataset.label); return; }
   const chip = e.target.closest('.mlt .chip');
   if(chip){ openDetail(+chip.dataset.nbr); return; }
+  const br = e.target.closest('.cbrand[data-brand]');
+  if(br){ openBrand(br.dataset.brand); return; }
   const c = e.target.closest('.card');
   if(c) openDetail(+c.dataset.id);
 });
@@ -663,11 +668,18 @@ function voteBars(title, obj, order){
     ((+(obj && obj[k]) || 0) / max * 100).toFixed(0) + '%"></div></div><span class="ct">' + fmt(+(obj && obj[k]) || 0) + '</span></div>').join('');
   return '<div class="hbox"><div class="ht"><span>' + title + '</span></div>' + rowsHtml + '</div>';
 }
-function simCard(s){
+function simCard(s, base){
+  const hasR = s.rating != null;
+  const dlt = (hasR && base != null) ? (s.rating - base) : null;
+  const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
+    '<span style="color:' + (dlt > 0 ? '#4a9d6e' : '#c0564a') + ';font-weight:600">' +
+    (dlt > 0 ? '▲' : '▼') + Math.abs(dlt).toFixed(2) + '</span>';
   return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
     '<img src="' + thumbUrl(s.id) + '" alt="" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
-    (s.v != null ? '<div class="vt">★ ' + fmt(s.v) + ' votes</div>' : '') + '</div>';
+    '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two"' : '') + '>' +
+    (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
+    (s.v != null ? '<span style="color:var(--muted)">· ' + fmt(s.v) + '</span>' : '') + '</div></div>';
 }
 let curDetailId = null;
 const detailStack = [];
@@ -724,7 +736,7 @@ function renderDetail(d){
     '<button id="dCmp" title="Add to compare">⚖</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
-    '<div class="dtitle"><div class="dbrand">' + esc(p.brand) + '</div>' +
+    '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
     '<div class="dname">' + esc(p.name) + '</div>' +
     '<div class="dbadges">' +
       '<span class="badge"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' + esc(DIR_EN[p.dir] || p.dir) + '</span>' +
@@ -752,8 +764,8 @@ function renderDetail(d){
     ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
     '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
-    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(simCard).join('') + '</div></div>' : '') +
-    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(simCard).join('') + '</div></div>' : '') +
+    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
@@ -767,10 +779,12 @@ function renderDetail(d){
     el.addEventListener('click', () => openDetail(+el.dataset.id)));
   $('detail').querySelectorAll('[data-pf]').forEach(el =>
     el.addEventListener('click', () => openPerfumer(el.dataset.pf)));
+  $('detail').querySelectorAll('[data-brand]').forEach(el =>
+    el.addEventListener('click', () => openBrand(el.dataset.brand)));
 }
 function closeDetail(){ $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null; }
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closeCmp(); closePerfumer(); closeDetail(); } });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closeCmp(); closePerfumer(); closeBrand(); closeDetail(); } });
 
 /* ---------- perfumer profile ---------- */
 function openPerfumer(name){
@@ -816,6 +830,58 @@ function openPerfumer(name){
   });
 }
 function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+
+/* ---------- brand / house dossier (F6) ---------- */
+function openBrand(name){
+  let ov = $('brOverlay');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'brOverlay';
+    ov.innerHTML = '<div id="brBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeBrand(); });
+  }
+  $('brBox').innerHTML = '<div id="dLoading">loading…</div>';
+  ov.style.display = 'block';
+  const SECH = 'font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px';
+  const WRAP = 'display:flex;flex-wrap:wrap;gap:5px';
+  const chips = arr => (arr || []).map(x => '<span class="chip">' + esc(x.n) + '<span class="cnt">' + fmt(x.c) + '</span></span>').join('');
+  const sec = (title, inner) => inner ? '<div style="margin-bottom:14px"><div style="' + SECH + '">' + title + '</div><div style="' + WRAP + '">' + inner + '</div></div>' : '';
+  fetch('/api/brand?name=' + encodeURIComponent(name)).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
+    if(d.error) throw new Error(d.error);
+    const s = d.stats || {};
+    if(!s.n) throw new Error('brand not found');
+    $('brBox').innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+      '<h2 style="font-size:17px">House: ' + esc(d.name) + '</h2>' +
+      '<button id="brClose">✕ close</button></div>' +
+      '<div style="color:var(--muted);font-size:12.5px;margin-bottom:14px">' +
+        fmt(s.n) + ' perfumes · avg ★ ' + (s.avg_r != null ? s.avg_r : '—') +
+        (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') +
+        (s.lng ? ' · longevity ' + s.lng + ' · sillage ' + s.sil + ' · value ' + s.val : '') + '</div>' +
+      sec('Direction mix', (d.dirs || []).map(x => '<span class="chip">' + esc(DIR_EN[x.d] || x.d) + '<span class="cnt">' + fmt(x.c) + '</span></span>').join('')) +
+      sec('Signature notes', chips(d.notes)) +
+      sec('Top perfumers', (d.perfumers || []).map(x => '<span class="chip" data-pf="' + esc(x.n) + '" style="cursor:pointer" title="Open perfumer profile">' + esc(x.n) + '<span class="cnt">' + fmt(x.c) + '</span></span>').join('')) +
+      sec('Main accords', chips(d.accords)) +
+      '<div style="' + SECH + '">Most-voted releases</div>' +
+      '<div>' + (d.perfumes || []).map(q =>
+        '<div class="pfRow" data-id="' + q.id + '">' +
+        '<span class="pfName"><b>' + esc(q.name) + '</b>' +
+        (q.year ? ' <span style="color:var(--muted)">(' + q.year + ')</span>' : '') + '</span>' +
+        '<span class="pfMeta">' + (q.rating != null ? '★ ' + (+q.rating).toFixed(2) + ' · ' : '') + fmt(q.rvotes) + ' votes</span></div>').join('') + '</div>';
+    $('brClose').onclick = closeBrand;
+    $('brBox').querySelectorAll('.pfRow').forEach(el =>
+      el.onclick = () => { closeBrand(); openDetail(+el.dataset.id); });
+    $('brBox').querySelectorAll('[data-pf]').forEach(el =>
+      el.onclick = () => { closeBrand(); openPerfumer(el.dataset.pf); });
+  }).catch(e => {
+    $('brBox').innerHTML = '<p style="color:var(--muted)">Could not load dossier: ' + esc(e.message || e) + '</p>' +
+      '<button id="brClose" style="margin-top:10px">✕ close</button>';
+    const b = $('brClose'); if(b) b.onclick = closeBrand;
+  });
+}
+function closeBrand(){ const ov = $('brOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- compare mode (C7) ---------- */
 const cmpState = { ids: [], labels: {} };

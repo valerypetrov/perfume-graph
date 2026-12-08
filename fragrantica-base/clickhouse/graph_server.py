@@ -419,6 +419,17 @@ SEARCH_COLS = """id, url, slug, brand, name, year, gender, direction dir, family
        arrayStringConcat(perfumers, '; ') perfumers,
        substringUTF8(description,1,220) descr"""
 
+# Rating-distribution std-dev ("controversy"): high = love-it-or-hate-it.
+# Computed from the 5-star histogram via E[X^2]-E[X]^2; guarded to >=50 votes
+# so low-sample noise can never top the "Most controversial" sort.
+_RSTD = ("if(ifNull(rating_votes,0) >= 50, ifNull(sqrt(greatest(0, "
+         "(rating_hist['1']*1 + rating_hist['2']*4 + rating_hist['3']*9 + rating_hist['4']*16 + rating_hist['5']*25)"
+         " / nullIf(rating_hist['1']+rating_hist['2']+rating_hist['3']+rating_hist['4']+rating_hist['5'], 0)"
+         " - pow((rating_hist['1']*1 + rating_hist['2']*2 + rating_hist['3']*3 + rating_hist['4']*4 + rating_hist['5']*5)"
+         " / nullIf(rating_hist['1']+rating_hist['2']+rating_hist['3']+rating_hist['4']+rating_hist['5'], 0), 2)"
+         ")), 0), 0)")
+SEARCH_COLS += ", " + _RSTD + " AS rstd"
+
 # 'rating' uses Bayesian shrinkage toward the base mean (prior 500 votes) so
 # obscure 5.0-with-3-votes entries don't top the list — same idea as decant.
 _SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 500 * "
@@ -432,6 +443,7 @@ SORT_SQL = {
     'longevity': 'lng DESC, id ASC',
     'sillage': 'sil DESC, id ASC',
     'price': 'val DESC, id ASC',
+    'controversial': 'rstd DESC, votes DESC, id ASC',
 }
 
 
@@ -629,7 +641,7 @@ def build_perfume(pid):
 
     def carousel(kind):
         return ch(f"SELECT s.similar_id AS id, f.brand AS brand, f.name AS name, f.year AS year,"
-                  f" s.up_votes + s.down_votes AS v"
+                  f" s.up_votes + s.down_votes AS v, f.rating_avg AS rating"
                   f" FROM fragrance_similar AS s LEFT JOIN fragrances AS f ON f.id = s.similar_id"
                   f" WHERE s.id = {pid} AND s.kind = '{kind}' ORDER BY v DESC, s.similar_id ASC LIMIT 15")
 
@@ -664,6 +676,39 @@ def build_perfumer(name):
                f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
                f" GROUP BY x ORDER BY c DESC LIMIT 10")
     return {'name': name, 'stats': stats, 'notes': notes, 'perfumes': rows}
+
+
+def build_brand(name):
+    """Brand/house dossier: collection stats, direction & gender mix, signature
+    notes, top perfumers, top accords, and the house's most-voted releases.
+    Heavy ClickHouse aggregation (GROUP BY + ARRAY JOIN over the brand slice)."""
+    h = _hl(name[:60])
+    w = f"brand = {h}"
+    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
+               f" min(year) AS y0, max(year) AS y1,"
+               f" sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS votes,"
+               f" round(avg(ifNull(longevity_avg,0)),2) AS lng,"
+               f" round(avg(ifNull(sillage_avg,0)),2) AS sil,"
+               f" round(avg(ifNull(price_value_avg,0)),2) AS val"
+               f" FROM fragrances WHERE {w} AND rating_avg IS NOT NULL")[0]
+    dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
+              f" WHERE {w} GROUP BY d ORDER BY c DESC")
+    genders = ch(f"SELECT gender AS g, count() AS c FROM fragrances"
+                 f" WHERE {w} GROUP BY g ORDER BY c DESC")
+    perfumers = ch(f"SELECT x AS n, count() AS c FROM (SELECT perfumers AS ps FROM fragrances"
+                   f" WHERE {w}) ARRAY JOIN ps AS x WHERE x != ''"
+                   f" GROUP BY x ORDER BY c DESC LIMIT 8")
+    notes = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+               f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
+               f" GROUP BY x ORDER BY c DESC LIMIT 12")
+    accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
+                 f" WHERE {w}) ARRAY JOIN a AS x WHERE x != ''"
+                 f" GROUP BY x ORDER BY c DESC LIMIT 12")
+    rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating,"
+              f" ifNull(rating_votes,0) AS rvotes, url FROM fragrances"
+              f" WHERE {w} ORDER BY rating_votes DESC, id ASC LIMIT 30")
+    return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
+            'perfumers': perfumers, 'notes': notes, 'accords': accords, 'perfumes': rows}
 
 
 # ---- community graph pathfinder (E5) ----
@@ -1033,6 +1078,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(200, json.dumps(
                         _bounded('pf:' + name.lower(), TTL, lambda: build_perfumer(name)),
+                        ensure_ascii=False))
+            elif path == '/api/brand':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                name = (qs.get('name') or [''])[0].strip()[:60]
+                if not name:
+                    self._send(400, json.dumps({'error': 'bad name'}))
+                else:
+                    self._send(200, json.dumps(
+                        _bounded('brand:' + name.lower(), TTL, lambda: build_brand(name)),
                         ensure_ascii=False))
             elif path == '/timeline':
                 self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
