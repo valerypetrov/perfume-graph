@@ -13,10 +13,11 @@ sealed-encrypted AJAX endpoint (runtime-injected decryptor) — deliberately NOT
 pursued; the anonymous-visible subset is ~95%+ of the whole corpus (mean ~12
 reviews per perfume-language pair).
 
-Anti-ban: polite_fetch.PoliteFetcher (U(4,9)s + jitter + 2% long pause + AIMD
-backoff on 403/429/503 / CF challenge / ajax "Too many requests"). Resume is
-self-healing: already-collected perfumes are read back from ClickHouse and
-skipped, so a crash/interrupt never loses or duplicates data.
+Anti-ban: polite_fetch.PoliteFetcher (U(4,9)s + jitter + 2% long pause +
+circuit-breaker cool-down on 403/429/503 / CF challenge / ajax "Too many
+requests"). Resume is self-healing: already-collected perfumes are read back
+from ClickHouse and skipped, and a visited-PID tombstone stops zero-review
+pages being re-fetched, so a crash/interrupt never loses or duplicates data.
 
 Output: normalized rows -> appended to comments.jsonl AND inserted into
 ClickHouse fragrantica_comments.comments (reusing import_comments.norm /
@@ -142,8 +143,22 @@ def saved_pids(lang: str) -> set[int]:
     return {int(x) for x in ch_query(sql).split() if x.strip()}
 
 
-def pid_queue(limit: int) -> list[int]:
-    sql = 'SELECT id FROM fragrantica.fragrances ORDER BY id'
+def pid_queue(limit: int, use_filter: bool = True, order: str = 'popular') -> list[int]:
+    """PIDs to scrape.
+
+    By default skip the never-commented fragrances (last_comment_at = epoch
+    sentinel; verified 58 597 / 140 228) unless they carry >= 10 rating votes,
+    which cuts the queue 140 228 -> 89 813 (~4.5 days saved), and order by
+    popularity so the most-reviewed perfumes land first if the run is cut off.
+    """
+    if use_filter:
+        where = ("WHERE last_comment_at > toDateTime('1970-06-01 00:00:00') "
+                 "OR rating_votes >= 10")
+    else:
+        where = ''
+    order_by = ('ORDER BY rating_votes DESC, id' if order == 'popular'
+                else 'ORDER BY id')
+    sql = f'SELECT id FROM fragrantica.fragrances {where} {order_by}'
     if limit:
         sql += f' LIMIT {int(limit)}'
     return [int(x) for x in ch_query(sql).split() if x.strip()]
@@ -159,12 +174,18 @@ def main():
     ap.add_argument('--lang', default='en')
     ap.add_argument('--flush-every', type=int, default=10, help='perfumes per file+CH flush')
     ap.add_argument('--dry-run', action='store_true', help='fetch+parse, print counts, write nothing')
+    ap.add_argument('--no-filter', action='store_true',
+                    help='disable the zero-review vote filter (queue all 140 228 PIDs)')
+    ap.add_argument('--order', choices=['popular', 'id'], default='popular',
+                    help='queue order: popular = rating_votes DESC (default), or id')
+    ap.add_argument('--start-delay', type=float, default=0,
+                    help='force the pacer to open at this delay (warm-up); 0 = persisted/base')
     a = ap.parse_args()
 
     if a.pids:
         pids = [int(x) for x in a.pids.split(',') if x.strip()]
     else:
-        pids = pid_queue(a.limit)
+        pids = pid_queue(a.limit, use_filter=not a.no_filter, order=a.order)
     if not pids:
         sys.exit('empty pid queue')
 
@@ -182,7 +203,8 @@ def main():
         r = session.get(url, timeout=45)
         return r.status_code, r.text
 
-    fetcher = PoliteFetcher(fetch, state_path=os.path.join(HERE, 'scrape_state.json'))
+    fetcher = PoliteFetcher(fetch, state_path=os.path.join(HERE, 'scrape_state.json'),
+                            start_delay=a.start_delay if a.start_delay > 0 else None)
     seen = set() if a.dry_run else {e.get('comment_id') for e in ic.read_jsonl(ic.JSONL)}
 
     stats = {'ok': 0, 'skip': 0, 'err': 0, 'empty': 0, 'reviews': 0, 'new_jsonl': 0}
@@ -209,7 +231,7 @@ def main():
     for n, pid in enumerate(todo):
         url = f'https://{a.domain}/p/{pid}'
         try:
-            res = fetcher.get(url)
+            res = fetcher.get(url, key=str(pid))
             if res is None:
                 continue
             status, text = res

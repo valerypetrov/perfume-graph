@@ -5,9 +5,14 @@ bypass the scraper ends up using:
 
   * base inter-request delay  U(4, 9) s  plus uniform jitter
   * with p = 0.02 a long human-like pause of U(30, 90) s
-  * AIMD on HTTP 429 / 503 / Cloudflare challenge:
-        on block  -> delay *= 2.0   (multiplicative back-off, cap 300 s)
-        on success -> delay -= 1 s  (additive recovery, floor 4 s)
+  * circuit breaker on HTTP 429 / 503 / Cloudflare challenge. Naive AIMD
+    doubling failed live (overshot to the cap and hammered 4x per blocked
+    page), so a block now triggers a real cool-down:
+        on block   -> delay = max(delay*2, cool_down 1200 s), cap max_delay
+        on success -> delay -= 1 s (additive recovery, floor 4 s); after a
+                      block that recovers, delay resets to base_lo
+  * warm-up: start_delay forces a slower opening rate so the first burst of
+    requests does not trip the rate limit
 
 Method-agnostic: hand it any ``fetch(url) -> (status_code, text)`` callable
 (curl_cffi, cloudscraper, a headless browser navigation, ...). Progress (the set
@@ -58,10 +63,12 @@ class PoliteFetcher:
         long_pause_lo: float = 30.0,
         long_pause_hi: float = 90.0,
         min_delay: float = 4.0,
-        max_delay: float = 300.0,
+        max_delay: float = 1500.0,
         backoff: float = 2.0,
         add: float = 1.0,
-        max_retries: int = 4,
+        max_retries: int = 3,
+        cool_down: float = 1200.0,
+        start_delay: float | None = None,
     ):
         self.fetch = fetch
         self.state_path = state_path
@@ -71,9 +78,12 @@ class PoliteFetcher:
         self.min_delay, self.max_delay = min_delay, max_delay
         self.backoff, self.add = backoff, add
         self.max_retries = max_retries
+        self.cool_down = cool_down
         self.delay = base_lo
         self.done: set[str] = set()
         self._load()
+        if start_delay is not None:
+            self.delay = start_delay
 
     # ---- checkpointing -------------------------------------------------
     def _load(self) -> None:
@@ -107,21 +117,29 @@ class PoliteFetcher:
         """Politely fetch ``url``.
 
         Returns ``(status, text)``, or ``None`` when ``key`` was already fetched
-        in a previous (resumed) run. Backs off with AIMD and retries up to
-        ``max_retries`` times while the response looks blocked.
+        in a previous (resumed) run. On a block it cools down (circuit breaker)
+        and retries up to ``max_retries`` times; the caller inspects the last.
         """
         if key is not None and key in self.done:
             return None
         status, text = None, ""
+        was_blocked = False
         for _ in range(self.max_retries):
             self._sleep()
             status, text = self.fetch(url)
             if not _blocked(status, text):
-                self.delay = max(self.min_delay, self.delay - self.add)
+                # success: reset to baseline after a block that recovered,
+                # otherwise gentle additive recovery toward the floor
+                self.delay = (self.base_lo if was_blocked
+                              else max(self.min_delay, self.delay - self.add))
                 if key is not None:
                     self.done.add(key)
                 self._save()
                 return status, text
-            self.delay = min(self.max_delay, self.delay * self.backoff)
+            # blocked: circuit-breaker cool-down — a real ~20 min pause, not a
+            # naive doubling that keeps hammering an active rate limit
+            was_blocked = True
+            self.delay = min(self.max_delay,
+                             max(self.delay * self.backoff, self.cool_down))
             self._save()
         return status, text  # retries exhausted; caller inspects the last one
