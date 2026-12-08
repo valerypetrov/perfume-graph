@@ -175,6 +175,7 @@ input:focus,select:focus{border-color:var(--accent)}
     <option value="sillage">Strongest sillage</option>
     <option value="price">Best price value</option>
   </select>
+  <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
   <button class="tbtn" id="themeBtn" title="Toggle light/dark theme">☀</button>
   <a id="graphLink" href="/">← similarity graph</a>
 </div>
@@ -713,6 +714,22 @@ function openPerfumer(name){
   });
 }
 function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+
+/* ---------- random + keyboard shortcuts ---------- */
+function openRandom(){
+  fetch('/api/random').then(r => r.json()).then(d => {
+    if(!d.node){ toast('No random perfume right now'); return; }
+    closePerfumer();
+    openDetail(d.node[0]);
+  }).catch(e => toast('Random failed: ' + (e.message || e)));
+}
+$('randBtn').onclick = openRandom;
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+  if(e.key === '/' && !typing){ e.preventDefault(); $('q').focus(); }
+  else if((e.key === 'r' || e.key === 'R') && !typing && !$('overlay').classList.contains('open')){ openRandom(); }
+});
 
 /* ---------- init ---------- */
 readHash();
