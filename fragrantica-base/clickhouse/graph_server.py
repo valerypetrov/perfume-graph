@@ -434,6 +434,12 @@ def build_search(p):
         if kind in ('pros', 'cons') and phrase:
             w.append(f"id IN (SELECT perfume_id FROM perfume_opinions"
                      f" WHERE kind = '{kind}' AND text = {_hl(phrase[:120])})")
+    fam = (p.get('family') or [''])[0].strip()[:60]
+    if fam:
+        w.append(f"family = {_hl(fam)}")
+    coll = (p.get('collection') or [''])[0].strip()[:60]
+    if coll:
+        w.append(f"collection = {_hl(coll)}")
     for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
                      ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
         try:
@@ -464,6 +470,12 @@ FACETS_SQL = [
                   f" ARRAY JOIN perfumers AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 200"),
     ('genders', "SELECT gender AS g, count() AS c FROM fragrances GROUP BY g ORDER BY c DESC"),
     ('dirs', "SELECT toString(direction) AS d, count() AS c FROM fragrances GROUP BY d ORDER BY c DESC"),
+    ('families', "SELECT family AS n, count() AS c FROM fragrances"
+                 " WHERE family != '' AND family NOT IN ('new','unknown','other')"
+                 " GROUP BY family ORDER BY c DESC LIMIT 30"),
+    ('collections', "SELECT collection AS n, count() AS c FROM fragrances"
+                    " WHERE collection != '' AND collection NOT IN ('new','unknown','other')"
+                    " GROUP BY collection ORDER BY c DESC LIMIT 30"),
 ]
 
 

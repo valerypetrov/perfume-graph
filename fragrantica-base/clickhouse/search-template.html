@@ -185,6 +185,8 @@ input:focus,select:focus{border-color:var(--accent)}
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
     <div class="fsec" id="secDay"><div class="fhead">Occasion</div><div class="chips" id="chDay"></div></div>
     <div class="fsec" id="secSay"><div class="fhead">People say</div><div class="chips" id="chSay"></div></div>
+    <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
+    <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
     <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
     <div class="fsec"><div class="fhead">Min votes (have+had+want)</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
@@ -228,10 +230,10 @@ const LIMIT = 24;
 const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rect x='13' y='2' width='6' height='3' fill='currentColor'/><rect x='14' y='5' width='4' height='3' fill='currentColor'/><rect x='9' y='8' width='14' height='20' rx='3' fill='currentColor'/></svg>";
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-           season:'', daypart:'', say:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
+           season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-  season:'', daypart:'', say:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
+  season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -265,7 +267,8 @@ function fixLoadedImgs(root){
 /* ---------- hash state ---------- */
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
-  ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say'};
+  ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say',
+  family:'family', collection:'collection'};
 const DEFAULTS = {mv:'100', sort:'rating'};
 function syncHash(){
   const p = new URLSearchParams();
@@ -323,6 +326,8 @@ function params(){
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
   if(F.say) p.set('say', F.say);
+  if(F.family) p.set('family', F.family);
+  if(F.collection) p.set('collection', F.collection);
   for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
   p.set('sort', F.sort);
   p.set('limit', LIMIT);
@@ -438,6 +443,12 @@ function renderStaticChips(){
   chipRow($('chDay'), DAYPARTS.map(s => ({v:s, l:s === 'day' ? 'Daytime' : 'Night'})),
     v => F.daypart === v,
     v => { F.daypart = F.daypart === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  if(facets.families) chipRow($('chFamily'), facets.families.map(f => ({v:f.n, l:f.n, c:f.c})),
+    v => F.family === v,
+    v => { F.family = F.family === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  if(facets.collections) chipRow($('chCollection'), facets.collections.map(f => ({v:f.n, l:f.n, c:f.c})),
+    v => F.collection === v,
+    v => { F.collection = F.collection === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
   renderSayChips();
 }
 
