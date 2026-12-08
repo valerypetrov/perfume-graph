@@ -69,6 +69,12 @@ input:focus,select:focus{border-color:var(--accent)}
 #resultsHead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 #resultsHead .n{font-size:17px;font-weight:700}
 #resultsHead .sub{font-size:12px;color:var(--muted)}
+#statsRow{display:flex;gap:14px;margin:0 0 12px;flex-wrap:wrap;align-items:flex-end}
+.hst{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px 6px}
+.hst .t{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.hst svg{display:block}
+.hst .bar{fill:var(--accent);opacity:.72}
+.hst .lb{font-size:9px;fill:var(--muted)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s}
 .card:hover{border-color:var(--accent)}
@@ -216,6 +222,7 @@ input:focus,select:focus{border-color:var(--accent)}
   </aside>
   <main id="main">
     <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span></div>
+    <div id="statsRow" style="display:none"></div>
     <div id="grid"></div>
     <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
     <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
@@ -355,6 +362,7 @@ function doSearch(reset){
     total = d.total;
     rows = reset ? d.rows : rows.concat(d.rows);
     renderHead(); renderGrid(reset);
+    if(reset) loadStats();
   }).catch(e => {
     if(seq !== searchSeq) return;
     $('resN').textContent = 'error';
@@ -373,6 +381,9 @@ function renderHead(){
   if(F.accords.length) active.push(F.accords.length + ' accord' + (F.accords.length > 1 ? 's' : ''));
   if(F.brands.length) active.push(F.brands.length + (F.brands.length > 1 ? ' brands' : ' brand'));
   if(F.perfumers.length) active.push(F.perfumers.length + ' perfumer' + (F.perfumers.length > 1 ? 's' : ''));
+  if(F.family) active.push(F.family);
+  if(F.collection) active.push('coll: ' + F.collection);
+  if(F.say) active.push((F.say.startsWith('pros') ? '👍 ' : '👎 ') + F.say.split(':').slice(1).join(':').slice(0, 40));
   if(+F.mv > 0) active.push('≥' + fmt(+F.mv) + ' votes');
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
@@ -741,6 +752,38 @@ function openPerfumer(name){
   });
 }
 function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+
+/* ---------- result histograms (C5) ---------- */
+function hsvg(pairs, w, h, fmtX){
+  if(!pairs.length) return '<svg width="' + w + '" height="' + h + '"></svg>';
+  const max = Math.max.apply(null, pairs.map(p => p[1]));
+  const bw = Math.max(2, Math.floor(w / pairs.length) - 1);
+  let s = '<svg width="' + w + '" height="' + (h + 13) + '">';
+  pairs.forEach((p, i) => {
+    // sqrt scale: keeps long tails (e.g. old years) visible next to peaks
+    const bh = Math.max(1, Math.round(Math.sqrt(p[1] / max) * h));
+    s += '<rect class="bar" x="' + (i * (bw + 1)) + '" y="' + (h - bh) + '" width="' + bw + '" height="' + bh + '"><title>' + esc(fmtX(p[0])) + ': ' + p[1] + '</title></rect>';
+  });
+  s += '<text class="lb" x="0" y="' + (h + 11) + '">' + esc(fmtX(pairs[0][0])) + '</text>';
+  s += '<text class="lb" x="' + w + '" y="' + (h + 11) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
+  return s + '</svg>';
+}
+function loadStats(){
+  const p = new URLSearchParams(params()); p.delete('limit'); p.delete('offset');
+  fetch('/api/result_stats?' + p.toString()).then(r => r.json()).then(d => {
+    const row = $('statsRow');
+    if(!d.total || !d.years.length){ row.style.display = 'none'; row.innerHTML = ''; return; }
+    const ymap = {}; d.years.forEach(x => ymap[x[0]] = x[1]);
+    const y0 = d.years[0][0], y1 = d.years[d.years.length - 1][0];
+    const ypairs = []; for(let y = y0; y <= y1; y++) ypairs.push([y, ymap[y] || 0]);
+    const rmap = {}; d.ratings.forEach(x => rmap[x[0]] = x[1]);
+    const rpairs = []; for(let b = 0; b <= 9; b++) rpairs.push([b, rmap[b] || 0]);
+    row.innerHTML =
+      '<div class="hst"><div class="t">Years · ' + fmt(d.total) + '</div>' + hsvg(ypairs, 280, 42, y => y) + '</div>' +
+      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1)) + '</div>';
+    row.style.display = 'flex';
+  }).catch(() => {});
+}
 
 /* ---------- random + keyboard shortcuts ---------- */
 function openRandom(){

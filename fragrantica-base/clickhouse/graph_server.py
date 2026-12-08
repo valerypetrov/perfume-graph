@@ -419,7 +419,9 @@ def _hl(s):
     return "unhex('" + s.encode('utf-8').hex() + "')"
 
 
-def build_search(p):
+def search_clauses(p):
+    """WHERE clauses for the current filter set — shared by /api/search and
+    /api/result_stats so histograms always describe exactly the shown results."""
     w = []
     q = (p.get('q') or [''])[0].strip()[:60]
     if q:
@@ -483,6 +485,29 @@ def build_search(p):
             continue
         if 0 < f <= 5:
             w.append(f"{col} >= {f}")
+    return w
+
+
+def build_result_stats(p):
+    """Year + rating histograms of the current result set (one request, two
+    cheap aggregate queries over the same WHERE as /api/search)."""
+    w = search_clauses(p)
+    base = (' WHERE ' + ' AND '.join(w)) if w else ''
+    extra = lambda cond: base + (' AND ' if base else ' WHERE ') + cond
+    total = ch(f"SELECT count() AS c FROM fragrances{base}")[0]['c']
+    yrs = ch(f"SELECT year AS y, count() AS c FROM fragrances"
+             f"{extra('year IS NOT NULL AND year > 1900 AND year <= 2100')}"
+             " GROUP BY y ORDER BY y")
+    rts = ch(f"SELECT toInt32(rating_avg * 2) AS b, count() AS c FROM fragrances"
+             f"{extra('rating_avg IS NOT NULL')}"
+             " GROUP BY b ORDER BY b")
+    return {'total': total,
+            'years': [[r['y'], r['c']] for r in yrs],
+            'ratings': [[r['b'], r['c']] for r in rts]}
+
+
+def build_search(p):
+    w = search_clauses(p)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
     sort = SORT_SQL.get((p.get('sort') or ['rating'])[0], SORT_SQL['rating'])
@@ -731,6 +756,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ids = (qs.get('ids') or [''])[0].split(',')
                 key = 'sb:' + ','.join(sorted(x.strip() for x in ids if x.strip().isdigit()))[:300]
                 self._send(200, json.dumps(cached(key, lambda: get_similar_batch(ids)), ensure_ascii=False))
+            elif path == '/api/result_stats':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                key = 'rs:' + urllib.parse.urlencode(sorted(qs.items()))[:300]
+                self._send(200, json.dumps(cached(key, lambda: build_result_stats(qs)), ensure_ascii=False))
             elif path == '/api/random':
                 self._send(200, json.dumps(get_random_perfume(), ensure_ascii=False))
             elif path == '/api/lookup':
