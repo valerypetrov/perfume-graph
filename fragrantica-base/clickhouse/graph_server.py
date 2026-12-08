@@ -96,10 +96,10 @@ SELECT id FROM (
 """
 
 EDGE_SQL = f"""
-SELECT s.id, s.similar_id, s.up_votes + s.down_votes AS v
+SELECT s.id, s.similar_id, s.up_votes AS up, s.down_votes AS down
 FROM fragrance_similar s
 WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
-  AND s.up_votes + s.down_votes >= 2
+  AND s.kind = 'reminds' AND s.up_votes + s.down_votes >= 2
 """
 
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
@@ -115,9 +115,10 @@ FROM fragrances
 # deduplicated to the strongest vote count per pair — powers LOD edge drawing.
 EDGE_ALL_SQL = """
 SELECT least(id, similar_id) AS a, greatest(id, similar_id) AS b,
-       max(up_votes + down_votes) AS v
+       max(up_votes + down_votes) AS v,
+       argMax(down_votes, up_votes + down_votes) AS down
 FROM fragrance_similar
-WHERE up_votes + down_votes >= 2
+WHERE kind = 'reminds' AND up_votes + down_votes >= 2
 GROUP BY a, b
 """
 
@@ -191,16 +192,17 @@ def build_note_perfumes(q):
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
                       r['votes'], r['descr']])
     best = {}
-    for e in ch(f"SELECT id, similar_id, up_votes + down_votes AS v FROM fragrance_similar"
+    for e in ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down FROM fragrance_similar"
                 f" WHERE id IN ({idlist}) AND similar_id IN ({idlist})"
-                f" AND up_votes + down_votes >= 2"):
+                f" AND kind = 'reminds' AND up_votes + down_votes >= 2"):
         a, b = pos.get(e['id']), pos.get(e['similar_id'])
         if a is None or b is None or a == b:
             continue
         key = (min(a, b), max(a, b))
-        if e['v'] > best.get(key, 0):
-            best[key] = e['v']
-    return {'nodes': nodes, 'edges': [[a, b, v] for (a, b), v in best.items()],
+        cur = best.get(key)
+        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+            best[key] = (e['up'], e['down'])
+    return {'nodes': nodes, 'edges': [[a, b, up, down] for (a, b), (up, down) in best.items()],
             'urls': urls, 'total': total, 'capped': total > DYN_MAX}
 
 
@@ -223,20 +225,21 @@ def build_force():
         if a is None or b is None or a == b:
             continue
         key = (min(a, b), max(a, b))
-        if e['v'] > best.get(key, 0):
-            best[key] = e['v']
+        cur = best.get(key)
+        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+            best[key] = (e['up'], e['down'])
     per_node = {}
-    for (a, b), v in best.items():
+    for (a, b), (up, down) in best.items():
         for x, y in ((a, b), (b, a)):
-            per_node.setdefault(x, []).append((v, y))
+            per_node.setdefault(x, []).append((up + down, y, up, down))
     edges, seen = [], set()
     for x in per_node:
-        for v, y in sorted(per_node[x], reverse=True)[:8]:
+        for v, y, up, down in sorted(per_node[x], reverse=True)[:8]:
             key = (min(x, y), max(x, y))
             if key in seen:
                 continue
             seen.add(key)
-            edges.append([x, y, v])
+            edges.append([x, y, up, down])
     return {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap}
 
 
@@ -254,16 +257,16 @@ def build_cloud():
         ratings.append(round(r['rating'], 1))
         votes.append(r['votes'])
     pos = {pid: i for i, pid in enumerate(ids)}
-    ea, eb, ev = [], [], []
+    ea, eb, ev, ed = [], [], [], []
     for e in ch(EDGE_ALL_SQL):
         ai, bi = pos.get(e['a']), pos.get(e['b'])
         if ai is None or bi is None or ai == bi:
             continue
-        ea.append(ai); eb.append(bi); ev.append(e['v'])
+        ea.append(ai); eb.append(bi); ev.append(e['v']); ed.append(e['down'])
     return {'n': len(ids), 'ids': ids, 'names': names, 'brands': brands,
             'years': years, 'dirs': dirs, 'genders': genders,
             'ratings': ratings, 'votes': votes,
-            'ea': ea, 'eb': eb, 'ev': ev}
+            'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed}
 
 
 # ---- search page API (browse: search + facets + sort + detail) ----

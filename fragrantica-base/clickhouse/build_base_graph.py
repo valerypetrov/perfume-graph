@@ -50,10 +50,10 @@ SELECT id FROM (
 """
 
 EDGE_SQL = f"""
-SELECT s.id, s.similar_id, s.up_votes + s.down_votes AS v
+SELECT s.id, s.similar_id, s.up_votes AS up, s.down_votes AS down
 FROM fragrance_similar s
 WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
-  AND s.up_votes + s.down_votes >= 2
+  AND s.kind = 'reminds' AND s.up_votes + s.down_votes >= 2
 """
 
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
@@ -79,30 +79,31 @@ def main():
                       r['votes'], r['descr']])
         urls[str(r['id'])] = r['url']
 
-    # dedupe undirected pairs, keep max v
+    # dedupe undirected pairs, keep max total votes with its up/down split
     best = {}
     for e in erows:
         a, b = idx.get(e['id']), idx.get(e['similar_id'])
         if a is None or b is None or a == b:
             continue
         key = (min(a, b), max(a, b))
-        if e['v'] > best.get(key, 0):
-            best[key] = e['v']
+        cur = best.get(key)
+        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+            best[key] = (e['up'], e['down'])
     # top-8 per node by votes
     per_node = {}
-    for (a, b), v in best.items():
+    for (a, b), (up, down) in best.items():
         for x, y in ((a, b), (b, a)):
             lst = per_node.setdefault(x, [])
-            lst.append((v, y))
+            lst.append((up + down, y, up, down))
     edges = []
     seen = set()
     for x in per_node:
-        for v, y in sorted(per_node[x], reverse=True)[:8]:
+        for v, y, up, down in sorted(per_node[x], reverse=True)[:8]:
             key = (min(x, y), max(x, y))
             if key in seen:
                 continue
             seen.add(key)
-            edges.append([x, y, v])
+            edges.append([x, y, up, down])
 
     payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap}
     tpl = open(TPL).read()
