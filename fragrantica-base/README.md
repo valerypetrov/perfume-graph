@@ -31,7 +31,7 @@ links, and community vote counts (have/had/want).
 5. **`clickhouse/graph_server.py`** — the **live graph server**: queries ClickHouse for the
    force-graph payload and the full 140k cloud (nodes + 429k "smells like" edges), and serves
    the hybrid graph plus a JSON API (`/`, `/api/cloud`, `/api/notes`, `/api/note_filter`,
-   `/api/snapshot`, `/api/refresh`). This
+   `/api/note_perfumes`, `/api/snapshot`, `/api/refresh`). This
    is how the graph works with ClickHouse. Run `python3 graph_server.py [port]` (default 8090).
 
 ## clickhouse/
@@ -60,7 +60,13 @@ links, and community vote counts (have/had/want).
   blobs at overview zoom; clicking (or zooming into) a blob reconstructs it as a
   constellation of its members with "smells like" edges (≥2 votes) and name labels — every
   perfume is reachable without overloading the browser.
-- The sidebar **Notes** filter matches every query token (space- or comma-separated,
-  case-insensitive substring) against each perfume's top/middle/base notes; popular-note
-  chips are one-click suggestions. It applies to the force graph, the table, and the cloud
-  (blob labels, legend and stats reflect the filtered subset).
+- The sidebar **Notes** filter is **multi-match**: a perfume matches when **any** query token
+  (space- or comma-separated, case-insensitive substring) hits its top/middle/base notes.
+  Popular-note chips are one-click suggestions; "Show all notes" expands to the full list.
+- The force graph **re-renders for every note filter**: when the match set is ≤ 1,500 perfumes,
+  the server builds a dedicated graph of all of them (nodes + their "smells like" edges), so
+  rare notes (e.g. "maple syrup" — 506 perfumes) are fully visible. For larger sets the graph
+  keeps the top-500-per-direction focus and reports the overlap; the Cloud tab always renders
+  the full match set (blob labels, legend and stats reflect the filtered subset).
+- A **light/dark theme** toggle (☀/☾ beside the zoom controls) recolours the UI and the canvas;
+  the choice persists in `localStorage`.

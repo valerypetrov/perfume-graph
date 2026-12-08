@@ -33,7 +33,7 @@ SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
        rating_avg rating, ifNull(rating_votes,0) rvotes,
        ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
        ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
-       substring(description,1,220) descr
+       substringUTF8(description,1,220) descr
 FROM (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk

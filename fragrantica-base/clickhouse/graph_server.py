@@ -48,15 +48,15 @@ def ch(sql):
     r = subprocess.run(
         ['clickhouse', 'client', '--database', 'fragrantica',
          '--format', 'JSONEachRow', '--query', sql],
-        capture_output=True, text=True, timeout=900)
+        capture_output=True, timeout=900)
     if r.returncode != 0:
-        raise RuntimeError('CH error: ' + r.stderr[:1500])
-    return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+        raise RuntimeError('CH error: ' + r.stderr.decode('utf-8', 'replace')[:1500])
+    out = r.stdout.decode('utf-8', 'replace')   # never split a multi-byte char in descr
+    return [json.loads(l) for l in out.splitlines() if l.strip()]
 
 
 # ---- force-graph queries (mirror build_base_graph.py; SNAP_SQL uses DateTime) ----
-TOP_SEL = """
-SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
+TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
        arrayStringConcat(perfumers, '; ') perfumers,
        arrayStringConcat(top_notes, ', ') top,
        arrayStringConcat(middle_notes, ', ') mid,
@@ -66,7 +66,10 @@ SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
        rating_avg rating, ifNull(rating_votes,0) rvotes,
        ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
        ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
-       substring(description,1,220) descr
+       substringUTF8(description,1,220) descr"""
+
+TOP_SEL = f"""
+SELECT {TOP_COLS}
 FROM (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY direction
            ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id) rk
@@ -139,12 +142,56 @@ def build_note_filter(q):
     tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
     if not tokens:
         return {'ids': [], 'total': 0, 'maxId': 0}
-    where = ' AND '.join(
-        "arrayExists(x -> positionCaseInsensitive(x, unhex('%s')) > 0, %s)"
-        % (t.encode('utf-8').hex(), _NOTE_ARR) for t in tokens)
+    where = note_match_sql(q)
     rows = ch(f"SELECT id FROM fragrances WHERE {where}")
     ids = [r['id'] for r in rows]
     return {'ids': ids, 'total': len(ids), 'maxId': max(ids) if ids else 0}
+
+
+DYN_MAX = 1500   # above this the force graph stays on the static top-500 subset
+
+
+def note_match_sql(q):
+    tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
+    if not tokens:
+        return None
+    cond = ' OR '.join("positionCaseInsensitive(x, unhex('%s')) > 0"
+                       % t.encode('utf-8').hex() for t in tokens)
+    return f"arrayExists(x -> {cond}, {_NOTE_ARR})"
+
+
+def build_note_perfumes(q):
+    """Force-format payload (nodes/edges/urls) for note matches, top DYN_MAX by votes."""
+    where = note_match_sql(q)
+    if not where:
+        return {'nodes': [], 'edges': [], 'urls': {}, 'total': 0, 'capped': False}
+    total = ch(f"SELECT count() AS c FROM fragrances WHERE {where}")[0]['c']
+    ids = [r['id'] for r in ch(
+        f"SELECT id FROM fragrances WHERE {where}"
+        f" ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id LIMIT {DYN_MAX}")]
+    if not ids:
+        return {'nodes': [], 'edges': [], 'urls': {}, 'total': total, 'capped': total > DYN_MAX}
+    idlist = ','.join(str(i) for i in ids)
+    pos = {pid: k for k, pid in enumerate(ids)}
+    nodes, urls = [], {}
+    for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
+        urls[str(r['id'])] = r['url']
+        nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
+                      r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
+                      r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
+                      r['votes'], r['descr']])
+    best = {}
+    for e in ch(f"SELECT id, similar_id, up_votes + down_votes AS v FROM fragrance_similar"
+                f" WHERE id IN ({idlist}) AND similar_id IN ({idlist})"
+                f" AND up_votes + down_votes >= 2"):
+        a, b = pos.get(e['id']), pos.get(e['similar_id'])
+        if a is None or b is None or a == b:
+            continue
+        key = (min(a, b), max(a, b))
+        if e['v'] > best.get(key, 0):
+            best[key] = e['v']
+    return {'nodes': nodes, 'edges': [[a, b, v] for (a, b), v in best.items()],
+            'urls': urls, 'total': total, 'capped': total > DYN_MAX}
 
 
 def build_force():
@@ -254,7 +301,23 @@ def get_note_filter_gz(q):
     body = gzip.compress(json.dumps(build_note_filter(q),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
-        while len(_note_cache) >= 16:
+        while len(_note_cache) >= 32:
+            _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
+        _note_cache[key] = (now, body)
+    return body
+
+
+def get_note_perfumes_gz(q):
+    key = 'p:' + q.lower()
+    now = time.time()
+    with _cache_lock:
+        e = _note_cache.get(key)
+        if e and now - e[0] < TTL:
+            return e[1]
+    body = gzip.compress(json.dumps(build_note_perfumes(q),
+                                    separators=(',', ':')).encode('utf-8'), 6)
+    with _cache_lock:
+        while len(_note_cache) >= 32:
             _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
         _note_cache[key] = (now, body)
     return body
@@ -291,6 +354,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
                 self._send(200, get_note_filter_gz(q), gzipped=True)
+            elif path == '/api/note_perfumes':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                q = (qs.get('q') or [''])[0][:200]
+                self._send(200, get_note_perfumes_gz(q), gzipped=True)
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))

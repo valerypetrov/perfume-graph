@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fragrantica · perfume similarity graph</title>
 <style>
-:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;}
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--zoom-bg:rgba(22,27,35,.92);--tip-bg:rgba(22,27,35,.96)}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--zoom-bg:rgba(255,255,255,.92);--tip-bg:rgba(255,255,255,.97)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden}
@@ -15,7 +16,7 @@ body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMa
 #sidebar .inner::-webkit-scrollbar{width:8px}
 #sidebar .inner::-webkit-scrollbar-track{background:transparent}
 #sidebar .inner::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
-#sidebar .inner::-webkit-scrollbar-thumb:hover{background:#3d4a5e}
+#sidebar .inner::-webkit-scrollbar-thumb:hover{background:var(--scroll-hov)}
 h1{font-size:15px;margin-bottom:2px}
 .sub{color:var(--muted);font-size:11px;margin-bottom:10px}
 .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:14px 0 6px}
@@ -24,7 +25,7 @@ input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
-.chip.on{color:#0e1116;font-weight:600}
+.chip.on{color:var(--on-accent);font-weight:600}
 .radios{display:flex;gap:10px;flex-wrap:wrap}
 .radios label{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:12px;color:var(--muted)}
 #resetAll{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;cursor:pointer;font-size:12px}
@@ -33,21 +34,21 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 main{flex:1;position:relative;overflow:hidden}
 canvas{display:block;width:100%;height:100%}
 #zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:5}
-#zoomctl button{width:34px;height:34px;border-radius:8px;background:rgba(22,27,35,.92);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
+#zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
 #zoomctl button:hover{border-color:var(--accent)}
-#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:rgba(14,17,22,.7);padding:4px 8px;border-radius:6px;z-index:4}
+#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4}
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
 #emptyHint button{margin-top:10px;background:var(--panel2);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px}
-#tooltip{position:absolute;pointer-events:none;background:rgba(22,27,35,.96);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:none;max-width:300px;z-index:8}
+#tooltip{position:absolute;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:none;max-width:300px;z-index:8}
 #tooltip b{font-size:13px}
 #tooltip .tm{color:var(--muted);font-size:11px;margin-top:2px}
 #tablewrap{position:absolute;inset:0;overflow:auto;background:var(--bg);display:none;padding:10px;z-index:3}
 table{border-collapse:collapse;width:100%;font-size:12px}
 th{position:sticky;top:0;background:var(--panel);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;white-space:nowrap;color:var(--muted);z-index:1}
 th:hover{color:var(--text)}
-td{padding:5px 8px;border-bottom:1px solid #1c232e;white-space:nowrap}
-tr:hover td{background:#1a212b;cursor:pointer}
-tr.sel td{background:#22303c}
+td{padding:5px 8px;border-bottom:1px solid var(--panel2);white-space:nowrap}
+tr:hover td{background:var(--row-hov);cursor:pointer}
+tr.sel td{background:var(--row-sel)}
 #details{position:absolute;top:0;right:0;width:370px;max-width:90vw;height:100%;background:var(--panel);border-left:1px solid var(--border);transform:translateX(102%);transition:transform .25s;overflow-y:auto;z-index:9}
 #details.open{transform:none}
 #details .head{padding:16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--panel)}
@@ -60,7 +61,7 @@ tr.sel td{background:#22303c}
 .sec{margin-top:12px}
 .sec h3{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
 .sec p{font-size:12.5px}
-.simrow{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed #222b38;cursor:pointer;font-size:12px}
+.simrow{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border);cursor:pointer;font-size:12px}
 .simrow:hover{color:var(--accent)}
 .simrow .v{color:var(--muted);font-size:11px;white-space:nowrap}
 #legend{font-size:11.5px}
@@ -86,7 +87,7 @@ tr.sel td{background:#22303c}
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
       <div class="lbl">Notes</div>
-      <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
+      <input type="text" id="noteQ" placeholder="e.g. rose oud — any token matches">
       <div class="chips" id="noteChips"></div>
       <span class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</span>
       <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
@@ -118,6 +119,7 @@ tr.sel td{background:#22303c}
       <button id="zOut" title="Zoom out">−</button>
       <button id="zFit" title="Fit graph to screen">⤢</button>
       <button id="zReset" title="Rebuild layout">⟲</button>
+      <button id="zTheme" title="Toggle light/dark theme">☀</button>
     </div>
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
@@ -162,6 +164,7 @@ const byId = {}; PERF.forEach(p => byId[p.id] = p);
 const adj = {}; EDGES.forEach(e => {
   (adj[e.a]=adj[e.a]||[]).push(e); (adj[e.b]=adj[e.b]||[]).push(e);
 });
+function srcAdj(){ return state.dyn ? state.dyn.adj : adj; }
 const eraOf = p => p.year ? (Math.floor(p.year/10)*10)+'s' : '—';
 const ERAS = [...new Set(PERF.map(eraOf))].sort();
 const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender === g));
@@ -170,7 +173,7 @@ const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
   minV:2, colorMode:'dir', selected:null, hover:null, view:'graph',
   sortKey:'votes', sortDir:-1,
-  noteQ:'', noteMask:null, noteCount:0, noteLoading:false
+  noteQ:'', noteMask:null, noteCount:0, noteLoading:false, dyn:null
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -212,17 +215,17 @@ function noteMatch(p){
   const toks = noteTokens();
   if(!toks.length) return true;
   const s = noteStr(p);
-  return toks.every(t => s.includes(t));
+  return toks.some(t => s.includes(t));   // multi-match: any token
 }
 function visiblePerfumes(){
   const q = state.q.toLowerCase();
-  return PERF.filter(p =>
+  return (state.dyn ? state.dyn.perf : PERF).filter(p =>
     state.dirs.has(p.dir) && state.genders.has(p.gender) && state.eras.has(eraOf(p)) &&
     (!q || (p.brand+' '+p.name).toLowerCase().includes(q)) && noteMatch(p));
 }
 function visibleEdges(visIds){
   const s = new Set(visIds);
-  return EDGES.filter(e => s.has(e.a) && s.has(e.b) && e.v >= state.minV);
+  return (state.dyn ? state.dyn.edges : EDGES).filter(e => s.has(e.a) && s.has(e.b) && e.v >= state.minV);
 }
 function nodeR(p){ return Math.max(3, Math.min(15, 2.2 + Math.sqrt(p.votes)*0.085)); }
 function brandColor(b){
@@ -488,7 +491,7 @@ function draw(){
   }
   const hov = state.hover;
   const neigh = new Set();
-  if(hov){ neigh.add(hov); (adj[hov]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
+  if(hov){ neigh.add(hov); (srcAdj()[hov]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
   const byDir = {};
   for(const n of nodes){ (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
@@ -525,7 +528,7 @@ function draw(){
   }
   for(const bt of eb.values()){
     const alphaE = hov ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
-    ctx.strokeStyle = `rgba(120,160,170,${alphaE})`;
+    ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
     ctx.lineWidth = 0.4 + bt.v/40*1.6;
     ctx.beginPath();
     const s = bt.segs;
@@ -539,8 +542,8 @@ function draw(){
     ctx.globalAlpha = hov ? (neigh.has(n.id)?1:0.18) : 1;
     ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
-    if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
-    else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     ctx.globalAlpha = 1;
   }
   // cluster labels (claim space first)
@@ -589,9 +592,9 @@ function draw(){
     if(!isFocus && overlaps(rect)) continue;
     placed.push(rect);
     ctx.globalAlpha = hov && !isFocus ? 0.15 : 1;
-    ctx.fillStyle = 'rgba(14,17,22,0.75)';
+    ctx.fillStyle = CT.tipBg;
     ctx.fillRect(rect.x1, rect.y1, rect.x2-rect.x1, rect.y2-rect.y1);
-    ctx.fillStyle = '#dce3ec';
+    ctx.fillStyle = CT.tipFg;
     ctx.fillText(label, n.rx, y+fs*0.35);
     ctx.globalAlpha = 1;
   }
@@ -757,7 +760,7 @@ function drawCloud(){
     ctx.fillStyle = hexA(col, 0.16); ctx.fill();
     ctx.lineWidth = 1.3; ctx.strokeStyle = hexA(col, 0.6); ctx.stroke();
     if(b.r >= 15){
-      ctx.fillStyle = '#e6edf5'; ctx.font = '600 11px system-ui,-apple-system,sans-serif';
+      ctx.fillStyle = CT.blobText; ctx.font = '600 11px system-ui,-apple-system,sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText((state.noteMask ? b.c.fcount : b.c.count).toLocaleString('en-US'), b.sx, b.sy);
     }
@@ -765,11 +768,11 @@ function drawCloud(){
   if(labelBuf.length) drawCloudLabels();
   if(cloudHover != null){
     ctx.beginPath(); ctx.arc(CX[cloudHover] * k + tx + W2, CY[cloudHover] * k + ty + H2, 6, 0, 7);
-    ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = CT.ring; ctx.stroke();
   }
   if(cloudSelected != null){
     ctx.beginPath(); ctx.arc(CX[cloudSelected] * k + tx + W2, CY[cloudSelected] * k + ty + H2, 8, 0, 7);
-    ctx.lineWidth = 2.5; ctx.strokeStyle = '#5fb3b3'; ctx.stroke();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = CT.sel; ctx.stroke();
   }
   updateCloudStats();
 }
@@ -788,8 +791,8 @@ function drawCloudLabels(){
     for(const p of placed){ if(Math.abs(p.y - py) < 13 && px < p.x + p.w + 8 && px + w + 8 > p.x){ ok = false; break; } }
     if(!ok) continue;
     placed.push({ x: px, y: py, w });
-    ctx.fillStyle = 'rgba(10,13,18,0.6)'; ctx.fillRect(px + 6, py - 8, w + 5, 16);
-    ctx.fillStyle = '#e6edf5'; ctx.fillText(txt, px + 8, py);
+    ctx.fillStyle = CT.labelBg; ctx.fillRect(px + 6, py - 8, w + 5, 16);
+    ctx.fillStyle = CT.labelFg; ctx.fillText(txt, px + 8, py);
     drawn++;
   }
 }
@@ -830,7 +833,7 @@ function drawCloudEdges(visIdx, k, tx, ty){
   for(const bucket in batches){
     const v = +bucket;
     const alpha = (0.10 + (v / 20) * 0.28) * fade;
-    ctx.strokeStyle = 'rgba(158,178,199,' + alpha.toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(' + CT.cloudEdge + ',' + alpha.toFixed(3) + ')';
     ctx.beginPath();
     const a = batches[bucket];
     for(let p = 0; p < a.length; p += 4){
@@ -1137,7 +1140,7 @@ function selectPerfume(id){
      ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
      <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</span>
      ${p.family?`<span class="badge">${p.family}</span>`:''}`;
-  const sims = (adj[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
+  const sims = (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
       return `<div class="simrow" data-id="${o.id}"><span>${o.brand} — ${o.name}</span><span class="v">${e.v} votes</span></div>`;
@@ -1217,14 +1220,18 @@ function updateNoteStatus(){
   if(state.noteLoading){ el.style.display = ''; el.textContent = 'searching notes…'; return; }
   if(!state.noteQ){ el.style.display = 'none'; return; }
   el.style.display = '';
-  el.textContent = state.noteCount.toLocaleString('en-US') + ' perfumes match' +
+  let suf = '';
+  if(state.dyn) suf = ' — all shown in the graph';
+  else if(state.view === 'cloud' && state.noteCount) suf = ' — all shown in the cloud';
+  else if(state.noteCount) suf = ' — graph shows the top-500-per-direction overlap (' + visiblePerfumes().length.toLocaleString('en-US') + ')';
+  el.textContent = state.noteCount.toLocaleString('en-US') + ' perfumes match' + suf +
     (state.noteCount ? '' : ' — try fewer or broader tokens');
 }
 function applyNoteFilter(){
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
   if(!q){
-    state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+    state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
   }
@@ -1233,9 +1240,9 @@ function applyNoteFilter(){
     if(state.noteQ !== q) return;                     // a newer query won the race
     const mask = new Uint8Array((d.maxId || 0) + 1);
     for(const id of d.ids) mask[id] = 1;
-    state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false;
-    recomputeClusterCounts(); updateNoteStatus(); applyFilters();
-    rescueForceEmpty();
+    state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
+    recomputeClusterCounts(); applyFilters(); updateNoteStatus();
+    loadDynRows(q, d.total, rescueForceEmpty);
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
@@ -1280,6 +1287,30 @@ function toggleNotesAll(){
     btn.textContent = 'Show top 12';
   }).catch(() => { btn.textContent = 'Show all notes'; });
 }
+const DYN_MAX = 1500;
+function loadDynRows(q, total, done){
+  state.dyn = null;
+  if(!total || total > DYN_MAX){ done(); return; }
+  fetch('/api/note_perfumes?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
+    if(state.noteQ !== q) return;                     // a newer query won the race
+    if(!DATA.urls) DATA.urls = {};
+    Object.assign(DATA.urls, d.urls || {});
+    const perf = d.nodes.map(n => ({
+      id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
+      perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
+      rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
+    }));
+    perf.forEach(p => state.eras.add(eraOf(p)));      // decades missing from the static set
+    const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], v:e[2]}));
+    const jad = {};
+    edges.forEach(e => {
+      (jad[e.a]=jad[e.a]||[]).push(e); (jad[e.b]=jad[e.b]||[]).push(e);
+    });
+    state.dyn = { perf, edges, adj: jad };
+    applyFilters(); updateNoteStatus();
+    done();
+  }).catch(() => done());
+}
 function buildNoteChips(){
   fetch('/api/notes').then(r => r.json()).then(list => {
     if(!Array.isArray(list) || !list.length) return;
@@ -1312,6 +1343,7 @@ function rescueForceEmpty(){
   if(state.view !== 'graph' || !state.noteMask || !state.noteCount) return;
   if(visiblePerfumes().length > 0 || cloudStatus === 'error') return;
   rescueToCloud();
+  updateNoteStatus();
 }
 function updateEmptyHint(){
   const el = document.getElementById('emptyHint');
@@ -1365,7 +1397,7 @@ document.getElementById('colorMode').addEventListener('change', e => {
 });
 document.getElementById('resetAll').onclick = () => {
   state.q = ''; state.minV = 2; state.selected = null;
-  state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+  state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
   document.getElementById('noteQ').value = '';
   updateNoteStatus(); recomputeClusterCounts();
   cloudSelected = null; cloudHover = null;
@@ -1384,6 +1416,7 @@ document.getElementById('tabCloud').onclick = () => setView('cloud');
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   state.view = v;
+  if(state.noteQ) updateNoteStatus();
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
   document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
   document.getElementById('tabTable').classList.toggle('on', v==='table');
@@ -1405,11 +1438,34 @@ function setView(v){
   updateEmptyHint();
 }
 
+// ---------- theme ----------
+const CANVAS_T = {
+  dark:{ring:'#ffffff', tipBg:'rgba(14,17,22,0.75)', tipFg:'#dce3ec', blobText:'#e6edf5',
+        labelBg:'rgba(10,13,18,0.6)', labelFg:'#e6edf5', cloudEdge:'158,178,199', forceEdge:'120,160,170', sel:'#5fb3b3'},
+  light:{ring:'#1c2430', tipBg:'rgba(255,255,255,0.85)', tipFg:'#1c2430', blobText:'#1c2430',
+        labelBg:'rgba(255,255,255,0.72)', labelFg:'#1c2430', cloudEdge:'70,90,110', forceEdge:'85,115,130', sel:'#1f7a7a'}
+};
+let CT = CANVAS_T.dark;
+function applyTheme(t, save){
+  document.body.classList.toggle('light', t === 'light');
+  CT = t === 'light' ? CANVAS_T.light : CANVAS_T.dark;
+  const b = document.getElementById('zTheme');
+  if(b) b.textContent = t === 'light' ? '☾' : '☀';
+  if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
+  if(state.view === 'cloud') drawCloud();
+  else if(state.view === 'graph') draw();
+}
+document.getElementById('zTheme').onclick = () =>
+  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+
 // ---------- init ----------
 buildSidebar();
 resize();
 applyFilters();
 driftLoop();
+let savedTheme = 'dark';
+try{ savedTheme = localStorage.getItem('pgTheme') || 'dark'; }catch(e){}
+applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
 // Cloud tab needs graph_server.py (serves /api/cloud). In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
 fetch('/api/snapshot').then(r => { if(r.ok) document.getElementById('tabCloud').style.display=''; }).catch(() => {});
