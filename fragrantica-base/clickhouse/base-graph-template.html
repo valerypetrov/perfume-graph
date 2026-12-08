@@ -236,7 +236,7 @@ const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
   minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
   sortKey:'votes', sortDir:-1,
-  noteQ:'', noteMask:null, noteCount:0, noteLoading:false, dyn:null
+  noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -1572,19 +1572,23 @@ function updateNoteStatus(){
 function applyNoteFilter(){
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
-  if(!q){
+  const sel = state.noteSel;
+  if(!q && !sel.length){
     state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
   }
   state.noteLoading = true; updateNoteStatus();
-  fetch('/api/note_filter?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
+  // chips = exact multi-select (notes=); free text = substring tokens (q=)
+  const qs = sel.length ? 'notes=' + encodeURIComponent(sel.join(','))
+                        : 'q=' + encodeURIComponent(q);
+  fetch('/api/note_filter?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
     const mask = new Uint8Array((d.maxId || 0) + 1);
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
-    loadDynRows(q, d.total, rescueForceEmpty);
+    loadDynRows(q, qs, d.total, rescueForceEmpty);
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
@@ -1716,6 +1720,7 @@ function renderNoteChips(list){
   list.forEach(it => {
     const c = document.createElement('span');
     c.className = 'chip';
+    c.dataset.note = it.note;
     const k = it.c >= 1000 ? (it.c / 1000).toFixed(1) + 'k' : it.c;
     c.textContent = it.note + ' ';
     const s = document.createElement('span');
@@ -1723,13 +1728,27 @@ function renderNoteChips(list){
     c.appendChild(s);
     c.title = it.c.toLocaleString('en-US') + ' perfumes';
     c.onclick = () => {
-      const inp = document.getElementById('noteQ');
-      inp.value = inp.value.trim().toLowerCase() === it.note.toLowerCase() ? '' : it.note;
+      // multi-select: toggle this note in the selection, OR-ed across chips
+      const sel = state.noteSel;
+      const i = sel.findIndex(n => n.toLowerCase() === it.note.toLowerCase());
+      if(i >= 0) sel.splice(i, 1); else sel.push(it.note);
+      document.getElementById('noteQ').value = sel.join(', ');
+      paintNoteSel();
       applyNoteFilter();
     };
     frag.appendChild(c);
   });
   el.appendChild(frag);
+  paintNoteSel();
+}
+function paintNoteSel(){
+  const sel = state.noteSel;
+  document.querySelectorAll('#noteChips .chip').forEach(c => {
+    const on = sel.some(n => n.toLowerCase() === (c.dataset.note || '').toLowerCase());
+    c.classList.toggle('on', on);
+    c.style.background = on ? 'var(--accent)' : '';
+    c.style.color = on ? '#0e1116' : '';
+  });
 }
 function toggleNotesAll(){
   const btn = document.getElementById('notesAllBtn');
@@ -1747,10 +1766,10 @@ function toggleNotesAll(){
   }).catch(() => { btn.textContent = 'Show all notes'; });
 }
 const DYN_MAX = 1500;
-function loadDynRows(q, total, done){
+function loadDynRows(q, qs, total, done){
   state.dyn = null;
   if(!total || total > DYN_MAX){ done(); return; }
-  fetch('/api/note_perfumes?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
+  fetch('/api/note_perfumes?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
     if(!DATA.urls) DATA.urls = {};
     Object.assign(DATA.urls, d.urls || {});
@@ -1840,6 +1859,9 @@ function applyFilters(){
 document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim(); applyFilters(); });
 let noteDebounce = null;
 document.getElementById('noteQ').addEventListener('input', () => {
+  // manual typing switches to free-text mode: chip selection is dropped
+  const v = document.getElementById('noteQ').value;
+  if(v.trim() !== state.noteSel.join(', ')){ state.noteSel = []; paintNoteSel(); }
   clearTimeout(noteDebounce); noteDebounce = setTimeout(applyNoteFilter, 450);
 });
 document.getElementById('noteQ').addEventListener('keydown', e => {
@@ -1859,8 +1881,9 @@ document.getElementById('resetAll').onclick = () => {
   state.compare = []; renderCmpTray(); closeCompare();
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
-  state.noteQ = ''; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
   document.getElementById('noteQ').value = '';
+  paintNoteSel();
   updateNoteStatus(); recomputeClusterCounts();
   cloudSelected = null; cloudHover = null;
   state.dirs = new Set(DIR_ORDER);

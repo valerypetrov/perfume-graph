@@ -11,11 +11,12 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      plus "smells like" edges (votes>=2) for the LOD graph view;
                      cached for TTL s.
   GET /api/notes     top perfume notes by popularity (sidebar chip suggestions).
-  GET /api/note_filter?q=...
-                     ids of perfumes whose notes match ANY query token
+  GET /api/note_filter?q=...&notes=A,B,C
+                     ids of perfumes whose notes match: q = ANY query token
                      (case-insensitive substring over top/middle/base/flat notes);
+                     notes = exact full-note matches OR-ed (chip multi-select).
                      gzip, small bounded cache.
-  GET /api/note_perfumes?q=...
+  GET /api/note_perfumes?q=...&notes=...
                      force-graph payload (nodes+edges) for note matches <= 1500.
   GET /search        perfume search page (browse UI: search + facets + detail).
   GET /api/facets    global facet lists (brands/notes/accords/perfumers/genders/dirs).
@@ -149,8 +150,8 @@ GROUP BY a, b
 _NOTE_ARR = "arrayConcat(top_notes, middle_notes, base_notes, flat_notes)"
 
 NOTE_TOP_SQL = f"""
-SELECT note, count() AS c
-FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)
+SELECT note, uniqExact(id) AS c
+FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)
 ARRAY JOIN ns AS note
 WHERE note != ''
 GROUP BY note
@@ -159,8 +160,8 @@ LIMIT 24
 """
 
 NOTE_ALL_SQL = f"""
-SELECT note, count() AS c
-FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)
+SELECT note, uniqExact(id) AS c
+FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)
 ARRAY JOIN ns AS note
 WHERE note != ''
 GROUP BY note
@@ -169,11 +170,10 @@ LIMIT 5000
 """
 
 
-def build_note_filter(q):
-    tokens = [t[:32] for t in re.split(r'[,\s]+', q.strip()) if t][:6]
-    if not tokens:
+def build_note_filter(q, sel=None):
+    where = note_match_notes(sel) if sel else note_match_sql(q)
+    if not where:
         return {'ids': [], 'total': 0, 'maxId': 0}
-    where = note_match_sql(q)
     rows = ch(f"SELECT id FROM fragrances WHERE {where}")
     ids = [r['id'] for r in rows]
     return {'ids': ids, 'total': len(ids), 'maxId': max(ids) if ids else 0}
@@ -191,9 +191,19 @@ def note_match_sql(q):
     return f"arrayExists(x -> {cond}, {_NOTE_ARR})"
 
 
-def build_note_perfumes(q):
+def note_match_notes(sel):
+    """Chip multi-select: case-insensitive FULL-note matches, OR-ed across chips."""
+    notes = [n.strip()[:40] for n in sel if n and n.strip()][:8]
+    if not notes:
+        return None
+    cond = ' OR '.join("lowerUTF8(x) = lowerUTF8(unhex('%s'))"
+                       % n.encode('utf-8').hex() for n in notes)
+    return f"arrayExists(x -> {cond}, {_NOTE_ARR})"
+
+
+def build_note_perfumes(q, sel=None):
     """Force-format payload (nodes/edges/urls) for note matches, top DYN_MAX by votes."""
-    where = note_match_sql(q)
+    where = note_match_notes(sel) if sel else note_match_sql(q)
     if not where:
         return {'nodes': [], 'edges': [], 'urls': {}, 'total': 0, 'capped': False}
     total = ch(f"SELECT count() AS c FROM fragrances WHERE {where}")[0]['c']
@@ -541,11 +551,11 @@ def build_search(p):
 
 FACETS_SQL = [
     ('brands', "SELECT brand AS n, count() AS c FROM fragrances GROUP BY brand ORDER BY c DESC LIMIT 300"),
-    ('notes', f"SELECT note AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+    ('notes', f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
               f" ARRAY JOIN ns AS note WHERE note != '' GROUP BY note ORDER BY c DESC LIMIT 300"),
-    ('accords', "SELECT x AS n, count() AS c FROM (SELECT accords FROM fragrances)"
+    ('accords', "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, accords FROM fragrances)"
                 f" ARRAY JOIN accords AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 60"),
-    ('perfumers', "SELECT x AS n, count() AS c FROM (SELECT perfumers FROM fragrances)"
+    ('perfumers', "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
                   f" ARRAY JOIN perfumers AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 200"),
     ('genders', "SELECT gender AS g, count() AS c FROM fragrances GROUP BY g ORDER BY c DESC"),
     ('dirs', "SELECT toString(direction) AS d, count() AS c FROM fragrances GROUP BY d ORDER BY c DESC"),
@@ -571,13 +581,13 @@ def build_facets():
 SUG_TPL = {
     'brands': "SELECT brand AS n, count() AS c FROM fragrances"
               " WHERE positionCaseInsensitive(brand, {h}) > 0 GROUP BY brand ORDER BY c DESC LIMIT 8",
-    'notes': f"SELECT note AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+    'notes': f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
              f" ARRAY JOIN ns AS note WHERE positionCaseInsensitive(note, {{h}}) > 0"
              f" GROUP BY note ORDER BY c DESC LIMIT 8",
-    'accords': "SELECT x AS n, count() AS c FROM (SELECT accords FROM fragrances)"
+    'accords': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, accords FROM fragrances)"
                f" ARRAY JOIN accords AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
                f" GROUP BY x ORDER BY c DESC LIMIT 8",
-    'perfumers': "SELECT x AS n, count() AS c FROM (SELECT perfumers FROM fragrances)"
+    'perfumers': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
                  f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
 }
@@ -802,14 +812,14 @@ def get_cloud_gz():
 _note_cache = {}
 
 
-def get_note_filter_gz(q):
-    key = q.lower()
+def get_note_filter_gz(q, sel=None):
+    key = ('n:' + ','.join(n.lower() for n in sel)) if sel else q.lower()
     now = time.time()
     with _cache_lock:
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
-    body = gzip.compress(json.dumps(build_note_filter(q),
+    body = gzip.compress(json.dumps(build_note_filter(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
         while len(_note_cache) >= 32:
@@ -818,14 +828,14 @@ def get_note_filter_gz(q):
     return body
 
 
-def get_note_perfumes_gz(q):
-    key = 'p:' + q.lower()
+def get_note_perfumes_gz(q, sel=None):
+    key = ('p:' + ','.join(n.lower() for n in sel)) if sel else 'p:' + q.lower()
     now = time.time()
     with _cache_lock:
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
-    body = gzip.compress(json.dumps(build_note_perfumes(q),
+    body = gzip.compress(json.dumps(build_note_perfumes(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
         while len(_note_cache) >= 32:
@@ -894,11 +904,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/note_filter':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
-                self._send(200, get_note_filter_gz(q), gzipped=True)
+                sel = [s for s in (qs.get('notes') or [''])[0].split(',') if s.strip()][:8]
+                self._send(200, get_note_filter_gz(q, sel or None), gzipped=True)
             elif path == '/api/note_perfumes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
-                self._send(200, get_note_perfumes_gz(q), gzipped=True)
+                sel = [s for s in (qs.get('notes') or [''])[0].split(',') if s.strip()][:8]
+                self._send(200, get_note_perfumes_gz(q, sel or None), gzipped=True)
             elif path == '/api/neighbors':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]
