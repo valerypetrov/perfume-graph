@@ -3,3 +3,6 @@
 !/.gitignore
 !/README.md
 !/fragrantica-base/
+# collected comment data (grows large) - local only, not tracked
+/fragrantica-base/comments/comments.jsonl
+/fragrantica-base/comments/*.parquet
