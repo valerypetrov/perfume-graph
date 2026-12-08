@@ -267,6 +267,41 @@ def get_random_perfume():
     return {'node': _node_row(r), 'url': r['url']}
 
 
+def get_similar_batch(ids):
+    """Top-4 reminds-neighbors for each of up to 50 perfumes — one pass over
+    the edge table, powers the hover 'more like this' chips on search cards."""
+    ids = sorted({int(i) for i in ids if str(i).strip().isdigit()})[:50]
+    if not ids:
+        return {}
+    idlist = ','.join(map(str, ids))
+    rows = ch(f"SELECT id, similar_id, up_votes + down_votes AS v FROM fragrance_similar"
+              f" WHERE kind = 'reminds' AND up_votes + down_votes >= 2"
+              f" AND (id IN ({idlist}) OR similar_id IN ({idlist}))")
+    best = {i: {} for i in ids}
+    for e in rows:
+        a, b, v = e['id'], e['similar_id'], e['v']
+        if a == b:
+            continue
+        if a in best and (b not in best[a] or v > best[a][b]):
+            best[a][b] = v
+        if b in best and (a not in best[b] or v > best[b][a]):
+            best[b][a] = v
+    out, need = {}, set()
+    for i, nbrs in best.items():
+        top = sorted(nbrs.items(), key=lambda kv: -kv[1])[:4]
+        out[str(i)] = [[n, v] for n, v in top]
+        need.update(n for n, _ in top)
+    names = {}
+    if need:
+        for r in ch(f"SELECT id, brand, name FROM fragrances"
+                    f" WHERE id IN ({','.join(map(str, sorted(need)))})"):
+            names[r['id']] = [r['brand'], r['name']]
+    for lst in out.values():
+        for item in lst:
+            item.extend(names.get(item[0], ['?', '?']))
+    return out
+
+
 def lookup_perfume(q):
     """Top-5 corpus-wide matches for the graph search fallback."""
     if not q:
@@ -691,6 +726,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(200, json.dumps(cached('nbr' + pid,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
+            elif path == '/api/similar_batch':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = (qs.get('ids') or [''])[0].split(',')
+                key = 'sb:' + ','.join(sorted(x.strip() for x in ids if x.strip().isdigit()))[:300]
+                self._send(200, json.dumps(cached(key, lambda: get_similar_batch(ids)), ensure_ascii=False))
             elif path == '/api/random':
                 self._send(200, json.dumps(get_random_perfume(), ensure_ascii=False))
             elif path == '/api/lookup':

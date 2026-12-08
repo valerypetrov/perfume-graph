@@ -72,6 +72,10 @@ input:focus,select:focus{border-color:var(--accent)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s}
 .card:hover{border-color:var(--accent)}
+.mlt{display:none;flex-wrap:wrap;gap:4px;margin-top:6px}
+.card:hover .mlt,.card:focus-within .mlt{display:flex}
+.mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlt .chip .v{opacity:.55;margin-left:4px}
 .card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thumb{flex:0 0 56px;height:74px;border-radius:8px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .thumb svg{width:26px;height:34px;opacity:.5}
@@ -393,20 +397,43 @@ function cardHtml(p){
       '<div class="cbars">' + bar('LNG', +p.lng, 5) + bar('SIL', +p.sil, 4) + bar('VAL', +p.val, 5) + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
       '<div class="cmeta">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
+      '<div class="mlt" data-mlt="' + p.id + '"></div>' +
     '</div></div>';
 }
 let rendered = 0;
+const mltDone = new Set();
+function loadMlt(g){
+  const ids = [...g.querySelectorAll('.mlt')].map(el => +el.dataset.mlt).filter(id => !mltDone.has(id));
+  if(!ids.length) return;
+  for(let i = 0; i < ids.length; i += 50){
+    const chunk = ids.slice(i, i + 50);
+    chunk.forEach(id => mltDone.add(id));
+    fetch('/api/similar_batch?ids=' + chunk.join(',')).then(r => r.json()).then(d => {
+      for(const [pid, lst] of Object.entries(d)){
+        const box = g.querySelector('.mlt[data-mlt="' + pid + '"]');
+        if(!box || box.dataset.filled) continue;
+        box.dataset.filled = '1';
+        box.innerHTML = lst.map(x =>
+          '<span class="chip" data-nbr="' + x[0] + '" title="' + esc(x[2]) + ' — ' + esc(x[3]) + ' (' + fmt(x[1]) + ' votes)">' +
+          esc(x[3]) + '<span class="v">' + fmt(x[1]) + '</span></span>').join('');
+      }
+    }).catch(() => {});
+  }
+}
 function renderGrid(reset){
   const g = $('grid');
-  if(reset){ rendered = rows.length; g.innerHTML = rows.map(cardHtml).join(''); }
+  if(reset){ rendered = rows.length; mltDone.clear(); g.innerHTML = rows.map(cardHtml).join(''); }
   else {
     const add = rows.slice(rendered);
     rendered += add.length;
     g.insertAdjacentHTML('beforeend', add.map(cardHtml).join(''));
   }
   fixLoadedImgs(g);
+  loadMlt(g);
 }
 $('grid').addEventListener('click', e => {
+  const chip = e.target.closest('.mlt .chip');
+  if(chip){ openDetail(+chip.dataset.nbr); return; }
   const c = e.target.closest('.card');
   if(c) openDetail(+c.dataset.id);
 });
