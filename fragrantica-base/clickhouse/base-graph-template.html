@@ -1733,7 +1733,7 @@ function renderNoteChips(list){
     c.appendChild(s);
     c.title = it.c.toLocaleString('en-US') + ' perfumes';
     c.onclick = () => {
-      // multi-select: toggle this note in the selection, OR-ed across chips
+      // multi-select: toggle this note in the selection, AND-ed (intersected) across chips
       const sel = state.noteSel;
       const i = sel.findIndex(n => n.toLowerCase() === it.note.toLowerCase());
       if(i >= 0) sel.splice(i, 1); else sel.push(it.note);
