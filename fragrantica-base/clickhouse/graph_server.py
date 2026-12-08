@@ -627,10 +627,12 @@ def prewarm():
 
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
+    # GRAPH_BIND lets a reverse proxy setup keep the app on localhost only
+    bind = os.environ.get('GRAPH_BIND', '0.0.0.0')
     # warm the caches in the background so the first page load is instant
     threading.Thread(target=prewarm, daemon=True).start()
-    srv = Server(('0.0.0.0', port), Handler)
-    print(f'graph_server listening on 0.0.0.0:{port} (Ctrl-C to stop)', flush=True)
+    srv = Server((bind, port), Handler)
+    print(f'graph_server listening on {bind}:{port} (Ctrl-C to stop)', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
