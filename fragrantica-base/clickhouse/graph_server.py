@@ -236,6 +236,38 @@ def get_neighbors(pid):
     return {'nodes': nodes, 'edges': edges, 'urls': urls, 'total': total}
 
 
+def _node_row(r):
+    return [r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
+            r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
+            r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
+            r['votes'], r['descr']]
+
+
+def get_random_perfume():
+    """One well-voted perfume at random — powers the graph's lucky button.
+    Never cached: every click should surprise."""
+    rows = ch("SELECT " + TOP_COLS + " FROM fragrances"
+              " WHERE ifNull(have,0)+ifNull(had,0)+ifNull(want,0) >= 10"
+              " ORDER BY rand() LIMIT 1")
+    if not rows:
+        return {'node': None}
+    r = rows[0]
+    return {'node': _node_row(r), 'url': r['url']}
+
+
+def lookup_perfume(q):
+    """Top-5 corpus-wide matches for the graph search fallback."""
+    if not q:
+        return {'nodes': [], 'urls': {}}
+    h = q.encode('utf-8').hex()
+    rows = ch("SELECT " + TOP_COLS + " FROM fragrances"
+              f" WHERE positionCaseInsensitive(brand, unhex('{h}')) > 0"
+              f"    OR positionCaseInsensitive(name, unhex('{h}')) > 0"
+              " ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
+    return {'nodes': [_node_row(r) for r in rows],
+            'urls': {str(r['id']): r['url'] for r in rows}}
+
+
 def build_force():
     """Return the force-graph payload {nodes, edges, urls, built}."""
     rows = ch(TOP_SEL)
@@ -595,6 +627,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(200, json.dumps(cached('nbr' + pid,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
+            elif path == '/api/random':
+                self._send(200, json.dumps(get_random_perfume(), ensure_ascii=False))
+            elif path == '/api/lookup':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                q = (qs.get('q') or [''])[0].strip()[:40]
+                self._send(200, json.dumps(lookup_perfume(q), ensure_ascii=False))
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
             elif path == '/api/facets':
