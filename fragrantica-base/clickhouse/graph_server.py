@@ -12,9 +12,18 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      cached for TTL s.
   GET /api/notes     top perfume notes by popularity (sidebar chip suggestions).
   GET /api/note_filter?q=...
-                     ids of perfumes whose notes match ALL query tokens
+                     ids of perfumes whose notes match ANY query token
                      (case-insensitive substring over top/middle/base/flat notes);
                      gzip, small bounded cache.
+  GET /api/note_perfumes?q=...
+                     force-graph payload (nodes+edges) for note matches <= 1500.
+  GET /search        perfume search page (browse UI: search + facets + detail).
+  GET /api/facets    global facet lists (brands/notes/accords/perfumers/genders/dirs).
+  GET /api/suggest?type=&q=
+                     autocomplete for one facet (brands/notes/accords/perfumers).
+  GET /api/search    search + filter + sort + paginate the full 140k base.
+  GET /api/perfume?id=
+                     full detail row + "smells like" / "also liked" carousels.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   clears the in-memory cache (next request recomputes).
 
@@ -34,6 +43,7 @@ import re
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
+SEARCH_TPL = os.path.join(BASE, 'search-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 
 # direction / gender are stored canonically (RU direction labels, EN gender);
@@ -256,6 +266,170 @@ def build_cloud():
             'ea': ea, 'eb': eb, 'ev': ev}
 
 
+# ---- search page API (browse: search + facets + sort + detail) ----
+SEASON_KEYS = ['winter', 'spring', 'summer', 'autumn']
+DAYPART_KEYS = ['day', 'night']
+
+SEARCH_COLS = """id, url, slug, brand, name, year, gender, direction dir, family, collection,
+       rating_avg rating, ifNull(rating_votes,0) rating_votes,
+       ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
+       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
+       ifNull(longevity_avg,0) lng, ifNull(sillage_avg,0) sil, ifNull(price_value_avg,0) val,
+       popularity,
+       arrayStringConcat(top_notes, ', ') top,
+       arrayStringConcat(middle_notes, ', ') mid,
+       arrayStringConcat(base_notes, ', ') base,
+       arrayStringConcat(flat_notes, ', ') flat,
+       arrayStringConcat(accords, ', ') acc,
+       arrayStringConcat(perfumers, '; ') perfumers,
+       substringUTF8(description,1,220) descr"""
+
+# 'rating' uses Bayesian shrinkage toward the base mean (prior 500 votes) so
+# obscure 5.0-with-3-votes entries don't top the list — same idea as decant.
+_SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 500 * "
+           "(SELECT avg(rating_avg) FROM fragrances)) / (ifNull(rating_votes,0) + 500))")
+SORT_SQL = {
+    'rating': _SHRUNK + " DESC, votes DESC, id ASC",
+    'votes': 'votes DESC, id ASC',
+    'popularity': 'popularity DESC, id ASC',
+    'year': 'ifNull(year,0) DESC, id ASC',
+    'name': 'name ASC, id ASC',
+    'longevity': 'lng DESC, id ASC',
+    'sillage': 'sil DESC, id ASC',
+    'price': 'val DESC, id ASC',
+}
+
+
+def _hl(s):
+    """Hex-encode a user string into an unhex() literal — no quoting, no injection surface."""
+    return "unhex('" + s.encode('utf-8').hex() + "')"
+
+
+def build_search(p):
+    w = []
+    q = (p.get('q') or [''])[0].strip()[:60]
+    if q:
+        # tokenize: every token (2+ chars) must match somewhere (brand/name/notes),
+        # case-insensitive substring — so "creed aventus" and "rose oud" work
+        toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+        for t in toks:
+            h = _hl(t)
+            w.append(f"(positionCaseInsensitive(brand, {h}) > 0 OR positionCaseInsensitive(name, {h}) > 0"
+                     f" OR arrayExists(x -> positionCaseInsensitive(x, {h}) > 0, {_NOTE_ARR}))")
+    genders = [g for g in re.split(r'[,\s]+', (p.get('genders') or [''])[0])
+               if g in ('female', 'male', 'unisex')]
+    if genders:
+        w.append("gender IN (" + ','.join("'%s'" % g for g in genders) + ")")
+    dirs = [d for d in re.split(r'[,\s]+', (p.get('dirs') or [''])[0]) if d in DIR_ORDER]
+    if dirs:
+        w.append("toString(direction) IN (" + ','.join("'%s'" % d for d in dirs) + ")")
+    # multi-value facets are OR within the facet (hasAny), AND across facets
+    for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'perfumers')):
+        vals = [v.strip()[:40] for v in (p.get(key) or [''])[0].split(',') if v.strip()][:12]
+        if vals:
+            w.append(f"hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
+    bvals = [v.strip()[:60] for v in (p.get('brands') or [''])[0].split(',') if v.strip()][:12]
+    if bvals:
+        w.append("brand IN (" + ','.join(_hl(v) for v in bvals) + ")")
+    season = (p.get('season') or [''])[0]
+    if season in SEASON_KEYS:
+        op = '=' if (p.get('season_not') or ['0'])[0] == '1' else '>'
+        w.append(f"seasons['{season}'] {op} 0")
+    dp = (p.get('daypart') or [''])[0]
+    if dp in DAYPART_KEYS:
+        op = '=' if (p.get('daypart_not') or ['0'])[0] == '1' else '>'
+        w.append(f"daypart['{dp}'] {op} 0")
+    ymin, ymax = (p.get('ymin') or [''])[0], (p.get('ymax') or [''])[0]
+    if ymin.isdigit():
+        w.append(f"year >= {int(ymin)}")
+    if ymax.isdigit():
+        w.append(f"year <= {int(ymax)}")
+    mv = (p.get('mv') or [''])[0]
+    if mv.isdigit():
+        w.append(f"ifNull(have,0)+ifNull(had,0)+ifNull(want,0) >= {int(mv)}")
+    for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
+                     ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
+        try:
+            f = float((p.get(key) or [''])[0])
+        except ValueError:
+            continue
+        if 0 < f <= 5:
+            w.append(f"{col} >= {f}")
+    where = (' WHERE ' + ' AND '.join(w)) if w else ''
+    total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
+    sort = SORT_SQL.get((p.get('sort') or ['rating'])[0], SORT_SQL['rating'])
+    lim = (p.get('limit') or ['24'])[0]
+    limit = min(int(lim), 60) if lim.isdigit() else 24
+    off = (p.get('offset') or [''])[0]
+    offset = min(int(off), 100000) if off.isdigit() else 0
+    rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
+              f" ORDER BY {sort} LIMIT {limit} OFFSET {offset}")
+    return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+
+
+FACETS_SQL = [
+    ('brands', "SELECT brand AS n, count() AS c FROM fragrances GROUP BY brand ORDER BY c DESC LIMIT 300"),
+    ('notes', f"SELECT note AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+              f" ARRAY JOIN ns AS note WHERE note != '' GROUP BY note ORDER BY c DESC LIMIT 300"),
+    ('accords', "SELECT x AS n, count() AS c FROM (SELECT accords FROM fragrances)"
+                f" ARRAY JOIN accords AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 60"),
+    ('perfumers', "SELECT x AS n, count() AS c FROM (SELECT perfumers FROM fragrances)"
+                  f" ARRAY JOIN perfumers AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 200"),
+    ('genders', "SELECT gender AS g, count() AS c FROM fragrances GROUP BY g ORDER BY c DESC"),
+    ('dirs', "SELECT toString(direction) AS d, count() AS c FROM fragrances GROUP BY d ORDER BY c DESC"),
+]
+
+
+def build_facets():
+    out = {'total': ch("SELECT count() AS c FROM fragrances")[0]['c']}
+    for key, sql in FACETS_SQL:
+        out[key] = ch(sql)
+    y = ch("SELECT min(year) AS a, max(year) AS b FROM fragrances")[0]
+    out['yearMin'], out['yearMax'] = y['a'], y['b']
+    return out
+
+
+SUG_TPL = {
+    'brands': "SELECT brand AS n, count() AS c FROM fragrances"
+              " WHERE positionCaseInsensitive(brand, {h}) > 0 GROUP BY brand ORDER BY c DESC LIMIT 8",
+    'notes': f"SELECT note AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+             f" ARRAY JOIN ns AS note WHERE positionCaseInsensitive(note, {{h}}) > 0"
+             f" GROUP BY note ORDER BY c DESC LIMIT 8",
+    'accords': "SELECT x AS n, count() AS c FROM (SELECT accords FROM fragrances)"
+               f" ARRAY JOIN accords AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
+               f" GROUP BY x ORDER BY c DESC LIMIT 8",
+    'perfumers': "SELECT x AS n, count() AS c FROM (SELECT perfumers FROM fragrances)"
+                 f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
+                 f" GROUP BY x ORDER BY c DESC LIMIT 8",
+}
+
+
+def build_suggest(t, q):
+    return ch(SUG_TPL[t].format(h=_hl(q[:40])))
+
+
+DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family,
+       toString(direction) dir, perfumers, top_notes, middle_notes, base_notes, flat_notes,
+       accords, rating_avg rating, ifNull(rating_votes,0) rating_votes,
+       rating_hist, longevity_avg, longevity_hist, sillage_avg, sillage_hist,
+       price_value_avg, price_value_hist, have, had, want, people,
+       seasons, community_gender, daypart, popularity, scraped_at, description"""
+
+
+def build_perfume(pid):
+    rows = ch(f"SELECT {DETAIL_COLS} FROM fragrances WHERE id = {pid}")
+    if not rows:
+        return None
+
+    def carousel(kind):
+        return ch(f"SELECT s.similar_id AS id, f.brand AS brand, f.name AS name, f.year AS year,"
+                  f" s.up_votes + s.down_votes AS v"
+                  f" FROM fragrance_similar AS s LEFT JOIN fragrances AS f ON f.id = s.similar_id"
+                  f" WHERE s.id = {pid} AND s.kind = '{kind}' ORDER BY v DESC, s.similar_id ASC LIMIT 15")
+
+    return {'p': rows[0], 'reminds': carousel('reminds'), 'alsoLiked': carousel('also_liked')}
+
+
 # ---- in-memory cache (key -> (timestamp, value)) ----
 _cache = {}
 _cache_lock = threading.Lock()
@@ -323,6 +497,28 @@ def get_note_perfumes_gz(q):
     return body
 
 
+def _bounded(key, ttl, fn):
+    now = time.time()
+    with _cache_lock:
+        e = _note_cache.get(key)
+        if e and now - e[0] < ttl:
+            return e[1]
+    val = fn()
+    with _cache_lock:
+        while len(_note_cache) >= 32:
+            _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
+        _note_cache[key] = (now, val)
+    return val
+
+
+def get_suggest(t, q):
+    return _bounded('s:%s:%s' % (t, q.lower()), TTL, lambda: build_suggest(t, q))
+
+
+def get_perfume(pid):
+    return _bounded('d:%d' % pid, 600, lambda: build_perfume(pid))
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def _send(self, code, body, ctype='application/json', gzipped=False):
         if isinstance(body, str):
@@ -358,6 +554,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0][:200]
                 self._send(200, get_note_perfumes_gz(q), gzipped=True)
+            elif path == '/search':
+                self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
+            elif path == '/api/facets':
+                self._send(200, json.dumps(cached('facets', build_facets), ensure_ascii=False))
+            elif path == '/api/suggest':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                t = (qs.get('type') or [''])[0]
+                q = (qs.get('q') or [''])[0].strip()[:40]
+                if t not in SUG_TPL or not q:
+                    self._send(200, '[]')
+                else:
+                    self._send(200, json.dumps(get_suggest(t, q), ensure_ascii=False))
+            elif path == '/api/search':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                self._send(200, json.dumps(build_search(qs), ensure_ascii=False))
+            elif path == '/api/perfume':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not pid.isdigit():
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                else:
+                    d = get_perfume(int(pid))
+                    if d is None:
+                        self._send(404, json.dumps({'error': 'not found'}))
+                    else:
+                        self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/snapshot':
                 snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
                 self._send(200, json.dumps({'built': snap}))
@@ -397,6 +619,10 @@ def prewarm():
         cached('notes_top', lambda: ch(NOTE_TOP_SQL))
     except Exception as e:
         print('prewarm notes warning:', e)
+    try:
+        cached('facets', build_facets)
+    except Exception as e:
+        print('prewarm facets warning:', e)
 
 
 if __name__ == '__main__':

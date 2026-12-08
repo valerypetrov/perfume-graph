@@ -7,6 +7,8 @@ The graph is **hybrid** and served **live from ClickHouse**: a force-directed fo
 (top-500 perfumes per direction, with full notes/accords/smells-like) plus a full graph of
 all 140,228 perfumes — a point cloud that reveals "smells like" edges as you zoom in.
 `graph_server.py` queries ClickHouse on each request — the graph is not a static snapshot.
+The same server also serves a **perfume search page** at `/search` — a decant-style browse
+UI (full-text search + facets + sorts + detail modals) over the full 140,228 base.
 
 ## Data
 
@@ -30,8 +32,9 @@ links, and community vote counts (have/had/want).
    (votes ≥ 2).
 5. **`clickhouse/graph_server.py`** — the **live graph server**: queries ClickHouse for the
    force-graph payload and the full 140k cloud (nodes + 429k "smells like" edges), and serves
-   the hybrid graph plus a JSON API (`/`, `/api/cloud`, `/api/notes`, `/api/note_filter`,
-   `/api/note_perfumes`, `/api/snapshot`, `/api/refresh`). This
+   the hybrid graph, the search page, and a JSON API (`/`, `/search`, `/api/cloud`,
+   `/api/notes`, `/api/note_filter`, `/api/note_perfumes`, `/api/facets`, `/api/suggest`,
+   `/api/search`, `/api/perfume`, `/api/snapshot`, `/api/refresh`). This
    is how the graph works with ClickHouse. Run `python3 graph_server.py [port]` (default 8090).
 
 ## clickhouse/
@@ -39,8 +42,16 @@ links, and community vote counts (have/had/want).
 - `schema.sql` — `fragrances` and `fragrance_similar` tables (production-ready: Enum8 for
   gender/direction/kind, LowCardinality family, DateTime, ReplacingMergeTree).
 - `import.sh` — JSONL import + parquet export.
-- `graph_server.py` — **live graph server** (ClickHouse → hybrid graph + JSON API). The
-  primary, interactive way to use the graph.
+- `graph_server.py` — **live graph server** (ClickHouse → hybrid graph + search page +
+  JSON API). The primary, interactive way to use the graph.
+- `search-template.html` — the **perfume search page** (served at `/search`): full-text
+  search over brand/perfume/note, facets (gender, direction, season, occasion, year range,
+  min votes, min rating/longevity/sillage/price-value, plus notes/accords/brands/perfumers
+  with autocomplete), 8 sorts including Bayesian top-rated (prior 500 votes toward the
+  base mean), paginated card grid with bottle images, and a detail modal (vote histograms,
+  community seasons/occasion/gender, note pyramid, accords, perfumers, description,
+  "smells like" + "also liked" carousels). Filter state is shareable via the URL hash;
+  light/dark theme is shared with the graph page.
 - `build_base_graph.py` — static export: builds a self-contained `base-graph.html` (force
   graph only; the 140k cloud graph needs `graph_server.py`).
 - `base-graph-template.html` — graph template with a `__DATA__` placeholder (force graph +

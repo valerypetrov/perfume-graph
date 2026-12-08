@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perfume search — Fragrantica base</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--tip-bg:rgba(22,27,35,.96);--star:#e0b252;--bad:#c0564a}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--tip-bg:rgba(255,255,255,.97);--star:#b07d1a;--bad:#a33d31}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column}
+a{color:var(--accent);text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:6px 10px;outline:none}
+input:focus,select:focus{border-color:var(--accent)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--scroll-hov)}
+::-webkit-scrollbar-track{background:transparent}
+#sidebar,#rail{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+
+/* ---- topbar ---- */
+#topbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+#topbar .logo{font-weight:700;font-size:15px;white-space:nowrap}
+#topbar .logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+#q{flex:1 1 260px;max-width:520px}
+#sort{max-width:190px}
+.tbtn{width:34px;height:34px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:15px}
+.tbtn:hover{border-color:var(--accent)}
+#graphLink{font-size:13px;white-space:nowrap}
+
+/* ---- layout ---- */
+#wrap{flex:1;display:flex;min-height:0}
+#rail{flex:0 0 288px;overflow-y:auto;background:var(--panel);border-right:1px solid var(--border);padding:12px 14px 40px}
+#main{flex:1;overflow-y:auto;padding:14px 16px 60px}
+
+/* ---- filter rail ---- */
+.fsec{margin-bottom:14px}
+.fhead{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.fhead .fclear{font-size:13px;color:var(--muted);padding:0 4px;border-radius:4px;display:none}
+.fhead .fclear:hover{color:var(--bad)}
+.fsec.has .fclear{display:block}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.chip .cnt{color:var(--muted);font-size:11px;margin-left:3px}
+.chip.on .cnt{color:var(--on-accent);opacity:.75}
+.chip .x{margin-left:5px;opacity:.6}
+.chip .x:hover{opacity:1;color:var(--bad)}
+.row2{display:flex;gap:6px}
+.row2 input{width:50%;min-width:0}
+.four{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.four label{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.four input{width:100%;padding:4px 8px}
+.sugwrap{position:relative}
+.sugwrap input{width:100%}
+.sugdrop{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--tip-bg);border:1px solid var(--border);border-radius:8px;z-index:30;display:none;max-height:240px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.sugdrop.open{display:block}
+.sugdrop .it{padding:6px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.sugdrop .it:hover,.sugdrop .it.hov{background:var(--row-hov)}
+.sugdrop .it .cnt{color:var(--muted);font-size:11px}
+#resetAll{width:100%;padding:7px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);font-size:13px}
+#resetAll:hover{border-color:var(--bad);color:var(--bad)}
+
+/* ---- results ---- */
+#resultsHead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+#resultsHead .n{font-size:17px;font-weight:700}
+#resultsHead .sub{font-size:12px;color:var(--muted)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s}
+.card:hover{border-color:var(--accent)}
+.thumb{flex:0 0 56px;height:74px;border-radius:8px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
+.thumb svg{width:26px;height:34px;opacity:.5}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cbrand{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cname{font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cmeta{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 auto}
+.crate{font-size:12.5px;display:flex;align-items:center;gap:5px}
+.crate .star{color:var(--star)}
+.crate .v{color:var(--muted);font-size:11px}
+.cbars{display:flex;gap:6px;margin-top:1px}
+.cbar{flex:1;min-width:0}
+.cbar .lbl{font-size:9px;color:var(--muted);display:flex;justify-content:space-between}
+.cbar .trk{height:3px;border-radius:2px;background:var(--panel2);margin-top:1px;overflow:hidden}
+.cbar .fill{height:100%;border-radius:2px;background:var(--accent)}
+.cnotes{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#moreWrap{text-align:center;margin-top:16px}
+#moreBtn{padding:8px 22px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)}
+#moreBtn:hover{border-color:var(--accent)}
+#empty{padding:40px 10px;text-align:center;color:var(--muted)}
+
+/* ---- detail overlay ---- */
+#overlay{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:50;display:none;overflow-y:auto;padding:30px 14px}
+#overlay.open{display:block}
+#detail{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
+#dClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#dClose:hover{color:var(--text);background:var(--panel2)}
+.dhead{display:flex;gap:18px;margin-bottom:16px}
+.dthumb{flex:0 0 130px;height:172px;border-radius:10px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
+.dthumb svg{width:44px;height:58px;opacity:.5}
+.dthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.dtitle{flex:1;min-width:0}
+.dbrand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dname{font-size:24px;font-weight:700;line-height:1.15;margin:2px 0 6px}
+.dbadges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.badge{font-size:11.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);display:flex;align-items:center;gap:5px}
+.drate{font-size:15px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.drate .big{font-size:26px;font-weight:700;color:var(--star)}
+.dsec{margin-top:18px}
+.dsec h3{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.hbox{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.hbox .ht{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px}
+.hbox .ht b{font-size:14px}
+.hb{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);margin-top:2px}
+.hb .bk{width:10px;text-align:right;flex:0 0 auto}
+.hb .trk{flex:1;height:6px;border-radius:3px;background:var(--bg);overflow:hidden}
+.hb .fill{height:100%;background:var(--accent);border-radius:3px}
+.hb .ct{width:34px;text-align:right;flex:0 0 auto}
+.pyr{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pyr .col{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.pyr .col h4{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:6px}
+.pyr .col div{font-size:12.5px;padding:2px 0;border-bottom:1px dashed var(--border)}
+.pyr .col div:last-child{border-bottom:none}
+.accchips{display:flex;flex-wrap:wrap;gap:6px}
+.accchips .chip{cursor:default}
+.accchips .chip b{color:var(--accent);font-weight:600;margin-right:4px}
+.ddescr{font-size:13px;color:var(--text);opacity:.92;white-space:pre-wrap;max-height:220px;overflow-y:auto;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:12px}
+.dsim{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.dsim .sc{flex:0 0 128px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:8px;cursor:pointer;text-align:center}
+.dsim .sc:hover{border-color:var(--accent)}
+.dsim .sc .thumb{width:100%;height:88px;flex:none;margin-bottom:6px}
+.dsim .sc .nm{font-size:11.5px;font-weight:600;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dsim .sc .br{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsim .sc .vt{font-size:10px;color:var(--muted);margin-top:2px}
+.dfoot{margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.dfoot a.ext{padding:6px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);font-size:13px}
+.dfoot a.ext:hover{background:var(--accent);color:var(--on-accent)}
+@media (max-width:860px){#wrap{flex-direction:column}#rail{flex:0 0 auto;max-height:38vh;border-right:none;border-bottom:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="logo">Perfume search<small id="baseLine">Fragrantica base</small></div>
+  <input id="q" type="search" placeholder="Search brand, perfume or note… (e.g. amber, Chanel, vanilla)" autocomplete="off">
+  <select id="sort" title="Sort by">
+    <option value="rating">Top rated</option>
+    <option value="votes">Most voted</option>
+    <option value="popularity">Most popular</option>
+    <option value="year">Newest first</option>
+    <option value="name">Name A–Z</option>
+    <option value="longevity">Best longevity</option>
+    <option value="sillage">Strongest sillage</option>
+    <option value="price">Best price value</option>
+  </select>
+  <button class="tbtn" id="themeBtn" title="Toggle light/dark theme">☀</button>
+  <a id="graphLink" href="/">← similarity graph</a>
+</div>
+<div id="wrap">
+  <aside id="rail">
+    <div class="fsec" id="secGender"><div class="fhead">Gender</div><div class="chips" id="chGender"></div></div>
+    <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
+    <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
+    <div class="fsec" id="secDay"><div class="fhead">Occasion</div><div class="chips" id="chDay"></div></div>
+    <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
+    <div class="fsec"><div class="fhead">Min votes (have+had+want)</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
+    <div class="fsec"><div class="fhead">Min quality</div><div class="four">
+      <label>Rating<input id="mr" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
+      <label>Longevity<input id="ml" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
+      <label>Sillage<input id="ms" type="number" min="0" max="4" step="0.1" placeholder="0"></label>
+      <label>Price value<input id="mpv" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
+    </div></div>
+    <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="accords"><div class="fhead">Accords<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Add accord…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="brands"><div class="fhead">Brands<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Add brand…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="perfumers"><div class="fhead">Perfumers<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Add perfumer…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <button id="resetAll">Reset all filters</button>
+  </aside>
+  <main id="main">
+    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span></div>
+    <div id="grid"></div>
+    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.</div>
+    <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
+  </main>
+</div>
+<div id="overlay"><div id="detail"></div></div>
+
+<script>
+'use strict';
+const DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
+const DIR_COLOR = {'восточный':'#e0b252','цветочный':'#e07a9b','фужерный':'#6fae6f','древесный':'#a58a6f','гурманский':'#e08d6d','кожаный':'#9b5a44','шипр':'#5f8a8b','свежий':'#56b7d6','другое':'#6b7280'};
+const GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
+const SEASONS = ['winter','spring','summer','autumn'];
+const DAYPARTS = ['day','night'];
+const LIMIT = 24;
+const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rect x='13' y='2' width='6' height='3' fill='currentColor'/><rect x='14' y='5' width='4' height='3' fill='currentColor'/><rect x='9' y='8' width='14' height='20' rx='3' fill='currentColor'/></svg>";
+
+const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
+           season:'', daypart:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
+let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1).replace(/\.0$/,'')+'M' : n >= 1e3 ? (n/1e3).toFixed(1).replace(/\.0$/,'')+'k' : String(n);
+const thumbUrl = id => 'https://fimgs.net/mdimg/perfume/m.' + id + '.jpg';
+const bigUrl = id => 'https://fimgs.net/mdimg/perfume/375x500.' + id + '.jpg';
+
+/* ---------- theme ---------- */
+function applyTheme(t, save){
+  document.body.classList.toggle('light', t === 'light');
+  $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+  if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
+}
+$('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+
+/* ---------- hash state ---------- */
+const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
+  brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
+  ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort'};
+const DEFAULTS = {mv:'100', sort:'rating'};
+function syncHash(){
+  const p = new URLSearchParams();
+  for(const k in HASH_KEYS){
+    const v = F[k];
+    const def = DEFAULTS[k] || '';
+    const sv = Array.isArray(v) ? v.join(',') : (v == null ? '' : String(v));
+    if(sv && sv !== def) p.set(HASH_KEYS[k], sv);
+  }
+  const h = '#/?' + p.toString();
+  if(location.hash !== h) history.replaceState(null, '', h);
+}
+function readHash(){
+  const m = location.hash.match(/^#\/\?(.*)$/);
+  if(!m) return;
+  const p = new URLSearchParams(m[1]);
+  for(const k in HASH_KEYS){
+    const v = p.get(HASH_KEYS[k]);
+    if(v == null) continue;
+    F[k] = (k === 'genders' || k === 'dirs' || k === 'notes' || k === 'accords' || k === 'brands' || k === 'perfumers')
+      ? v.split(',').filter(Boolean) : v;
+  }
+}
+
+/* ---------- search ---------- */
+function params(){
+  const p = new URLSearchParams();
+  if(F.q) p.set('q', F.q);
+  if(F.genders.length) p.set('genders', F.genders.join(','));
+  if(F.dirs.length) p.set('dirs', F.dirs.join(','));
+  for(const k of ['notes','accords','brands','perfumers']) if(F[k].length) p.set(k, F[k].join(','));
+  if(F.season) p.set('season', F.season);
+  if(F.daypart) p.set('daypart', F.daypart);
+  for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
+  p.set('sort', F.sort);
+  p.set('limit', LIMIT);
+  p.set('offset', offset);
+  return p.toString();
+}
+let debTimer = null;
+function scheduleSearch(){ clearTimeout(debTimer); debTimer = setTimeout(() => doSearch(true), 350); }
+function doSearch(reset){
+  if(reset) offset = 0;
+  const seq = ++searchSeq;
+  $('resN').textContent = '…';
+  $('resSub').textContent = 'searching…';
+  fetch('/api/search?' + params()).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
+    if(seq !== searchSeq) return;
+    if(d.error) throw new Error(d.error);
+    total = d.total;
+    rows = reset ? d.rows : rows.concat(d.rows);
+    renderHead(); renderGrid(reset);
+  }).catch(e => {
+    if(seq !== searchSeq) return;
+    $('resN').textContent = 'error';
+    $('resSub').textContent = String(e.message || e).slice(0, 160);
+  });
+}
+function renderHead(){
+  $('resN').textContent = fmt(total) + (total === 1 ? ' perfume' : ' perfumes');
+  const active = [];
+  if(F.q) active.push('“' + F.q + '”');
+  if(F.genders.length) active.push(F.genders.map(g => GENDER_EN[g] || g).join('/'));
+  if(F.dirs.length) active.push(F.dirs.map(d => DIR_EN[d] || d).join('/'));
+  if(F.season) active.push(F.season);
+  if(F.daypart) active.push(F.daypart === 'day' ? 'daytime' : 'night');
+  if(F.notes.length) active.push(F.notes.length + ' note' + (F.notes.length > 1 ? 's' : ''));
+  if(F.accords.length) active.push(F.accords.length + ' accord' + (F.accords.length > 1 ? 's' : ''));
+  if(F.brands.length) active.push(F.brands.length + (F.brands.length > 1 ? ' brands' : ' brand'));
+  if(F.perfumers.length) active.push(F.perfumers.length + ' perfumer' + (F.perfumers.length > 1 ? 's' : ''));
+  if(+F.mv > 0) active.push('≥' + fmt(+F.mv) + ' votes');
+  $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
+  $('moreBtn').style.display = rows.length < total ? '' : 'none';
+  $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
+}
+function bar(lbl, v, max){
+  const pct = Math.max(0, Math.min(100, (v / max) * 100));
+  return '<div class="cbar"><div class="lbl"><span>' + lbl + '</span><span>' + (v > 0 ? v.toFixed(1) : '–') + '</span></div>' +
+         '<div class="trk"><div class="fill" style="width:' + pct.toFixed(0) + '%"></div></div></div>';
+}
+function cardHtml(p){
+  const rt = p.rating != null ? '<span class="star">★</span> ' + (+p.rating).toFixed(2) : '—';
+  const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
+  return '<div class="card" data-id="' + p.id + '">' +
+    '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<div class="cinfo">' +
+      '<div class="cbrand">' + esc(p.brand) + '</div>' +
+      '<div class="cname">' + esc(p.name) + '</div>' +
+      '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' +
+        esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : 'n.d.') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
+      '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span></div>' +
+      '<div class="cbars">' + bar('LNG', +p.lng, 5) + bar('SIL', +p.sil, 4) + bar('VAL', +p.val, 5) + '</div>' +
+      '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
+      '<div class="cmeta">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
+    '</div></div>';
+}
+let rendered = 0;
+function renderGrid(reset){
+  const g = $('grid');
+  if(reset){ rendered = rows.length; g.innerHTML = rows.map(cardHtml).join(''); }
+  else {
+    const add = rows.slice(rendered);
+    rendered += add.length;
+    g.insertAdjacentHTML('beforeend', add.map(cardHtml).join(''));
+  }
+}
+$('grid').addEventListener('click', e => {
+  const c = e.target.closest('.card');
+  if(c) openDetail(+c.dataset.id);
+});
+$('moreBtn').onclick = () => { offset = rows.length; doSearch(false); };
+
+/* ---------- facet chips (gender/dir/season/daypart) ---------- */
+function chipRow(el, items, isOn, onToggle){
+  el.innerHTML = items.map(it =>
+    '<button class="chip' + (isOn(it.v) ? ' on' : '') + '" data-v="' + esc(it.v) + '">' + esc(it.l) +
+    (it.c != null ? '<span class="cnt">' + fmt(it.c) + '</span>' : '') + '</button>').join('');
+  el.onclick = e => {
+    const b = e.target.closest('.chip');
+    if(b) onToggle(b.dataset.v);
+  };
+}
+function renderStaticChips(){
+  if(!facets) return;
+  chipRow($('chGender'), facets.genders.map(g => ({v:g.g, l:GENDER_EN[g.g] || g.g, c:g.c})),
+    v => F.genders.includes(v),
+    v => { F.genders = F.genders.includes(v) ? F.genders.filter(x => x !== v) : F.genders.concat(v);
+           renderStaticChips(); syncHash(); doSearch(true); });
+  chipRow($('chDir'), facets.dirs.map(d => ({v:d.d, l:DIR_EN[d.d] || d.d, c:d.c})),
+    v => F.dirs.includes(v),
+    v => { F.dirs = F.dirs.includes(v) ? F.dirs.filter(x => x !== v) : F.dirs.concat(v);
+           renderStaticChips(); syncHash(); doSearch(true); });
+  chipRow($('chSeason'), SEASONS.map(s => ({v:s, l:s[0].toUpperCase() + s.slice(1)})),
+    v => F.season === v,
+    v => { F.season = F.season === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  chipRow($('chDay'), DAYPARTS.map(s => ({v:s, l:s === 'day' ? 'Daytime' : 'Night'})),
+    v => F.daypart === v,
+    v => { F.daypart = F.daypart === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+}
+
+/* ---------- suggest facets (notes/accords/brands/perfumers) ---------- */
+function makeFacet(kind, stateKey){
+  const sec = document.querySelector('.fsec[data-facet="' + kind + '"]');
+  const input = sec.querySelector('.sugin'), drop = sec.querySelector('.sugdrop'), chips = sec.querySelector('.chips');
+  let sugSeq = 0, hovIdx = -1, items = [];
+  function renderChips(){
+    sec.classList.toggle('has', F[stateKey].length > 0);
+    chips.innerHTML = F[stateKey].map((v, i) =>
+      '<button class="chip on" data-i="' + i + '">' + esc(v) + '<span class="x">×</span></button>').join('');
+  }
+  chips.onclick = e => {
+    const b = e.target.closest('.chip');
+    if(!b) return;
+    F[stateKey].splice(+b.dataset.i, 1);
+    renderChips(); syncHash(); doSearch(true);
+  };
+  sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; renderChips(); syncHash(); doSearch(true); };
+  function add(v){
+    if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
+    input.value = ''; closeDrop();
+  }
+  function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; }
+  function renderDrop(){
+    drop.innerHTML = items.map((it, i) =>
+      '<div class="it' + (i === hovIdx ? ' hov' : '') + '" data-i="' + i + '"><span>' + esc(it.n) + '</span><span class="cnt">' + fmt(it.c) + '</span></div>').join('') ||
+      '<div class="it"><span style="color:var(--muted)">no matches</span></div>';
+    drop.classList.add('open');
+  }
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    const seq = ++sugSeq;
+    clearTimeout(input._t);
+    if(q.length < 2){ closeDrop(); return; }
+    input._t = setTimeout(() => {
+      fetch('/api/suggest?type=' + kind + '&q=' + encodeURIComponent(q)).then(r => r.json()).then(list => {
+        if(seq !== sugSeq) return;
+        items = list || []; hovIdx = -1; renderDrop();
+      }).catch(() => {});
+    }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
+    else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); }
+    else if(e.key === 'Escape') closeDrop();
+  });
+  drop.addEventListener('click', e => {
+    const it = e.target.closest('.it');
+    if(it && it.dataset.i != null && items[+it.dataset.i]) add(items[+it.dataset.i].n);
+  });
+  document.addEventListener('click', e => { if(!sec.contains(e.target)) closeDrop(); });
+  renderChips();
+  return { refresh: renderChips };
+}
+const facetApis = {};
+for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers']])
+  facetApis[kind] = makeFacet(kind, key);
+
+/* ---------- plain inputs ---------- */
+$('q').addEventListener('input', () => { F.q = $('q').value.trim(); syncHash(); scheduleSearch(); });
+$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); doSearch(true); } });
+$('sort').addEventListener('change', () => { F.sort = $('sort').value; syncHash(); doSearch(true); });
+for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
+  $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
+}
+$('resetAll').onclick = () => {
+  F.q = ''; F.genders = []; F.dirs = []; F.notes = []; F.accords = []; F.brands = []; F.perfumers = [];
+  F.season = ''; F.daypart = ''; F.ymin = ''; F.ymax = ''; F.mv = '100'; F.mr = ''; F.ml = ''; F.ms = ''; F.mpv = ''; F.sort = 'rating';
+  $('q').value = ''; $('sort').value = 'rating';
+  for(const id of ['ymin','ymax','mr','ml','ms','mpv']) $(id).value = '';
+  $('mv').value = '100';
+  for(const k in facetApis) facetApis[k].refresh();
+  renderStaticChips(); syncHash(); doSearch(true);
+};
+
+/* ---------- detail ---------- */
+function histBox(title, avg, hist, maxB, avgSuffix){
+  const h = hist || {};
+  const keys = Object.keys(h).sort((a, b) => a - b);
+  const max = Math.max(1, ...keys.map(k => +h[k]));
+  const bars = keys.map(k =>
+    '<div class="hb"><span class="bk">' + esc(k) + '</span><div class="trk"><div class="fill" style="width:' +
+    ((+h[k]) / max * 100).toFixed(0) + '%"></div></div><span class="ct">' + fmt(+h[k]) + '</span></div>').join('');
+  return '<div class="hbox"><div class="ht"><span>' + title + '</span><b>' +
+    (avg != null ? (+avg).toFixed(2) + (avgSuffix || ' / ' + maxB) : '–') + '</b></div>' + (bars || '<div class="hb"><span style="color:var(--muted)">no votes</span></div>') + '</div>';
+}
+function voteBars(title, obj, order){
+  const keys = order || Object.keys(obj || {});
+  const max = Math.max(1, ...keys.map(k => +(obj && obj[k]) || 0));
+  const rowsHtml = keys.map(k =>
+    '<div class="hb"><span class="bk" style="width:52px;text-align:left">' + esc(k === 'female_leaning' ? 'f-lean' : k === 'male_leaning' ? 'm-lean' : k) + '</span><div class="trk"><div class="fill" style="width:' +
+    ((+(obj && obj[k]) || 0) / max * 100).toFixed(0) + '%"></div></div><span class="ct">' + fmt(+(obj && obj[k]) || 0) + '</span></div>').join('');
+  return '<div class="hbox"><div class="ht"><span>' + title + '</span></div>' + rowsHtml + '</div>';
+}
+function simCard(s){
+  return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
+    '<img src="' + thumbUrl(s.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
+    (s.v != null ? '<div class="vt">★ ' + fmt(s.v) + ' votes</div>' : '') + '</div>';
+}
+function openDetail(id){
+  fetch('/api/perfume?id=' + id).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
+    if(d.error) throw new Error(d.error);
+    renderDetail(d);
+  }).catch(e => { alert('Could not load perfume: ' + (e.message || e)); });
+}
+function renderDetail(d){
+  const p = d.p;
+  const pyr = (p.flat_notes && p.flat_notes.length)
+    ? '<div class="pyr" style="grid-template-columns:1fr"><div class="col"><h4>Notes</h4>' + p.flat_notes.map(n => '<div>' + esc(n) + '</div>').join('') + '</div></div>'
+    : '<div class="pyr">' + [['Top', p.top_notes], ['Middle', p.middle_notes], ['Base', p.base_notes]].map(([t, ns]) =>
+        '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div>' + esc(n) + '</div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
+  const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
+  const perf = (p.perfumers || []).map(x => '<span class="chip">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
+  $('detail').innerHTML =
+    '<button id="dClose" title="Close">×</button>' +
+    '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<div class="dtitle"><div class="dbrand">' + esc(p.brand) + '</div>' +
+    '<div class="dname">' + esc(p.name) + '</div>' +
+    '<div class="dbadges">' +
+      '<span class="badge"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' + esc(DIR_EN[p.dir] || p.dir) + '</span>' +
+      (p.year ? '<span class="badge">' + p.year + '</span>' : '') +
+      '<span class="badge">' + esc(GENDER_EN[p.gender] || p.gender) + '</span>' +
+      (p.collection ? '<span class="badge">' + esc(p.collection) + '</span>' : '') +
+      (p.family ? '<span class="badge">' + esc(p.family) + '</span>' : '') +
+    '</div>' +
+    '<div class="drate">' + (p.rating != null ? '<span class="big">' + (+p.rating).toFixed(2) + '</span>' : '') +
+      '<span style="color:var(--muted);font-size:12.5px">' + fmt(p.rating_votes) + ' rating votes · ' + fmt(p.people || 0) + ' voters · have ' + fmt(p.have || 0) + ' · had ' + fmt(p.had || 0) + ' · want ' + fmt(p.want || 0) + '</span></div>' +
+    '</div></div>' +
+    '<div class="dsec"><h3>Ratings</h3><div class="dgrid">' +
+      histBox('Rating', p.rating, p.rating_hist, 5) +
+      histBox('Longevity', p.longevity_avg, p.longevity_hist, 5) +
+      histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
+      histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
+    '</div></div>' +
+    ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
+    '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
+      voteBars('Seasons', p.seasons, SEASONS) +
+      voteBars('Occasion', p.daypart, DAYPARTS) +
+      voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
+    '</div></div>' : '') +
+    '<div class="dsec"><h3>Pyramid</h3>' + pyr + '</div>' +
+    ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
+    '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
+    ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
+    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(simCard).join('') + '</div></div>' : '') +
+    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(simCard).join('') + '</div></div>' : '') +
+    '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
+    '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
+  $('overlay').classList.add('open');
+  $('overlay').scrollTop = 0;
+  $('dClose').onclick = closeDetail;
+  $('detail').querySelectorAll('.dsim .sc').forEach(el =>
+    el.addEventListener('click', () => openDetail(+el.dataset.id)));
+}
+function closeDetail(){ $('overlay').classList.remove('open'); }
+$('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDetail(); });
+
+/* ---------- init ---------- */
+readHash();
+$('q').value = F.q;
+$('sort').value = F.sort;
+$('mv').value = F.mv;
+for(const id of ['ymin','ymax','mr','ml','ms','mpv']) $(id).value = F[id] || '';
+fetch('/api/facets').then(r => r.json()).then(f => {
+  facets = f;
+  $('baseLine').textContent = fmt(f.total) + ' perfumes · Fragrantica snapshot';
+  renderStaticChips();
+}).catch(() => { $('baseLine').textContent = 'Fragrantica base'; });
+syncHash();
+doSearch(true);
+</script>
+</body>
+</html>
