@@ -197,6 +197,18 @@ input:focus,select:focus{border-color:var(--accent)}
 .pfRow .pfMeta{color:var(--muted);font-size:11.5px;white-space:nowrap}
 @media (max-width:860px){#wrap{flex-direction:column}#rail{flex:0 0 auto;max-height:38vh;border-right:none;border-bottom:1px solid var(--border)}}
 @media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}}
+/* --- mobile adaptations (D1) --- */
+#statsRow .hst{max-width:100%}
+#statsRow svg{max-width:100%;height:auto}
+@media (hover:none){.mlt{display:flex}.cmpAdd{opacity:.55}}
+@media (max-width:560px){
+  #cmpTray{max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
+  #cmpTray .slot{max-width:40vw}
+  #cmpBox{padding:14px}
+  .cmpTable th,.cmpTable td{padding:5px 6px;font-size:12px}
+  .cmpTable th{width:86px}
+  #statsRow{gap:8px}
+}
 </style>
 </head>
 <body>
@@ -905,7 +917,7 @@ function hsvg(pairs, w, h, fmtX){
   if(!pairs.length) return '<svg width="' + w + '" height="' + h + '"></svg>';
   const max = Math.max.apply(null, pairs.map(p => p[1]));
   const bw = Math.max(2, Math.floor(w / pairs.length) - 1);
-  let s = '<svg width="' + w + '" height="' + (h + 13) + '">';
+  let s = '<svg width="' + w + '" height="' + (h + 13) + '" viewBox="0 0 ' + w + ' ' + (h + 13) + '">';
   pairs.forEach((p, i) => {
     // sqrt scale: keeps long tails (e.g. old years) visible next to peaks
     const bh = Math.max(1, Math.round(Math.sqrt(p[1] / max) * h));
