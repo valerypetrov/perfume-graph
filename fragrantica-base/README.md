@@ -26,7 +26,9 @@ pros/cons phrases with up/down votes (imported into the separate `perfume_opinio
 1. **`download_dataset.sh`** — downloads the dump (~146 MB) and runs `flatten.py`, producing
    `fragrances.jsonl` (140,228 perfumes) and `similar.jsonl` (2,469,586 links) in ~10 s.
 2. **`clickhouse/import.sh`** — loads the data into ClickHouse (server or clickhouse-local)
-   using `schema.sql`; also exports parquet.
+   using `schema.sql`; also exports parquet. Afterwards run **`clickhouse/normalize_family.py`**
+   (idempotent mutation) to derive the canonical `family_norm` column: 563 raw family phrases
+   → top-30 canonical families, marketing junk → `Other`.
 3. **`clickhouse/import_opinions.py`** — streams the raw dump's `ai_summary` into
    `perfume_opinions` (TRUNCATE + JSONEachRow, idempotent; ~3 s for 216k rows).
 4. **`fragrantica_scrape.py`** — incremental scraper: fetches specific perfume pages from
@@ -55,6 +57,8 @@ pros/cons phrases with up/down votes (imported into the separate `perfume_opinio
 `/api/lookup` (corpus-wide search fallback) · `/api/path?a=&b=` (shortest connection
 chain between two perfumes through the community graph, both edge kinds, both
 directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
+`/api/export.csv` (current search/filters as CSV, up to 10k rows, respects all sorts) ·
+`/api/timeline` (launches per decade, direction mix, top accords + notable releases) ·
 `/api/snapshot`, `/api/refresh`.
 
 ## clickhouse/
@@ -63,6 +67,10 @@ directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
   (production-ready: Enum8 for gender/direction/kind, LowCardinality family, DateTime,
   ReplacingMergeTree).
 - `import.sh` — JSONL import + parquet export. `import_opinions.py` — community opinions.
+  `normalize_family.py` — canonical family derivation (`family` → `family_norm`).
+- `timeline-template.html` — **timeline page** (served at `/timeline`): launches per decade
+  (1900s → 2020s), direction mix as stacked bars, top accords and the 3 most-voted releases
+  per decade; click a decade to inspect it. Self-contained, light/dark theme.
 - `graph_server.py` — **live graph server** (ClickHouse → hybrid graph + search page +
   JSON API). The primary, interactive way to use the graph.
 - `search-template.html` — the **perfume search page** (served at `/search`): full-text
@@ -80,6 +88,7 @@ directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
   side-by-side table with rating-distribution histograms and shared/unique accords, plus a
   🧭 **path finder** — BFS through the community graph showing how two perfumes are
   connected (hop-by-hop chain, each node clickable);
+  **⬇ CSV export** of the current filtered result set (same filters/sorts, up to 10k rows);
   🎲 random perfume and keyboard shortcuts (`/` focus search, `r` random, Esc close).
   Filter state is shareable via the URL hash; light/dark theme is shared with the graph page;
   layout adapts to mobile (touch devices reveal hover-only controls).
@@ -102,7 +111,8 @@ directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
 - **Corpus-wide search focus**: searching a note or brand focuses the graph on matches from
   the full 140k base, not just the visible subset.
 - **Compare**: ⚖ any two nodes for a side-by-side table with **Shared DNA** — the
-  intersection of their "smells like" neighborhoods.
+  intersection of their "smells like" neighborhoods. Pick exactly two and a **🧭 Path**
+  button appears: BFS chain between them (same API as the search page), each node clickable.
 - **🎲 Feeling lucky**: jumps to a random well-voted perfume.
 
 ## Notes
@@ -113,7 +123,8 @@ directions, ≤4 hops) · `/api/health` (liveness + ClickHouse reachability) ·
   graph run `graph_server.py`; `base-graph.html` is a self-contained static fallback (force
   graph only, no external dependencies).
 - The graph is built by olfactory directions and main accords (not individual notes): nodes
-  are top perfumes by votes, edges are "smells like" links and shared accords.
+  are top perfumes by votes, edges are "smells like" links and shared accords. Family facets
+  and filters use the canonical `family_norm` (junk-free top-30 families).
 - The Cloud tab renders all 140,228 perfumes as 27 direction × gender clusters: labeled
   blobs at overview zoom; clicking (or zooming into) a blob reconstructs it as a
   constellation of its members with "smells like" edges (≥2 votes) and name labels — every

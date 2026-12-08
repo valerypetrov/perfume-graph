@@ -69,6 +69,8 @@ input:focus,select:focus{border-color:var(--accent)}
 #resultsHead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 #resultsHead .n{font-size:17px;font-weight:700}
 #resultsHead .sub{font-size:12px;color:var(--muted)}
+#csvBtn{font-size:12.5px;color:var(--accent);text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:3px 10px;background:var(--panel)}
+#csvBtn:hover{border-color:var(--accent)}
 #statsRow{display:flex;gap:14px;margin:0 0 12px;flex-wrap:wrap;align-items:flex-end}
 .hst{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px 6px}
 .hst .t{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
@@ -273,7 +275,7 @@ input:focus,select:focus{border-color:var(--accent)}
     <button id="resetAll">Reset all filters</button>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span></div>
+    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a></div>
     <div id="statsRow" style="display:none"></div>
     <div id="grid"></div>
     <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
@@ -438,6 +440,8 @@ function renderHead(){
   if(F.say) active.push((F.say.startsWith('pros') ? '👍 ' : '👎 ') + F.say.split(':').slice(1).join(':').slice(0, 40));
   if(+F.mv > 0) active.push('≥' + fmt(+F.mv) + ' votes');
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
+  const cp = new URLSearchParams(params()); cp.delete('limit'); cp.delete('offset');
+  $('csvBtn').href = '/api/export.csv?' + cp.toString();
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
   $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
 }

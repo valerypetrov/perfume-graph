@@ -23,7 +23,7 @@ def ch(sql):
     return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
 
 TOP_SEL = """
-SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
+SELECT id, brand, name, ifNull(year,0) year, gender, direction dir, family_norm AS family, url,
        arrayStringConcat(perfumers, '; ') perfumers,
        arrayStringConcat(top_notes, ', ') top,
        arrayStringConcat(middle_notes, ', ') mid,

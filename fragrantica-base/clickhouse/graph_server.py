@@ -37,6 +37,8 @@ import http.server
 import socketserver
 import json
 import gzip
+import csv
+import io
 import subprocess
 import time
 import sys
@@ -48,6 +50,7 @@ import re
 BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
 SEARCH_TPL = os.path.join(BASE, 'search-template.html')
+TIMELINE_TPL = os.path.join(BASE, 'timeline-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
 
@@ -71,7 +74,7 @@ def ch(sql):
 
 
 # ---- force-graph queries (mirror build_base_graph.py; SNAP_SQL uses DateTime) ----
-TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, family, url,
+TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, family_norm AS family, url,
        arrayStringConcat(perfumers, '; ') perfumers,
        arrayStringConcat(top_notes, ', ') top,
        arrayStringConcat(middle_notes, ', ') mid,
@@ -389,7 +392,7 @@ def build_cloud():
 SEASON_KEYS = ['winter', 'spring', 'summer', 'autumn']
 DAYPART_KEYS = ['day', 'night']
 
-SEARCH_COLS = """id, url, slug, brand, name, year, gender, direction dir, family, collection,
+SEARCH_COLS = """id, url, slug, brand, name, year, gender, direction dir, family_norm AS family, collection,
        rating_avg rating, ifNull(rating_votes,0) rating_votes,
        ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
        ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
@@ -478,7 +481,7 @@ def search_clauses(p):
                      f" WHERE kind = '{kind}' AND text = {_hl(phrase[:120])})")
     fam = (p.get('family') or [''])[0].strip()[:60]
     if fam:
-        w.append(f"family = {_hl(fam)}")
+        w.append(f"family_norm = {_hl(fam)}")
     coll = (p.get('collection') or [''])[0].strip()[:60]
     if coll:
         w.append(f"collection = {_hl(coll)}")
@@ -546,9 +549,10 @@ FACETS_SQL = [
                   f" ARRAY JOIN perfumers AS x WHERE x != '' GROUP BY x ORDER BY c DESC LIMIT 200"),
     ('genders', "SELECT gender AS g, count() AS c FROM fragrances GROUP BY g ORDER BY c DESC"),
     ('dirs', "SELECT toString(direction) AS d, count() AS c FROM fragrances GROUP BY d ORDER BY c DESC"),
-    ('families', "SELECT family AS n, count() AS c FROM fragrances"
-                 " WHERE family != '' AND family NOT IN ('new','unknown','other')"
-                 " GROUP BY family ORDER BY c DESC LIMIT 30"),
+    ('families', "SELECT family_norm AS n, count() AS c FROM fragrances"
+                 " WHERE family_norm != '' AND family_norm != 'Other'"
+                 " AND lower(family_norm) NOT IN ('new','unknown','other','unisex')"
+                 " GROUP BY family_norm ORDER BY c DESC LIMIT 30"),
     ('collections', "SELECT collection AS n, count() AS c FROM fragrances"
                     " WHERE collection != '' AND collection NOT IN ('new','unknown','other')"
                     " GROUP BY collection ORDER BY c DESC LIMIT 30"),
@@ -583,7 +587,7 @@ def build_suggest(t, q):
     return ch(SUG_TPL[t].format(h=_hl(q[:40])))
 
 
-DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family,
+DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_norm AS family,
        toString(direction) dir, perfumers, top_notes, middle_notes, base_notes, flat_notes,
        accords, rating_avg rating, ifNull(rating_votes,0) rating_votes,
        rating_hist, longevity_avg, longevity_hist, sillage_avg, sillage_hist,
@@ -698,6 +702,71 @@ def build_path(a, b, depth=4):
     return {'found': True, 'depth': len(chain) - 1, 'path': nodes}
 
 
+# ---- CSV export (E-backlog) ----
+def build_csv(p):
+    """Same clauses/sort as /api/search, up to 10 000 rows, as CSV text."""
+    w = search_clauses(p)
+    sort_key = (p.get('sort') or ['rating'])[0]
+    where = (' WHERE ' + ' AND '.join(w)) if w else ''
+    join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
+    if sort_key == 'loved':
+        join = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) AS net"
+                " FROM perfume_opinions GROUP BY perfume_id HAVING count() >= 3) AS o"
+                " ON fragrances.id = o.perfume_id")
+        order = 'o.net DESC, id ASC'
+    rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
+              f" ORDER BY {order} LIMIT 10000")
+    buf = io.StringIO()
+    wr = csv.writer(buf)
+    if rows:
+        wr.writerow(list(rows[0].keys()))
+        for r in rows:
+            # keep the export line-based: strip CR/LF inside free-text fields
+            wr.writerow(['' if v is None else
+                         (v.replace('\r', ' ').replace('\n', ' ')
+                          if isinstance(v, str) else v)
+                         for v in r.values()])
+    return buf.getvalue()
+
+
+# ---- corpus timeline (E-backlog) ----
+def build_timeline():
+    """Launches per decade + direction mix + top accords + notable releases."""
+    dec = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
+             " WHERE year IS NOT NULL AND year >= 1900 GROUP BY d ORDER BY d")
+    dirs = ch("SELECT intDiv(year,10)*10 AS d, toString(direction) AS dir, count() AS c"
+              " FROM fragrances WHERE year IS NOT NULL AND year >= 1900 GROUP BY d, dir")
+    accs = ch("SELECT intDiv(year,10)*10 AS d, a AS acc, count() AS c FROM fragrances"
+              " ARRAY JOIN accords AS a WHERE year IS NOT NULL AND year >= 1900"
+              " GROUP BY d, acc ORDER BY c DESC")
+    notables = ch("SELECT d, id, brand, name, year, rating, rvotes FROM"
+                  " (SELECT intDiv(year,10)*10 AS d, id, brand, name, year,"
+                  "  rating_avg AS rating, ifNull(rating_votes,0) AS rvotes"
+                  "  FROM fragrances WHERE year IS NOT NULL AND year >= 1900)"
+                  " ORDER BY d, rvotes DESC LIMIT 3 BY d")
+    by_dec = {}
+    for r in dec:
+        by_dec[r['d']] = {'decade': r['d'], 'n': r['n'], 'dirs': {},
+                          'accords': [], 'notable': []}
+    for r in dirs:
+        if r['d'] in by_dec:
+            by_dec[r['d']]['dirs'][r['dir']] = r['c']
+    for r in accs:                      # globally count-sorted → top-6 per decade
+        b = by_dec.get(r['d'])
+        if b and len(b['accords']) < 6:
+            b['accords'].append([r['acc'], r['c']])
+    for r in notables:
+        b = by_dec.get(r['d'])
+        if b:
+            b['notable'].append({'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                                 'year': r['year'], 'rating': r['rating'],
+                                 'votes': r['rvotes']})
+    years = ch("SELECT year AS y, count() AS n FROM fragrances"
+               " WHERE year IS NOT NULL GROUP BY y ORDER BY y")
+    return {'decades': [by_dec[k] for k in sorted(by_dec)],
+            'years': [[r['y'], r['n']] for r in years]}
+
+
 # ---- in-memory cache (key -> (timestamp, value)) ----
 _cache = {}
 _cache_lock = threading.Lock()
@@ -788,7 +857,7 @@ def get_perfume(pid):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype='application/json', gzipped=False):
+    def _send(self, code, body, ctype='application/json', gzipped=False, headers=None):
         if isinstance(body, str):
             body = body.encode('utf-8')
         # transparent gzip for bodies >1KB when the client supports it —
@@ -801,6 +870,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Cache-Control', 'no-store')
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
             self.send_header('Vary', 'Accept-Encoding')
@@ -892,6 +963,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(
                         _bounded('pf:' + name.lower(), TTL, lambda: build_perfumer(name)),
                         ensure_ascii=False))
+            elif path == '/timeline':
+                self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
+                           'text/html; charset=utf-8')
+            elif path == '/api/timeline':
+                self._send(200, json.dumps(cached('timeline', build_timeline),
+                                           ensure_ascii=False))
+            elif path == '/api/export.csv':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                self._send(200, build_csv(qs), 'text/csv; charset=utf-8',
+                           headers={'Content-Disposition':
+                                    'attachment; filename="perfumes.csv"'})
             elif path == '/api/path':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]

@@ -6,7 +6,9 @@
 --   * Categorical columns use Enum8 for type safety + 1-byte storage. The value sets are
 --     validated against the snapshot (zero out-of-set / empty values), so strict inserts
 --     are safe; an unexpected value fails loudly instead of silently polluting the column.
---   * family is LowCardinality(String): 563 distinct phrases across 140k rows.
+--   * family is LowCardinality(String): 563 distinct phrases across 140k rows;
+--     `normalize_family.py` derives the canonical `family_norm` (top-30 families,
+--     junk → 'Other') which the server/search/facets use.
 --   * Timestamps are DateTime (same footprint as UInt32, but date-aware; min/max/format
 --     work natively). last_comment_at = epoch means "no comments yet".
 --   * fragrances is ReplacingMergeTree(scraped_at): re-inserting a row with the same id and
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS fragrances
     year Nullable(Int16),
     gender Enum8('female' = 1, 'male' = 2, 'unisex' = 3),  -- official label
     family LowCardinality(String),          -- EN family phrase from description ("Floral Woody Musk"); 563 distinct
+    family_norm LowCardinality(String) DEFAULT '',  -- canonical family (top-30 + 'Other'); filled by normalize_family.py
     direction Enum8(                        -- 9 olfactive directions (RU labels stored)
         'восточный' = 1, 'цветочный' = 2, 'фужерный' = 3, 'древесный' = 4, 'гурманский' = 5,
         'кожаный' = 6, 'шипр' = 7, 'свежий' = 8, 'другое' = 9),
