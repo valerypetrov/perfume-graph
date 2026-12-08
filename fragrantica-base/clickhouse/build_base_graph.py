@@ -58,6 +58,14 @@ WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
 
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
 
+# Top-24 dominant accords corpus-wide — shared with graph_server.py so the
+# cloud payload's index-based accord colors match the static palette exactly.
+ACCORD_TOP_SQL = """
+SELECT arrayElement(accords,1) AS a, count() AS c
+FROM fragrances WHERE length(accords) > 0
+GROUP BY a ORDER BY c DESC, a ASC LIMIT 24
+"""
+
 def main():
     print('extracting nodes...')
     rows = ch(TOP_SEL)
@@ -105,7 +113,9 @@ def main():
             seen.add(key)
             edges.append([x, y, up, down])
 
-    payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap}
+    accord_order = [r['a'] for r in ch(ACCORD_TOP_SQL)]
+    payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap,
+               'accordOrder': accord_order}
     tpl = open(TPL).read()
     assert '__DATA__' in tpl
     html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False, separators=(',', ':')))

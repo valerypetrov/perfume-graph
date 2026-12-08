@@ -104,10 +104,22 @@ WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
 
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
 
+# Top-24 dominant accords corpus-wide — must match build_base_graph.py's
+# ACCORD_TOP_SQL exactly (same ORDER BY tie-break) so cloud indices line up
+# with the static artifact's accordOrder palette.
+ACCORD_TOP_SQL = """
+SELECT arrayElement(accords,1) AS a, count() AS c
+FROM fragrances WHERE length(accords) > 0
+GROUP BY a ORDER BY c DESC, a ASC LIMIT 24
+"""
+ACCORD_ORDER = [r['a'] for r in ch(ACCORD_TOP_SQL)]
+ACCORD_IDX = {a: i for i, a in enumerate(ACCORD_ORDER)}
+
 CLOUD_SEL = """
 SELECT id, brand, name, ifNull(year,0) year, gender, direction dir,
        ifNull(rating_avg,0) rating,
-       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes
+       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
+       arrayElement(accords,1) AS acc
 FROM fragrances
 """
 
@@ -302,13 +314,14 @@ def build_force():
                 continue
             seen.add(key)
             edges.append([x, y, up, down])
-    return {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap}
+    return {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap,
+            'accordOrder': ACCORD_ORDER}
 
 
 def build_cloud():
     """Return the 140k cloud as compact columnar JSON (dict)."""
     rows = ch(CLOUD_SEL)
-    ids, names, brands, years, dirs, genders, ratings, votes = [], [], [], [], [], [], [], []
+    ids, names, brands, years, dirs, genders, ratings, votes, accs = [], [], [], [], [], [], [], [], []
     for r in rows:
         ids.append(r['id'])
         names.append(r['name'])
@@ -318,6 +331,7 @@ def build_cloud():
         genders.append(GENDER_IDX.get(r['gender'], 2))
         ratings.append(round(r['rating'], 1))
         votes.append(r['votes'])
+        accs.append(ACCORD_IDX.get(r['acc'], 255))
     pos = {pid: i for i, pid in enumerate(ids)}
     ea, eb, ev, ed = [], [], [], []
     for e in ch(EDGE_ALL_SQL):
@@ -327,7 +341,7 @@ def build_cloud():
         ea.append(ai); eb.append(bi); ev.append(e['v']); ed.append(e['down'])
     return {'n': len(ids), 'ids': ids, 'names': names, 'brands': brands,
             'years': years, 'dirs': dirs, 'genders': genders,
-            'ratings': ratings, 'votes': votes,
+            'ratings': ratings, 'votes': votes, 'acc': accs,
             'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed}
 
 
