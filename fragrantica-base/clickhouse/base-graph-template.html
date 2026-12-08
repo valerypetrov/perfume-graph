@@ -172,6 +172,20 @@ let cloudFitted = false;
 const C_CELL = 64, C_HUB_R = 4200, C_SPACING = 6.2, C_GOLDEN = 2.39996321;
 const CLOUD_EDGE_CAP = 6000;   // LOD: draw "smells like" edges only below this many on-screen nodes
 let CLOUD_ADJ = null;          // node idx -> flat [neighborIdx, votes, ...], built on cloud load
+let labelBuf = [];             // [px,py,nodeIdx] label candidates for the current cloud frame
+// --- hierarchical semantic zoom: 27 direction x gender clusters ---
+// Overview shows cluster blobs; zooming into (or clicking) a cluster reconstructs it
+// into its member perfumes + "smells like" edges. Only the expanded/visible subset is
+// drawn, so all 140k stay reachable without overloading the browser.
+const C_SUB_R = 880;        // gender sub-hub offset from its direction hub (world units)
+const C_EXP_SPACING = 6.0;  // phyllotaxis spacing of members inside an expanded cluster
+const C_RAD_MAX = 680;      // cap on a cluster's world radius (keeps big clusters from overlapping)
+const C_EXPAND_PX = 70;     // cluster on-screen radius (px) past which it expands to nodes
+const C_EXPAND_K = 0.16;    // min zoom before clusters expand (overview stays all-blobs)
+const C_LABEL_K = 2.4;      // zoom past which expanded members get name labels
+const CLOUD_KMAX = 60;      // deeper max zoom for the cloud view (force graph stays at 6)
+let CLUSTERS = null;        // [{idx,dir,gen,cx,cy,count,rad,members,sorted}]
+let NODE_CLUST = null;      // node idx -> cluster idx
 const GENDER_LIST = ['female', 'male', 'unisex'];
 let brandColorMap = null;
 
@@ -241,7 +255,7 @@ function buildSidebar(){
   const eraRender = e2 => e2;
   buildChips('eras', ERAS, state.eras, eraRender);
   document.getElementById('subnote').textContent = state.view === 'cloud'
-    ? `All 140,228 perfumes (Fragrantica, snapshot ${DATA.built}) as a point cloud. Zoom into a cluster to reveal its "smells like" edges (≥2 votes).`
+    ? `All 140,228 perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
     : `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
 }
 function buildLegend(vis){
@@ -273,7 +287,7 @@ function buildLegendCloud(){
   } else {
     html.push('<div class="lrow" style="color:var(--muted)">color = brand</div>');
   }
-  html.push('<div class="lrow" style="color:var(--muted)">position = direction cluster · votes toward the core</div>');
+  html.push('<div class="lrow" style="color:var(--muted)">position = direction × gender cluster · zoom into a cluster to expand it</div>');
   html.push('<div class="lrow"><span class="ln" style="background:#9eb2c7"></span>smells like (appears on zoom)</div>');
   document.getElementById('legend').innerHTML = html.join('');
 }
@@ -580,26 +594,42 @@ function ensureCloud(cb){
         'cloud unavailable — serve this page via graph_server.py (it provides /api/cloud)';
     });
 }
+function buildCloudClusters(){
+  const n = CLOUD.n;
+  const groups = {};
+  for(let i = 0; i < n; i++){
+    const key = CLOUD.dirs[i] * 3 + CLOUD.genders[i];   // direction (0-8) x gender (0-2)
+    (groups[key] = groups[key] || []).push(i);
+  }
+  const list = [];
+  for(let d = 0; d < DIR_ORDER.length; d++){
+    const hAng = (d / DIR_ORDER.length) * Math.PI * 2 - Math.PI / 2;
+    const hx = Math.cos(hAng) * C_HUB_R, hy = Math.sin(hAng) * C_HUB_R;
+    for(let g = 0; g < 3; g++){
+      const members = groups[d * 3 + g];
+      if(!members || !members.length) continue;
+      const gAng = hAng + Math.PI / 2 + g * (Math.PI * 2 / 3);   // genders fanned around the hub
+      const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
+      list.push({ idx: list.length, dir: d, gen: g, members, sorted,
+        cx: hx + Math.cos(gAng) * C_SUB_R, cy: hy + Math.sin(gAng) * C_SUB_R,
+        count: members.length, rad: Math.min(C_EXP_SPACING * Math.sqrt(members.length), C_RAD_MAX) });
+    }
+  }
+  CLUSTERS = list;
+  NODE_CLUST = new Int32Array(n);
+  for(const c of list){
+    for(let m = 0; m < c.sorted.length; m++){       // popular toward the cluster core
+      const i = c.sorted[m], ang = m * C_GOLDEN, rad = C_EXP_SPACING * Math.sqrt(m + 0.6);
+      NODE_CLUST[i] = c.idx;
+      CX[i] = c.cx + Math.cos(ang) * rad;
+      CY[i] = c.cy + Math.sin(ang) * rad;
+    }
+  }
+}
 function computeCloudLayout(){
   const n = CLOUD.n;
   CX = new Float32Array(n); CY = new Float32Array(n);
-  const byDir = {};
-  for(let i = 0; i < n; i++) (byDir[CLOUD.dirs[i]] = byDir[CLOUD.dirs[i]] || []).push(i);
-  const hub = {};
-  DIR_ORDER.forEach((d, i) => {
-    const ang = (i / DIR_ORDER.length) * Math.PI * 2 - Math.PI / 2;
-    hub[i] = { x: Math.cos(ang) * C_HUB_R, y: Math.sin(ang) * C_HUB_R };
-  });
-  for(const ds in byDir){
-    const arr = byDir[ds];
-    arr.sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);   // popular toward the core
-    const h = hub[+ds] || { x: 0, y: 0 };
-    for(let k = 0; k < arr.length; k++){
-      const pi = arr[k], ang = k * C_GOLDEN, rad = C_SPACING * Math.sqrt(k + 0.6);
-      CX[pi] = h.x + Math.cos(ang) * rad;
-      CY[pi] = h.y + Math.sin(ang) * rad;
-    }
-  }
+  buildCloudClusters();
   CGRID = new Map();
   for(let i = 0; i < n; i++){
     const key = Math.floor(CX[i] / C_CELL) + ':' + Math.floor(CY[i] / C_CELL);
@@ -637,27 +667,29 @@ function cloudColorVal(key){
 function drawCloud(){
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  if(!CLOUD || cloudStatus !== 'ready') return;
-  const k = transform.k, tx = transform.x, ty = transform.y;
-  const wx0 = (0 - W / 2 - tx) / k - 20 / k, wx1 = (W - W / 2 - tx) / k + 20 / k;
-  const wy0 = (0 - H / 2 - ty) / k - 20 / k, wy1 = (H - H / 2 - ty) / k + 20 / k;
-  const groups = {};                        // colorKey -> flat [x,y,...] screen coords
-  const visIdx = [];                        // on-screen node indices, for LOD edges
+  if(!CLOUD || cloudStatus !== 'ready' || !CLUSTERS) return;
+  labelBuf.length = 0;
+  const k = transform.k, tx = transform.x, ty = transform.y, W2 = W / 2, H2 = H / 2;
+  const groups = {}, visIdx = [], blobs = [];
   let vis = 0;
-  const cgx0 = Math.floor(wx0 / C_CELL), cgx1 = Math.floor(wx1 / C_CELL);
-  const cgy0 = Math.floor(wy0 / C_CELL), cgy1 = Math.floor(wy1 / C_CELL);
-  for(let cgx = cgx0; cgx <= cgx1; cgx++){
-    for(let cgy = cgy0; cgy <= cgy1; cgy++){
-      const arr = CGRID.get(cgx + ':' + cgy);
-      if(!arr) continue;
-      for(let j = 0; j < arr.length; j++){
-        const i = arr[j];
+  const M = 90;                                    // viewport margin (px)
+  for(const c of CLUSTERS){
+    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
+    if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
+    if(sr > C_EXPAND_PX && k > C_EXPAND_K){        // zoomed in -> reconstruct into nodes
+      let lab = 0;
+      for(const i of c.sorted){
         if(!cloudVisible(i)) continue;
-        const sx = CX[i] * k + tx + W / 2, sy = CY[i] * k + ty + H / 2;
-        (groups[cloudColorKey(i)] = groups[cloudColorKey(i)] || []).push(sx, sy);
-        visIdx.push(i);
-        vis++;
+        const px = CX[i] * k + tx + W2, py = CY[i] * k + ty + H2;
+        if(px < -M || px > W + M || py < -M || py > H + M) continue;
+        (groups[cloudColorKey(i)] = groups[cloudColorKey(i)] || []).push(px, py);
+        visIdx.push(i); vis++;
+        if(k > C_LABEL_K && lab < 22){ labelBuf.push([px, py, i]); lab++; }
       }
+    } else {                                       // zoomed out -> cluster blob
+      blobs.push({ c, sx, sy, r: Math.max(7, Math.min(C_EXPAND_PX - 1, sr)) });
     }
   }
   cloudVisCount = vis;
@@ -670,15 +702,47 @@ function drawCloud(){
     for(let j = 0; j < a.length; j += 2) ctx.rect(a[j], a[j + 1], ptSize, ptSize);
     ctx.fill();
   }
+  for(const b of blobs){
+    const col = dirColor(DIR_ORDER[b.c.dir]);
+    ctx.beginPath(); ctx.arc(b.sx, b.sy, b.r, 0, 7);
+    ctx.fillStyle = hexA(col, 0.16); ctx.fill();
+    ctx.lineWidth = 1.3; ctx.strokeStyle = hexA(col, 0.6); ctx.stroke();
+    if(b.r >= 15){
+      ctx.fillStyle = '#e6edf5'; ctx.font = '600 11px system-ui,-apple-system,sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.c.count.toLocaleString('en-US'), b.sx, b.sy);
+    }
+  }
+  if(labelBuf.length) drawCloudLabels();
   if(cloudHover != null){
-    ctx.beginPath(); ctx.arc(CX[cloudHover] * k + tx + W / 2, CY[cloudHover] * k + ty + H / 2, 6, 0, 7);
+    ctx.beginPath(); ctx.arc(CX[cloudHover] * k + tx + W2, CY[cloudHover] * k + ty + H2, 6, 0, 7);
     ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
   }
   if(cloudSelected != null){
-    ctx.beginPath(); ctx.arc(CX[cloudSelected] * k + tx + W / 2, CY[cloudSelected] * k + ty + H / 2, 8, 0, 7);
+    ctx.beginPath(); ctx.arc(CX[cloudSelected] * k + tx + W2, CY[cloudSelected] * k + ty + H2, 8, 0, 7);
     ctx.lineWidth = 2.5; ctx.strokeStyle = '#5fb3b3'; ctx.stroke();
   }
   updateCloudStats();
+}
+// Name labels for expanded-cluster members: top-votes first, collision-culled, capped.
+function drawCloudLabels(){
+  labelBuf.sort((a, b) => CLOUD.votes[b[2]] - CLOUD.votes[a[2]]);
+  const placed = []; let drawn = 0;
+  ctx.font = '11px system-ui,-apple-system,sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for(const L of labelBuf){
+    if(drawn >= 70) break;
+    const px = L[0], py = L[1], i = L[2];
+    const txt = CLOUD.brands[i] + ' — ' + CLOUD.names[i];
+    const w = ctx.measureText(txt).width;
+    let ok = true;
+    for(const p of placed){ if(Math.abs(p.y - py) < 13 && px < p.x + p.w + 8 && px + w + 8 > p.x){ ok = false; break; } }
+    if(!ok) continue;
+    placed.push({ x: px, y: py, w });
+    ctx.fillStyle = 'rgba(10,13,18,0.6)'; ctx.fillRect(px + 6, py - 8, w + 5, 16);
+    ctx.fillStyle = '#e6edf5'; ctx.fillText(txt, px + 8, py);
+    drawn++;
+  }
 }
 // LOD "smells like" edges for the 140k cloud, built from CLOUD.ea/eb/ev.
 // Each edge is stroked once (from its lower-index endpoint), batched by votes.
@@ -716,7 +780,7 @@ function drawCloudEdges(visIdx, k, tx, ty){
   ctx.lineWidth = 0.6;
   for(const bucket in batches){
     const v = +bucket;
-    const alpha = (0.05 + (v / 20) * 0.25) * fade;
+    const alpha = (0.10 + (v / 20) * 0.28) * fade;
     ctx.strokeStyle = 'rgba(158,178,199,' + alpha.toFixed(3) + ')';
     ctx.beginPath();
     const a = batches[bucket];
@@ -728,9 +792,11 @@ function drawCloudEdges(visIdx, k, tx, ty){
   }
 }
 function updateCloudStats(){
-  document.getElementById('stats').textContent =
-    cloudVisCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') +
-    ' perfumes · point cloud · snapshot ' + DATA.built;
+  const nc = CLUSTERS ? CLUSTERS.length : 0;
+  const txt = cloudVisCount > 0
+    ? cloudVisCount.toLocaleString('en-US') + ' of ' + CLOUD.n.toLocaleString('en-US') + ' perfumes visible · ' + nc + ' clusters'
+    : CLOUD.n.toLocaleString('en-US') + ' perfumes · ' + nc + ' clusters — zoom into one to expand';
+  document.getElementById('stats').textContent = txt + ' · snapshot ' + DATA.built;
 }
 function pickCloud(mx, my){
   if(!CLOUD || cloudStatus !== 'ready') return null;
@@ -748,6 +814,27 @@ function pickCloud(mx, my){
       const d = Math.hypot(CX[i] - wx, CY[i] - wy);
       if(d < thr && d < bestD){ best = i; bestD = d; }
     }
+  }
+  return best;
+}
+// Click a cluster blob -> ease the camera so its whole member cloud fills the view.
+function focusCluster(ci){
+  const c = CLUSTERS && CLUSTERS[ci]; if(!c) return;
+  const kFit = Math.min(CLOUD_KMAX, Math.max(0.05, (Math.min(W, H) * 0.46) / c.rad));
+  setCam(-c.cx * kFit, -c.cy * kFit, kFit);
+}
+// Nearest filter-passing cluster whose on-screen disk contains (mx,my); idx or null.
+function clusterAt(mx, my){
+  if(!CLOUD || cloudStatus !== 'ready' || !CLUSTERS) return null;
+  const k = transform.k, tx = transform.x, ty = transform.y;
+  let best = null, bestD = 1e9;
+  for(const c of CLUSTERS){
+    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    const sx = c.cx * k + tx + W / 2, sy = c.cy * k + ty + H / 2;
+    const sr = Math.max(c.rad * k, 12);
+    const d = Math.hypot(mx - sx, my - sy);
+    if(d < sr && d < bestD){ best = c.idx; bestD = d; }
   }
   return best;
 }
@@ -868,7 +955,11 @@ window.addEventListener('mousemove', e => {
 });
 window.addEventListener('mouseup', e => {
   if(state.view === 'cloud'){
-    if(panning && !moved && lastM){ const i = pickCloud(lastM.mx, lastM.my); if(i != null) selectCloudPoint(i); }
+    if(panning && !moved && lastM){
+      const i = pickCloud(lastM.mx, lastM.my);
+      if(i != null) selectCloudPoint(i);
+      else { const ci = clusterAt(lastM.mx, lastM.my); if(ci != null) focusCluster(ci); }
+    }
     dragNode = null; panning = false; lastM = null;
     return;
   }
@@ -881,7 +972,7 @@ canvas.addEventListener('wheel', e => {
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
   const oldK = target.k;
-  const nk = Math.min(6, Math.max(0.08, oldK * (e.deltaY < 0 ? 1.12 : 0.89)));
+  const nk = Math.min(state.view === 'cloud' ? CLOUD_KMAX : 6, Math.max(0.08, oldK * (e.deltaY < 0 ? 1.12 : 0.89)));
   setCam(mx-W/2 - (mx-W/2-target.x)*(nk/oldK),
          my-H/2 - (my-H/2-target.y)*(nk/oldK), nk);
   scheduleZoomRelayout();
@@ -903,7 +994,7 @@ function centerOn(id){
 }
 function zoomBy(f){
   const oldK = target.k;
-  const nk = Math.min(6, Math.max(0.08, oldK*f));
+  const nk = Math.min(state.view === 'cloud' ? CLOUD_KMAX : 6, Math.max(0.08, oldK*f));
   setCam(target.x*nk/oldK, target.y*nk/oldK, nk);
   scheduleZoomRelayout();
 }
@@ -926,10 +1017,13 @@ canvas.addEventListener('dblclick', e => {
   if(state.view === 'cloud'){
     const i = pickCloud(mx, my);
     if(i != null){
-      transform.k = Math.max(transform.k, 1.5);
+      transform.k = Math.min(CLOUD_KMAX, Math.max(transform.k * 1.6, 1.5));
       transform.x = -CX[i]*transform.k; transform.y = -CY[i]*transform.k;
       selectCloudPoint(i); drawCloud();
+      return;
     }
+    const ci = clusterAt(mx, my);
+    if(ci != null) focusCluster(ci);
     return;
   }
   const n = pickNode(mx, my);
