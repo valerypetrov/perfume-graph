@@ -31,6 +31,8 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   clears the in-memory cache (next request recomputes).
+  GET /api/playground/schema
+                    the four SELECT-able tables: column structure + row counts.
 
 Run:  python3 graph_server.py [port]     (default 8090, binds 0.0.0.0)
 """
@@ -217,6 +219,25 @@ def ch_playground(sql, pwd):
     return {'meta': [c.get('name', '') for c in obj.get('meta', [])],
             'data': obj.get('data', []),
             'rows': obj.get('rows', len(obj.get('data', [])))}
+
+
+# ---- playground schema: the four SELECT-able tables --------------------------
+# Column structure (DESCRIBE) + live row counts, metadata-only on the admin
+# connection. Cached; /api/refresh drops it. The page lists these tables
+# instead of guardrail prose — the walls stay enforced server-side either way.
+_pg_schema_cache = {'v': None}
+
+
+def pg_schema():
+    if _pg_schema_cache['v'] is None:
+        out = []
+        for t in sorted(PG_TABLES):
+            cols = [{'name': r['name'], 'type': r['type']}
+                    for r in ch('DESCRIBE TABLE ' + t)]
+            n = ch('SELECT count() AS n FROM ' + t)[0]['n']
+            out.append({'name': t, 'rows': n, 'columns': cols})
+        _pg_schema_cache['v'] = out
+    return _pg_schema_cache['v']
 
 
 def _wilson(up, down):
@@ -1551,7 +1572,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 etag, html = get_force_html()
                 self._send(200, html, 'text/html; charset=utf-8',
                            headers={'ETag': etag, 'Cache-Control': 'public, max-age=300'})
-            elif path in ('/shared/pg.css', '/shared/pg.js'):
+            elif path in ('/shared/pg.css', '/shared/pg.js', '/shared/chsql.js'):
                 try:
                     data = open(os.path.join(BASE, 'shared', os.path.basename(path)), 'rb').read()
                 except OSError:
@@ -1621,6 +1642,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            'text/html; charset=utf-8',
                            headers={'X-Frame-Options': 'DENY',
                                     'X-Content-Type-Options': 'nosniff'})
+            elif path == '/api/playground/schema':
+                self._send(200, json.dumps({'tables': pg_schema()}, ensure_ascii=False))
             elif path == '/api/facets':
                 self._send(200, json.dumps(cached('facets', build_facets), ensure_ascii=False))
             elif path == '/api/suggest':
@@ -1755,6 +1778,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with _cache_lock:
                     _cache.clear()
                     _note_cache.clear()
+                    _pg_schema_cache['v'] = None
                 self._send(200, json.dumps({'ok': True}))
             else:
                 self._send(404, json.dumps({'error': 'not found'}))
