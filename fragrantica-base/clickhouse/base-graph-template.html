@@ -664,8 +664,10 @@ function draw(){
     // only neighbours joined by a *visible* edge (min-votes slider respected)
     (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && e.v >= state.minV){ neigh.add(e.a); neigh.add(e.b); } });
   }
-  // isolation mode: a clicked node shows ONLY itself + directly connected neighbors
-  const isolating = state.selected != null && !state.pathHl && !state.hoodHl;
+  // isolation mode: a clicked node shows ONLY its neighborhood — direct neighbors,
+  // or center+hop1+hop2 with "Show 1–2 hops" on; Show Path keeps full context
+  const isolating = state.selected != null && !state.pathHl;
+  const hoodKeep = id => { const h = state.hoodHl; return !!h && (id === h.center || h.hop1.has(id) || h.hop2.has(id)); };
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
@@ -693,7 +695,7 @@ function draw(){
   for(const e of edges){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
-    if(isolating && e.a !== state.selected && e.b !== state.selected) continue;
+    if(isolating && !(state.hoodHl ? (hoodKeep(e.a) && hoodKeep(e.b)) : (e.a === state.selected || e.b === state.selected))) continue;
     const v = Math.min(e.v,40);
     const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
@@ -743,7 +745,7 @@ function draw(){
   for(const n of nodes){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
-    if(isolating && !neigh.has(n.id)) continue;
+    if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) continue;
     let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
     if(state.pathHl) na = state.pathHl.nodeIds.has(n.id) ? 1 : 0.10;
     else if(state.hoodHl) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
@@ -804,7 +806,7 @@ function draw(){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id) || hlMember(n.id);
-    if(isolating && !neigh.has(n.id)) continue;
+    if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) continue;
     let show;
     if(hov) show = isFocus;
     else if(isFocus) show = true;
@@ -1566,6 +1568,19 @@ function renderPathBar(d){
 }
 
 // ---------- details ----------
+function simsHtml(id){
+  return (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
+    .map(e => {
+      const o = byId[e.a === id ? e.b : e.a];
+      const dis = e.down > e.up;
+      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v">▲${e.up} ▼${e.down}</span></div>`;
+    }).join('');
+}
+function bindSimRows(){
+  document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
+    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
+  });
+}
 function selectPerfume(id){
   state.selected = id;
   if(state.hoodHl){ state.hoodHl = null; hoodHops = 0; const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
@@ -1580,12 +1595,7 @@ function selectPerfume(id){
      ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
      <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</span>
      ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}`;
-  const sims = (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
-    .map(e => {
-      const o = byId[e.a === id ? e.b : e.a];
-      const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v">▲${e.up} ▼${e.down}</span></div>`;
-    }).join('');
+  const sims = simsHtml(id);
   const notes = p.flat
     ? `<p>${cEsc(p.flat)}</p>`
     : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${cEsc(p.top)}</p>`:''}
@@ -1617,9 +1627,7 @@ function selectPerfume(id){
     <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}<span id="detUrlSpan">${detHref?` · <a href="${cEsc(detHref)}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</span></p></div>`;
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
   // in the DOM and carry no data-id
-  document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
-    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
-  });
+  bindSimRows();
   if(!p.descr || !detHref){
     const myId = p.id;
     fetchDesc(p.id, d => {                          // live server: full text + link on open
@@ -2099,8 +2107,11 @@ async function expandNode(id, btn){
     const cx = nodeById[id];
     if(!cx){ btn.textContent = 'node gone'; return; }
     if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
-    const havePair = new Set(edges.map(e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a));
+    const ekey = e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a;
+    const havePair = new Set(edges.map(ekey));
+    const dynHave = state.dyn ? new Set(state.dyn.edges.map(ekey)) : null;
     let added = 0;
+    const addedIds = [];
     d.nodes.forEach((n, k) => {
       const pid = n[0];
       if(!byId[pid]){
@@ -2114,7 +2125,7 @@ async function expandNode(id, btn){
         const ang = k * 2.39996, rad = 30 + 10 * Math.sqrt(k + 1);
         nn = {id:pid, p, r:nodeR(p), dir:p.dir, x:cx.x + Math.cos(ang)*rad, y:cx.y + Math.sin(ang)*rad,
               vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
-        nodes.push(nn); nodeById[pid] = nn; added++;
+        nodes.push(nn); nodeById[pid] = nn; added++; addedIds.push(pid);
       }
     });
     let ed = 0;
@@ -2126,12 +2137,31 @@ async function expandNode(id, btn){
       havePair.add(key);
       const edge = {a, b, up, down, v:up + down, sat:true};
       edges.push(edge); ed++;
-      (adj[a] = adj[a] || []).push(edge); (adj[b] = adj[b] || []).push(edge);
+      if(state.dyn){
+        // dyn view: mirror into the dyn store (isolation/hops/smells-like read
+        // srcAdj); dynHave stops duplicates on re-expand after a filter rebuild
+        if(!dynHave.has(key)){
+          state.dyn.edges.push(edge);
+          (state.dyn.adj[a] = state.dyn.adj[a] || []).push(edge);
+          (state.dyn.adj[b] = state.dyn.adj[b] || []).push(edge);
+          dynHave.add(key);
+        }
+      } else {
+        (adj[a] = adj[a] || []).push(edge); (adj[b] = adj[b] || []).push(edge);
+      }
     });
     bridgeCacheKey = null;
     alpha = Math.max(alpha, 0.6);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
+    if(addedIds.length) fitViewToIds([id].concat(addedIds));  // frame the new neighbors — at global zoom they are sub-pixel dots
+    if(state.selected === id){                          // refresh "smells like" with the new edges
+      const sec = document.querySelector('#detBody .sec');
+      if(sec){
+        sec.innerHTML = `<h3>Smells like (by votes)</h3>${simsHtml(id)||'<p style="color:var(--muted)">—</p>'}`;
+        bindSimRows();
+      }
+    }
   }catch(err){
     btn.textContent = 'expansion failed — tap to retry';
     btn.disabled = false;
