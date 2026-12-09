@@ -222,6 +222,7 @@ function load(){
 }
 function fail(msg){
   $('loading').style.display = 'none';
+  const _bs = $('bSub'); if(_bs) _bs.textContent = '—';
   $('err').style.display = 'block';
   $('err').textContent = 'Could not load dossier: ' + msg;
   $('bTitle').textContent = KIND === 'perfumer' ? '🧪 Perfumer' : '🏛 House';

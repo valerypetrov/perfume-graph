@@ -81,7 +81,7 @@ tr.sel td{background:var(--row-sel)}
 #cmpTray .cmpSlot:hover{border-color:var(--accent)}
 #cmpTray button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpTray button:hover{border-color:var(--accent)}
-#cmpOverlay{position:fixed;inset:0;z-index:80;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#cmpOverlay{position:fixed;inset:0;z-index:86;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
 #cmpBox{max-width:880px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
 #cmpBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpBox button:hover{border-color:var(--accent)}
@@ -589,7 +589,12 @@ function scheduleZoomRelayout(){
 }
 function tick(){
   if(state.view !== 'graph'){ simRunning = false; return; }
-  if(alpha < 0.015){ simRunning = false; draw(); return; }
+  if(alpha < 0.015){
+    simRunning = false;
+    if(state.expandFit && state.selected === state.expandFit.id) fitViewToIds(state.expandFit.ids);
+    state.expandFit = null;
+    draw(); return;
+  }
   // grid repulsion (strength + reach scale with zoom so nodes spread apart)
   const spread = spreadFor(transform.k);
   const CELL = 260*Math.sqrt(spread), CUT2 = CELL*CELL;
@@ -1425,7 +1430,7 @@ function fitView(instant){
 function centerOn(id){
   const n = nodeById[id]; if(!n) return;
   const k = Math.max(target.k, 1.0);
-  setCam(-n.x*k, -n.y*k, k);
+  setCam(-n.x*k + panelOffX(), -n.y*k, k);
 }
 function zoomBy(f){
   const oldK = target.k;
@@ -1462,7 +1467,7 @@ canvas.addEventListener('dblclick', e => {
     return;
   }
   const n = pickNode(mx, my);
-  if(n){ centerOn(n.id); selectPerfume(n.id); }
+  if(n){ selectPerfume(n.id); centerOn(n.id); }
 });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
@@ -1532,11 +1537,17 @@ function setHoodHL(){
 }
 function clearHL(){
   state.pathHl = null; state.hoodHl = null; hoodHops = 0;
+  tooltip.style.display = 'none';
   const b = document.getElementById('detHops');
   if(b) b.textContent = '👁 Show 1–2 hops';
   const bar = document.getElementById('pathBar');
   if(bar) bar.style.display = 'none';
   draw();
+}
+function panelOffX(){
+  // details panel is a 370px overlay: when open, frame content in the visible area
+  const d = document.getElementById('details');
+  return (d && d.classList.contains('open')) ? -(d.offsetWidth || 0)/2 : 0;
 }
 function fitViewToIds(ids){
   if(state.view !== 'graph') setView('graph');
@@ -1548,7 +1559,7 @@ function fitViewToIds(ids){
     minY=Math.min(minY,n.y-n.r-70); maxY=Math.max(maxY,n.y+n.r+70);
   }
   const k = Math.min(2.2, Math.max(0.08, Math.min(W/(maxX-minX), H/(maxY-minY))));
-  setCam(-((minX+maxX)/2)*k, -((minY+maxY)/2)*k, k, false);
+  setCam(-((minX+maxX)/2)*k + panelOffX(), -((minY+maxY)/2)*k, k, false);
 }
 function setPathHL(d){
   const ids = d.path.map(nd => nd.id);
@@ -1678,10 +1689,19 @@ function selectPerfume(id){
   if(hopsBtn) hopsBtn.onclick = setHoodHL;
   draw();
   renderTable();
+  // panel is a 370px overlay: if it now covers the selected node, nudge the camera
+  const _sn = nodeById[id];
+  if(_sn){
+    const _srx = typeof _sn.rx === 'number' ? _sn.rx : _sn.x;
+    const _sx = _srx*transform.k + W/2 + transform.x;
+    const _lim = W - (document.getElementById('details').offsetWidth || 0) - 48;
+    if(_sx > _lim) setCam(transform.x - (_sx - _lim), transform.y, transform.k, false);
+  }
 }
 document.getElementById('detClose').onclick = () => {
   document.getElementById('details').classList.remove('open');
   state.selected = null;
+  tooltip.style.display = 'none';
   draw(); renderTable();
 };
 
@@ -2182,7 +2202,10 @@ async function expandNode(id, btn){
     alpha = Math.max(alpha, 0.6);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
-    if(addedIds.length) fitViewToIds([id].concat(addedIds));  // frame the new neighbors — at global zoom they are sub-pixel dots
+    if(addedIds.length){
+      fitViewToIds([id].concat(addedIds));  // frame the new neighbors — at global zoom they are sub-pixel dots
+      state.expandFit = {id, ids: [id].concat(addedIds)};  // sim drift scatters them; re-frame when it cools
+    }
     if(state.selected === id){                          // refresh "smells like" with the new edges
       const sec = document.querySelector('#detBody .sec');
       if(sec){
@@ -2402,6 +2425,7 @@ document.getElementById('tabCloud').onclick = () => setView('cloud');
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   state.view = v;
+  tooltip.style.display = 'none';              // hover tip must not survive a view switch
   if(state.noteQ) updateNoteStatus();
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
   document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
