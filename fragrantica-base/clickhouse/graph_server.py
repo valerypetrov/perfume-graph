@@ -99,6 +99,19 @@ def _wilson(up, down):
 _TROLL_GATE = ("ifNull(rating_votes,0) >= 1 AND "
                "10 * (ifNull(have,0) + ifNull(had,0)) >= 6 * ifNull(rating_votes,0)")
 
+# Review: near-identical opinion phrases ("Long-lasting" in 5 variants,
+# "Expensive" in ~9) stay separate. Canonical form: lowercase, alnum+Cyrillic
+# only, whitespace collapsed — used for grouping AND for the say= filter so
+# the chips and the filter always describe the same merged set.
+_PNORM = ("trimBoth(replaceRegexpAll(replaceRegexpAll(lowerUTF8(text),"
+          " '[^a-z0-9\u0430-\u0451]+', ' '), ' +', ' '))")
+
+
+def _pnorm_py(s):
+    """Python twin of _PNORM — the say= filter must group phrases the same way."""
+    import re as _re
+    return _re.sub(' +', ' ', _re.sub('[^a-z0-9\u0430-\u0451]+', ' ', s.lower())).strip()
+
 
 def _make_favicon():
     """16x16 PNG: teal disc, pink centre — the app palette, no external asset."""
@@ -567,7 +580,7 @@ def search_clauses(p):
         kind, phrase = say.split(':', 1)
         if kind in ('pros', 'cons') and phrase:
             w.append(f"id IN (SELECT perfume_id FROM perfume_opinions"
-                     f" WHERE kind = '{kind}' AND text = {_hl(phrase[:120])})")
+                     f" WHERE kind = '{kind}' AND {_PNORM} = {_hl(_pnorm_py(phrase[:120]))})")
     fam = (p.get('family') or [''])[0].strip()[:60]
     if fam:
         w.append(f"family_norm = {_hl(fam)}")
@@ -717,8 +730,10 @@ def build_perfume(pid):
 def build_opinion_phrases(kind, limit=16):
     """Most frequent community opinion phrases — powers the 'people say' facet."""
     kind = 'cons' if kind == 'cons' else 'pros'
-    return ch(f"SELECT text AS t, count() AS c, sum(up_votes) AS u, sum(down_votes) AS d"
-              f" FROM perfume_opinions WHERE kind = '{kind}' GROUP BY text"
+    return ch(f"SELECT argMax(text, up_votes+down_votes) AS t, count() AS c,"
+              f" sum(up_votes) AS u, sum(down_votes) AS d"
+              f" FROM perfume_opinions WHERE kind = '{kind}'"
+              f" GROUP BY {_PNORM}"
               f" ORDER BY c DESC, u DESC LIMIT {int(limit)}")
 
 
@@ -935,6 +950,8 @@ def build_analytics():
               "  AND brand NOT IN (SELECT brand FROM (SELECT brand,"
               "   sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v FROM fragrances"
               "   GROUP BY brand ORDER BY v DESC LIMIT 25))"
+              "  AND brand NOT IN (SELECT brand FROM fragrances GROUP BY brand"
+              "   HAVING max(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) >= 5000)"
               " ORDER BY bayes DESC, votes DESC LIMIT 20")
     beasts = ch("SELECT id, brand, name, round(longevity_avg,2) AS lng,"
                 " round(sillage_avg,2) AS sil, round(rating_avg,2) AS rating,"
@@ -947,12 +964,18 @@ def build_analytics():
                " round(avg(rating_avg),2) AS avg_rating, sum(ifNull(rating_votes,0)) AS votes"
                " FROM fragrances WHERE notEmpty(perfumers) AND ifNull(rating_avg,0) > 0"
                " GROUP BY p HAVING n >= 25 ORDER BY n DESC LIMIT 20")
-    pros = ch("SELECT text, sum(up_votes)-sum(down_votes) AS net,"
+    # inner alias must NOT be `text` — it would shadow the column inside
+    # GROUP BY _PNORM (ClickHouse Code 184 ILLEGAL_AGGREGATION); outer renames
+    pros = ch("SELECT phrase AS text, net, n FROM ("
+              " SELECT argMax(text, up_votes+down_votes) AS phrase,"
+              " sum(up_votes)-sum(down_votes) AS net,"
               " sum(up_votes)+sum(down_votes) AS n FROM perfume_opinions"
-              " WHERE kind = 'pros' GROUP BY text ORDER BY net DESC LIMIT 24")
-    cons = ch("SELECT text, sum(up_votes)-sum(down_votes) AS net,"
+              " WHERE kind = 'pros' GROUP BY " + _PNORM + ") ORDER BY net DESC LIMIT 24")
+    cons = ch("SELECT phrase AS text, net, n FROM ("
+              " SELECT argMax(text, up_votes+down_votes) AS phrase,"
+              " sum(up_votes)-sum(down_votes) AS net,"
               " sum(up_votes)+sum(down_votes) AS n FROM perfume_opinions"
-              " WHERE kind = 'cons' GROUP BY text ORDER BY net DESC LIMIT 24")
+              " WHERE kind = 'cons' GROUP BY " + _PNORM + ") ORDER BY net DESC LIMIT 24")
     trends = ch("SELECT intDiv(year,10)*10 AS d, count() AS n,"
                 " countIf(gender = 'female') AS f, countIf(gender = 'male') AS m,"
                 " countIf(gender = 'unisex') AS u FROM fragrances"

@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Perfume Timeline — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
---muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252;
+--dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#6b4423;
+--dir-gourmand:#e08d6d;--dir-leather:#b0402a;--dir-chypre:#2e7d5f;--dir-fresh:#56b7d6;--dir-other:#6b7280}
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
---muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a;
+--dir-oriental:#8f6a14;--dir-floral:#b04a6e;--dir-fougere:#47784a;--dir-woody:#4a2e15;
+--dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1000px;margin:0 auto;padding:22px 20px 10px}
@@ -24,7 +29,8 @@ padding:18px 20px;margin-top:16px}
 .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
 svg text{fill:var(--muted);font-size:11px}
 .bar{cursor:pointer}
-.bar:hover rect{stroke:var(--accent);stroke-width:1.5}
+.bar:hover rect,.bar:focus rect{stroke:var(--accent);stroke-width:1.5}
+.bar:focus{outline:none}
 .bar.sel rect{stroke:var(--accent);stroke-width:2}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
 .legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
@@ -61,6 +67,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 </style>
 </head>
 <body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
   <a class="tn-brand" href="/">🌸 Perfume Graph</a>
   <div class="tn-links">
@@ -99,7 +106,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     </div>
     <div class="card" id="notCard" style="display:none">
       <h2 id="notTitle">Notable launches</h2>
-      <div class="hint">most-voted releases of the decade — click to search</div>
+      <div class="hint">most-voted releases of the decade — click to open</div>
       <div id="notList"></div>
     </div>
   </div>
@@ -109,8 +116,9 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 const DIR_ORDER_EN = ['Oriental','Floral','Fougère','Woody','Gourmand','Leather','Chypre','Fresh','Other'];
 const DIR_EN = {'восточный':'Oriental','цветочный':'Floral','фужерный':'Fougère','древесный':'Woody',
 'гурманский':'Gourmand','кожаный':'Leather','шипр':'Chypre','свежий':'Fresh','другое':'Other'};
-const DIR_COLOR = {'Oriental':'#e0b252','Floral':'#e07a9b','Fougère':'#6fae6f','Woody':'#9a8f7e',
-'Gourmand':'#e08d6d','Leather':'#a04f38','Chypre':'#5f8a8b','Fresh':'#56b7d6','Other':'#6b7280'};
+// direction colors live in CSS vars: theme-aware and identical to /analytics
+const DIR_VAR = {'Oriental':'--dir-oriental','Floral':'--dir-floral','Fougère':'--dir-fougere','Woody':'--dir-woody',
+'Gourmand':'--dir-gourmand','Leather':'--dir-leather','Chypre':'--dir-chypre','Fresh':'--dir-fresh','Other':'--dir-other'};
 const $ = id => document.getElementById(id);
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('en-US'));
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -141,22 +149,29 @@ function renderLaunches(){
     const h = Math.max(2, (H - 60) * Math.sqrt(d.n / max));
     const x = PAD + i * bw + bw * 0.14, w = bw * 0.72;
     const y = H - 28 - h;
-    s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}">` +
-         `<title>${d.decade}s: ${fmt(d.n)} launches</title>` +
-         `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--accent)" opacity="${SEL === d.decade ? 1 : 0.55}"/>` +
+    // the in-progress decade must not read as a full one (review)
+    const partial = i === decs.length - 1 && d.decade + 9 >= new Date().getFullYear();
+    s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}" tabindex="0" role="button"` +
+         ` aria-label="${d.decade}s decade: ${fmt(d.n)} launches">` +
+         `<title>${d.decade}s: ${fmt(d.n)} launches${partial ? ' — partial decade (year in progress)' : ''}</title>` +
+         `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--accent)" opacity="${SEL === d.decade ? 1 : 0.55}"` +
+         `${partial ? ' stroke="var(--muted)" stroke-dasharray="4 3"' : ''}/>` +
          `<text x="${x + w / 2}" y="${H - 12}" text-anchor="middle">${d.decade}s</text>` +
          `<text x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:10px">${fmt(d.n)}</text></g>`;
   });
   s += '</svg>';
   $('launchChart').innerHTML = s;
-  $('launchChart').querySelectorAll('.bar').forEach(g =>
-    g.addEventListener('click', () => { SEL = +g.dataset.d; render();
-      $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'}); }));
+  const pick = g => { SEL = +g.dataset.d; render();
+    $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'}); };
+  $('launchChart').querySelectorAll('.bar').forEach(g => {
+    g.addEventListener('click', () => pick(g));
+    g.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(g); } });
+  });
 }
 
 function renderMix(){
   $('mixLegend').innerHTML = DIR_ORDER_EN.map(d =>
-    `<span><i style="background:${DIR_COLOR[d]}"></i>${d}</span>`).join('');
+    `<span><i style="background:var(${DIR_VAR[d]})"></i>${d}</span>`).join('');
   const W = 940, rowH = 26, decs = DATA.decades;
   const H = decs.length * rowH + 8;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
@@ -171,7 +186,7 @@ function renderMix(){
       const c = d.dirs[ru] || 0;
       if(!c) return;
       const w = Math.max(1, (W - 120) * c / total);
-      s += `<rect class="stackBar" x="${x}" y="${y}" width="${w}" height="17" rx="2" fill="${DIR_COLOR[k]}" opacity="0.85"><title>${d.decade}s · ${k}: ${fmt(c)} (${Math.round(100 * c / total)}%)</title></rect>`;
+      s += `<rect class="stackBar" x="${x}" y="${y}" width="${w}" height="17" rx="2" fill="var(${DIR_VAR[k]})" opacity="0.85"><title>${d.decade}s · ${k}: ${fmt(c)} (${Math.round(100 * c / total)}%)</title></rect>`;
       x += w + 1.5;
     });
   });
@@ -190,7 +205,7 @@ function renderDecade(){
     `<span class="ct">${fmt(a[1])}</span></div>`).join('');
   $('notTitle').textContent = 'Notable launches — ' + d.decade + 's';
   $('notList').innerHTML = d.notable.map(n =>
-    `<a class="notable" href="/search#/?q=${encodeURIComponent(n.brand + ' ' + n.name)}">` +
+    `<a class="notable" href="/search#/p/${n.id}">` +
     `<span class="nm">${esc(n.brand)} — <b>${esc(n.name)}</b> <span style="color:var(--muted)">(${n.year})</span></span>` +
     `<span class="mt">${n.rating != null ? '★ ' + (+n.rating).toFixed(2) + ' · ' : ''}${fmt(n.votes)} votes</span></a>`).join('');
   $('accCard').style.display = $('notCard').style.display = '';
@@ -208,7 +223,7 @@ fetch('/api/timeline').then(r => {
 }).then(d => {
   DATA = d;
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
-  $('sub').textContent = fmt(d.decades.reduce((a, x) => a + x.n, 0)) + ' dated launches · ' +
+  $('sub').textContent = fmt(dated) + ' dated launches · ' +
     d.decades[0].decade + 's → ' + d.decades[d.decades.length - 1].decade + 's (snapshot)';
   SEL = d.decades[d.decades.length - 1].decade;   // latest decade by default
   $('loading').style.display = 'none';
@@ -220,10 +235,13 @@ fetch('/api/timeline').then(r => {
   $('err').textContent = 'failed to load timeline: ' + (e.message || e);
 });
 
-$('navBack').onclick = () => history.back();
+$('navBack').onclick = function(){ if(history.length>1){ history.back(); } else { location.href = '/'; } };
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
-applyTheme((() => { try{ return localStorage.getItem('pgTheme'); }catch(e){ return null; } })() || 'dark');
+applyTheme((() => { try{
+  var t = localStorage.getItem('pgTheme');
+  if(t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  return t; }catch(e){ return 'dark'; } })());
 </script>
 </body>
 </html>
