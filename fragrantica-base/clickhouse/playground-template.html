@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>SQL Playground · Perfume Graph</title>
+<script>try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="/shared/pg.css">
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--row-hov:#1a212b;--err-bg:#2a161a;--err-bd:#7a3040;--ok:#6fcf97}
+html[data-theme=light] body,body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--row-hov:#e3e7ee;--err-bg:#fdecec;--err-bd:#d9a0a0;--ok:#1e7d4f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+main{flex:1;display:flex;gap:16px;padding:16px;max-width:1500px;width:100%;margin:0 auto;align-items:flex-start}
+#editorCol{flex:1.15;min-width:0;display:flex;flex-direction:column;gap:10px}
+#resultCol{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+h1{font-size:16px}
+.sub{color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:999px;
+  padding:4px 11px;font-size:12px;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--accent)}
+#sql{width:100%;min-height:260px;resize:vertical;background:var(--panel);color:var(--text);
+  border:1px solid var(--border);border-radius:10px;padding:12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+  tab-size:4}
+#sql:focus{outline:none;border-color:var(--accent)}
+.row{display:flex;align-items:center;gap:10px}
+#runBtn{background:var(--accent);color:var(--on-accent);border:none;border-radius:8px;
+  padding:7px 18px;font-size:13px;font-weight:600;cursor:pointer}
+#runBtn:disabled{opacity:.5;cursor:default}
+#status{color:var(--muted);font-size:12px}
+#errBox{background:var(--err-bg);border:1px solid var(--err-bd);border-radius:10px;padding:10px 12px;
+  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+#guard{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+#guard summary{cursor:pointer;color:var(--muted);font-size:12px}
+#guard ul{margin:8px 0 2px 18px;color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:3px}
+#meta{color:var(--muted);font-size:12px;min-height:16px}
+#tableWrap{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:70vh}
+table{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+th{position:sticky;top:0;background:var(--panel2);color:var(--text);text-align:left;
+  padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:top;max-width:420px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tr:hover td{background:var(--row-hov)}
+td.num{text-align:right}
+.note{color:var(--muted);font-size:12px;padding:6px 10px}
+@media(max-width:900px){main{flex-direction:column}#editorCol,#resultCol{width:100%}}
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link on" href="/playground">Playground</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+  </div>
+</nav>
+<main>
+  <section id="editorCol">
+    <div>
+      <h1>SQL Playground</h1>
+      <p class="sub">Read-only queries over the Fragrantica snapshot (2026-09-19, 140 228 perfumes).
+      Executed as a locked-down ClickHouse user — SELECT only, nothing else can run.</p>
+    </div>
+    <div class="chips" id="presets"></div>
+    <textarea id="sql" spellcheck="false" placeholder="SELECT brand, name, year, rating_avg, rating_votes&#10;FROM fragrances&#10;WHERE rating_votes > 0&#10;ORDER BY rating_votes DESC&#10;LIMIT 20"></textarea>
+    <div class="row">
+      <button id="runBtn">▶ Run</button>
+      <span id="status">⌘/Ctrl + Enter</span>
+    </div>
+    <div id="errBox" hidden></div>
+    <details id="guard">
+      <summary>Guardrails (what is enforced)</summary>
+      <ul>
+        <li>One statement only, must start with <b>SELECT</b> or <b>WITH</b>. No <b>;</b>, no comments (<b>--</b>, <b>/* */</b>, <b>#</b>), max 4096 chars.</li>
+        <li>Tables: <b>fragrances</b>, <b>fragrance_similar</b>, <b>fragrance_snapshots</b>, <b>perfume_opinions</b> — anything else is rejected.</li>
+        <li>ClickHouse side: dedicated user, <b>readonly=1</b> (settings cannot be changed), 15 s per query, 2000 result rows, 50 M rows read, 500 MB RAM.</li>
+        <li>Rate: ~20 queries/min per client, max 2 concurrent, 300 queries/hour server quota.</li>
+        <li>Write statements, <b>system.*</b>, table functions (url/file/remote/…), and external-connectors are impossible: no grants, no privileges.</li>
+        <li>String literals are safe — keywords like <b>drop</b> inside quotes are not treated as SQL. The ClickHouse user is localhost-only; every query is audit-logged server-side.</li>
+      </ul>
+    </details>
+  </section>
+  <section id="resultCol">
+    <div id="meta"></div>
+    <div id="tableWrap" hidden><table id="res"><thead></thead><tbody></tbody></table></div>
+    <div class="note" id="hint">Results appear here. Try a preset above.</div>
+  </section>
+</main>
+<script src="/shared/pg.js"></script>
+<script>
+(function(){
+  var PRESETS = [
+    {label:'Top by votes', sql:"SELECT brand, name, year, rating_avg, rating_votes\nFROM fragrances\nWHERE rating_votes > 0\nORDER BY rating_votes DESC\nLIMIT 20"},
+    {label:'Find oud', sql:"SELECT brand, name, year, direction\nFROM fragrances\nWHERE positionCaseInsensitive(name, 'oud') > 0\n   OR positionCaseInsensitive(top_notes, 'oud') > 0\nLIMIT 20"},
+    {label:'Popular accords', sql:"SELECT arrayJoin(accords) AS accord, count() AS n,\n       round(avg(rating_avg), 2) AS avg_rating\nFROM fragrances\nWHERE length(accords) > 0\nGROUP BY accord\nORDER BY n DESC\nLIMIT 25"},
+    {label:'Top perfumers', sql:"SELECT arrayJoin(perfumers) AS perfumer, count() AS n\nFROM fragrances\nWHERE length(perfumers) > 0\nGROUP BY perfumer\nORDER BY n DESC\nLIMIT 20"},
+    {label:'Similar to #2442', sql:"SELECT f.brand, f.name, s.kind, s.up_votes\nFROM fragrance_similar s\nJOIN fragrances f ON f.id = s.similar_id\nWHERE s.id = 2442\nORDER BY s.up_votes DESC\nLIMIT 20"},
+    {label:'Most upvoted pros', sql:"SELECT perfume_id, up_votes, substring(text, 1, 140) AS snippet\nFROM perfume_opinions\nWHERE kind = 'pros' AND up_votes > 0\nORDER BY up_votes DESC\nLIMIT 20"}
+  ];
+  var MAX_ROWS_UI = 500;
+  var $ = function(id){ return document.getElementById(id); };
+  var sqlEl = $('sql'), runBtn = $('runBtn'), statusEl = $('status'), errBox = $('errBox'),
+      metaEl = $('meta'), wrapEl = $('tableWrap'), tableEl = $('res'), hintEl = $('hint');
+
+  var pc = $('presets');
+  PRESETS.forEach(function(p){
+    var b = document.createElement('button');
+    b.className = 'chip'; b.textContent = p.label; b.title = p.sql;
+    b.onclick = function(){ sqlEl.value = p.sql; sqlEl.focus(); };
+    pc.appendChild(b);
+  });
+
+  function showErr(msg){
+    errBox.textContent = msg; errBox.hidden = false;
+    wrapEl.hidden = true; hintEl.hidden = true; metaEl.textContent = '';
+  }
+  function clearErr(){ errBox.hidden = true; errBox.textContent = ''; }
+
+  function render(res){
+    // HTMLTableElement has tHead but no singular tBody — use the tBodies collection.
+    var thead = tableEl ? tableEl.tHead : null;
+    var tbody = tableEl ? (tableEl.tBodies.length ? tableEl.tBodies[0] : tableEl.createTBody()) : null;
+    if (!thead || !tbody){ showErr('result table missing'); return; }
+    thead.innerHTML = ''; tbody.innerHTML = '';
+    var tr = document.createElement('tr');
+    (res.columns || []).forEach(function(c){
+      var th = document.createElement('th'); th.textContent = c; tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+    var rows = res.rows || [];
+    var shown = rows.slice(0, MAX_ROWS_UI);
+    shown.forEach(function(r){
+      var tr2 = document.createElement('tr');
+      r.forEach(function(v){
+        var td = document.createElement('td');
+        if (v === null || v === undefined){ td.textContent = 'NULL'; td.style.color = 'var(--muted)'; }
+        else { td.textContent = String(v); if (typeof v === 'number') td.className = 'num'; }
+        tr2.appendChild(td);
+      });
+      tbody.appendChild(tr2);
+    });
+    var bits = [rows.length + (rows.length === 1 ? ' row' : ' rows'), (res.ms || 0) + ' ms'];
+    if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
+    if (res.truncated) bits.push('result hit the 2000-row cap — add LIMIT/aggregate');
+    metaEl.textContent = bits.join(' · ');
+    wrapEl.hidden = false; hintEl.hidden = true;
+  }
+
+  function run(){
+    var sql = sqlEl.value.trim();
+    clearErr();
+    if (!sql){ showErr('Query is empty.'); return; }
+    runBtn.disabled = true; statusEl.textContent = 'running…';
+    fetch('/api/playground', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({sql: sql})
+    }).then(function(resp){
+      return resp.json().then(function(j){ return {ok: resp.ok, j: j}; });
+    }).then(function(r){
+      runBtn.disabled = false;
+      if (!r.ok){ statusEl.textContent = ''; showErr(r.j.error || ('HTTP ' + r.j)); return; }
+      statusEl.textContent = '';
+      render(r.j);
+    }).catch(function(e){
+      runBtn.disabled = false; statusEl.textContent = '';
+      showErr('Network error: ' + e);
+    });
+  }
+
+  runBtn.onclick = run;
+  sqlEl.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); run(); }
+  });
+
+  // theme toggle (same pgTheme key as the rest of the site)
+  var tb = $('themeBtn');
+  function applyTheme(t){
+    if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    try{ localStorage.setItem('pgTheme', t); }catch(e){}
+    tb.textContent = t === 'light' ? '☾' : '☀';
+  }
+  tb.onclick = function(){
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  };
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+})();
+</script>
+</body>
+</html>

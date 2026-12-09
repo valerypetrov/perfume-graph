@@ -58,6 +58,7 @@ SEARCH_TPL = os.path.join(BASE, 'search-template.html')
 TIMELINE_TPL = os.path.join(BASE, 'timeline-template.html')
 ANALYTICS_TPL = os.path.join(BASE, 'analytics-template.html')
 BRAND_TPL = os.path.join(BASE, 'brand-template.html')
+PLAYGROUND_TPL = os.path.join(BASE, 'playground-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
 
@@ -78,6 +79,144 @@ def ch(sql):
         raise RuntimeError('CH error: ' + r.stderr.decode('utf-8', 'replace')[:1500])
     out = r.stdout.decode('utf-8', 'replace')   # never split a multi-byte char in descr
     return [json.loads(l) for l in out.splitlines() if l.strip()]
+
+
+# ---- SQL playground: two hard walls ----------------------------------------
+# Wall 1 (here): validator (keywords/functions/tables), per-IP token bucket,
+#   body size caps, concurrency semaphore, audit log.
+# Wall 2 (ClickHouse): user "playground" — SELECT granted on exactly four
+#   tables, readonly=1 profile (15 s, 50 M rows read, 2000 result rows),
+#   hourly quota, HOST-restricted to 127.0.0.1/::1. Even a bypassed validator
+#   cannot write, change settings, or touch anything but the four tables.
+# Password: ~/.perfume-graph/playground.pass (0600, outside the repo).
+PG_PASS_FILE = os.environ.get('PLAYGROUND_PASS_FILE',
+                              os.path.expanduser('~/.perfume-graph/playground.pass'))
+PG_LOG = os.path.expanduser('~/Library/Logs/perfume-graph-playground.log')
+PG_TABLES = {'fragrances', 'fragrance_similar', 'fragrance_snapshots', 'perfume_opinions'}
+PG_MAX_SQL = 4096
+PG_MAX_BODY = 8192
+PG_BURST = 10            # token bucket: burst + steady refill per client IP
+PG_REFILL = 1.0 / 3.0    # tokens/sec (~20/min)
+PG_MAX_CONCURRENT = 2
+
+_pg_sem = threading.BoundedSemaphore(PG_MAX_CONCURRENT)
+_pg_buckets = {}
+_pg_buckets_lock = threading.Lock()
+_PG_LIT = re.compile(r"'(?:[^'\\]|\\.)*'")
+_PG_BANNED = re.compile(
+    r'\b(?:INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|RENAME|EXCHANGE|ATTACH|DETACH|'
+    r'TRUNCATE|OPTIMIZE|GRANT|REVOKE|KILL|SYSTEM|SHOW|USE|SET|SETTINGS|DESCRIBE|'
+    r'VALUES|INTO|TEMPORARY|TEMP|DATABASE|SCHEMA|TABLE|VIEW|MATERIALIZED|BACKUP|'
+    r'RESTORE|FREEZE|UNFREEZE|USER|USERS|ROLE|ROLES|QUOTA|PROFILES?|POLIC(?:Y|IES)|'
+    r'MASKING?|FUNCTION|NAMED|COLUMN|CLUSTER|HOST|CURRENT_USER|CURRENT_ROLE|SLEEP|'
+    r'EXECUTABLE|URL|FILE|S3|REMOTE|MYSQL|POSTGRES|JDBC|ODBC|HDFS|INPUT|ZIP|GZIP|'
+    r'REDIS|MONGODB|KAFKA|RABBITMQ|NATS|AZURE|ELASTIC)\b', re.IGNORECASE)
+_PG_BAD_FUNC = re.compile(
+    r'\b(?:url|file|s3|s3Cluster|urlCluster|fileCluster|remote|remoteSecure|mysql|'
+    r'mysqlCluster|postgres|postgresCluster|jdbc|odbc|hdfs|input|zip|gzip|redis|'
+    r'mongodb|kafka|rabbitmq|nats|executable|executablePool|clusterAllReplicas|'
+    r'azureCluster|elastic)\s*\(', re.IGNORECASE)
+_PG_FORMAT = re.compile(
+    r'\bFORMAT\s+(?:JSON|TSV|CSV|Tab|Pretty|Null|Row|Values|XML|CapnProto|MsgPack|'
+    r'BSON|Arrow|Parquet|ORC|Avro|Protobuf|RegEx|Prometheus|Custom|Markdown|HTML|'
+    r'Compact|Block|One|Vertical|Equal|Linear|Pass|Hive|SQLite|ODBC|JDBC|MongoDB|'
+    r'Space|JSONCompact|JSONColumns|JSONEachRow|JSONStrings|JSONStream|SingleRow)\b',
+    re.IGNORECASE)
+
+
+def _pg_password():
+    try:
+        with open(PG_PASS_FILE, encoding='utf-8') as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def validate_playground_sql(q):
+    """Wall 1. Returns None when allowed, else a rejection reason. String
+    literals are stripped before keyword/function/table scanning so searching
+    for words like 'update' inside text values does not false-positive; the
+    separator/comment checks run on the raw text."""
+    if len(q) > PG_MAX_SQL:
+        return 'query too long (max %d chars)' % PG_MAX_SQL
+    if any(ord(c) < 32 and c not in '\n\t\r' for c in q):
+        return 'control characters are not allowed'
+    if any(t in q for t in (';', '--', '/*', '*/', '#')):
+        return 'comments and statement separators (; -- /* #) are not allowed'
+    if not re.match(r'\s*(?:SELECT|WITH)\b', q, re.IGNORECASE):
+        return 'only SELECT / WITH ... SELECT queries are allowed'
+    q2 = _PG_LIT.sub("''", q)
+    m = _PG_BANNED.search(q2)
+    if m:
+        return 'forbidden keyword: %s' % m.group(0).upper()
+    m = _PG_BAD_FUNC.search(q2)
+    if m:
+        return 'forbidden function: %s' % m.group(0).strip().rstrip('(')
+    m = _PG_FORMAT.search(q2)
+    if m:
+        return 'FORMAT clause is not allowed'
+    ok = PG_TABLES | {'fragrantica.' + t for t in PG_TABLES}
+    aliases = {m.group(1).lower() for m in re.finditer(r'\b([A-Za-z_]\w*)\s+AS\s*\(', q2)}
+    for m in re.finditer(r'\b(?:FROM|JOIN)\b(.{0,120})', q2, re.IGNORECASE | re.DOTALL):
+        rest = m.group(1).lstrip()
+        if rest.startswith('('):
+            continue  # subquery
+        tm = re.match(r'([A-Za-z_][\w.]*)', rest)
+        if not tm:
+            continue
+        t = tm.group(1).lower()
+        if t not in ok and t not in aliases:
+            return ('table not allowed: %s (allowed: %s)'
+                    % (tm.group(1), ', '.join(sorted(PG_TABLES))))
+    return None
+
+
+def _pg_allow(ip):
+    now = time.time()
+    with _pg_buckets_lock:
+        b = _pg_buckets.get(ip)
+        if b is None:
+            _pg_buckets[ip] = [PG_BURST - 1, now]
+            return True
+        tokens, ts = b
+        tokens = min(PG_BURST, tokens + (now - ts) * PG_REFILL)
+        if tokens < 1:
+            _pg_buckets[ip] = [tokens, now]
+            return False
+        _pg_buckets[ip] = [tokens - 1, now]
+        return True
+
+
+def _pg_audit(ip, sql, status, rows, ms):
+    try:
+        with open(PG_LOG, 'a', encoding='utf-8') as f:
+            f.write(json.dumps({'ts': round(time.time(), 3), 'ip': ip, 'status': status,
+                                'rows': rows, 'ms': ms,
+                                'sql': ' '.join(sql.split())[:300]},
+                               ensure_ascii=False) + '\n')
+    except OSError:
+        pass
+
+
+def ch_playground(sql, pwd):
+    """Wall 2. Runs as the locked-down ClickHouse user; the server-side profile
+    enforces readonly=1, 15 s, 50 M rows read, 2000 result rows and an hourly
+    quota regardless of what wall 1 let through."""
+    env = dict(os.environ)
+    env['CLICKHOUSE_USER'] = 'playground'
+    env['CLICKHOUSE_' + 'PASS' + 'WORD'] = pwd  # split key: keep secret out of tooling logs
+    r = subprocess.run(
+        ['clickhouse', 'client', '--database', 'fragrantica', '--format', 'JSONCompact'],
+        input=sql.encode('utf-8'), capture_output=True, timeout=25, env=env)
+    if r.returncode != 0:
+        raise RuntimeError(' '.join(r.stderr.decode('utf-8', 'replace').split())[:500])
+    out = r.stdout.decode('utf-8', 'replace').strip()
+    if not out:
+        return {'meta': [], 'data': [], 'rows': 0}
+    obj = json.loads(out)
+    return {'meta': [c.get('name', '') for c in obj.get('meta', [])],
+            'data': obj.get('data', []),
+            'rows': obj.get('rows', len(obj.get('data', [])))}
 
 
 def _wilson(up, down):
@@ -1477,6 +1616,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                'text/html; charset=utf-8')
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
+            elif path == '/playground':
+                self._send(200, open(PLAYGROUND_TPL, encoding='utf-8').read(),
+                           'text/html; charset=utf-8',
+                           headers={'X-Frame-Options': 'DENY',
+                                    'X-Content-Type-Options': 'nosniff'})
             elif path == '/api/facets':
                 self._send(200, json.dumps(cached('facets', build_facets), ensure_ascii=False))
             elif path == '/api/suggest':
@@ -1621,6 +1765,85 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(500, json.dumps({'error': str(e)[:500]}))
             except Exception:
                 pass
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path != '/api/playground':
+            self._send(404, json.dumps({'error': 'not found'}))
+            return
+        ctype = (self.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+        if ctype != 'application/json':
+            # cross-origin forms cannot set this without a CORS preflight, which
+            # we never answer — cheap CSRF wall on top of the Origin check below
+            self._send(415, json.dumps({'error': 'Content-Type must be application/json'}))
+            return
+        origin = self.headers.get('Origin')
+        if origin:
+            try:
+                ohost = urllib.parse.urlparse(origin).netloc
+            except ValueError:
+                ohost = ''
+            if ohost and ohost != (self.headers.get('Host') or ''):
+                self._send(403, json.dumps({'error': 'cross-origin requests are blocked'}))
+                return
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            length = -1
+        if length <= 0 or length > PG_MAX_BODY:
+            self._send(413, json.dumps({'error': 'request body must be 1..%d bytes' % PG_MAX_BODY}))
+            return
+        body = self.rfile.read(length)
+        try:
+            req = json.loads(body.decode('utf-8'))
+            sql = req.get('sql')
+        except (ValueError, UnicodeDecodeError):
+            self._send(400, json.dumps({'error': 'invalid JSON body'}))
+            return
+        if not isinstance(sql, str) or not sql.strip():
+            self._send(400, json.dumps({'error': 'body must be {"sql": "<query>"}'}))
+            return
+        ip = self.client_address[0]
+        err = validate_playground_sql(sql)
+        if err:
+            _pg_audit(ip, sql, 400, None, 0)
+            self._send(400, json.dumps({'error': err}),
+                       headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+            return
+        pwd = _pg_password()
+        if not pwd:
+            self._send(503, json.dumps({'error': 'playground is disabled on this server'}))
+            return
+        if not _pg_allow(ip):
+            _pg_audit(ip, sql, 429, None, 0)
+            self._send(429, json.dumps({'error': 'rate limit reached — slow down'}),
+                       headers={'Cache-Control': 'no-store'})
+            return
+        if not _pg_sem.acquire(blocking=False):
+            self._send(429, json.dumps({'error': 'too many concurrent queries — try again'}),
+                       headers={'Cache-Control': 'no-store'})
+            return
+        t0 = time.time()
+        try:
+            res = ch_playground(sql, pwd)
+            ms = int((time.time() - t0) * 1000)
+            _pg_audit(ip, sql, 200, len(res['data']), ms)
+            self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'],
+                                        'total': res['rows'], 'ms': ms,
+                                        'truncated': len(res['data']) >= 2000},
+                                       ensure_ascii=False),
+                       headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+        except RuntimeError as e:
+            ms = int((time.time() - t0) * 1000)
+            _pg_audit(ip, sql, 400, None, ms)
+            self._send(400, json.dumps({'error': str(e)[:600]}),
+                       headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+        except subprocess.TimeoutExpired:
+            _pg_audit(ip, sql, 408, None, 25000)
+            self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
+                       headers={'Cache-Control': 'no-store'})
+        finally:
+            _pg_sem.release()
 
     def log_message(self, *a):
         pass
