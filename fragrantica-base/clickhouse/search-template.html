@@ -222,9 +222,35 @@ input:focus,select:focus{border-color:var(--accent)}
   .cmpTable th{width:86px}
   #statsRow{gap:8px}
 }
+/* ── unified top nav ── */
+.topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
+  border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
+.tn-brand{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.tn-brand:hover{color:var(--accent)}
+.tn-links{display:flex;gap:2px;flex-wrap:wrap}
+.tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
+.tn-link:hover{color:var(--text);background:var(--panel2)}
+.tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
+.tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
+.tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;white-space:nowrap}
+.tn-btn:hover{border-color:var(--accent)}
 </style>
 </head>
 <body>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link on" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+  </div>
+</nav>
 <div id="topbar">
   <div class="logo">Perfume search<small id="baseLine">Fragrantica base</small></div>
   <input id="q" type="search" placeholder="Search brand, perfume or note… (e.g. amber, Chanel, vanilla)" autocomplete="off">
@@ -241,9 +267,6 @@ input:focus,select:focus{border-color:var(--accent)}
     <option value="controversial" title="Love-it-or-hate-it: highest rating-distribution spread">Most controversial</option>
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
-  <button class="tbtn" id="themeBtn" title="Toggle light/dark theme">☀</button>
-  <a id="graphLink" href="/">← similarity graph</a>
-  <a href="/analytics" style="margin-left:12px">📊 Analytics</a>
 </div>
 <div id="wrap">
   <aside id="rail">
@@ -315,6 +338,7 @@ function applyTheme(t, save){
   $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
+$('navBack').onclick = () => history.back();
 $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
 /* apply the stored theme on load (the toggle only saves) */
 try { applyTheme(localStorage.getItem('pgTheme') === 'light' ? 'light' : 'dark', false); } catch(e) {}

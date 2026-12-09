@@ -9,8 +9,8 @@
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--zoom-bg:rgba(255,255,255,.92);--tip-bg:rgba(255,255,255,.97)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden}
-#app{display:flex;height:100vh}
+body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+#app{display:flex;flex:1;min-height:0}
 #sidebar{width:305px;min-width:305px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column}
 #sidebar .inner{overflow-y:auto;padding:14px;flex:1;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
 #sidebar .inner::-webkit-scrollbar{width:8px}
@@ -85,16 +85,40 @@ tr.sel td{background:var(--row-sel)}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
 .cmpTable th[scope=row]{font-weight:500;width:110px}
 .cmpTable td{white-space:normal}
+/* ── unified top nav ── */
+.topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
+  border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
+.tn-brand{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.tn-brand:hover{color:var(--accent)}
+.tn-links{display:flex;gap:2px;flex-wrap:wrap}
+.tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
+.tn-link:hover{color:var(--text);background:var(--panel2)}
+.tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
+.tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
+.tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;white-space:nowrap}
+.tn-btn:hover{border-color:var(--accent)}
 </style>
 </head>
 <body>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link on" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+  </div>
+</nav>
 <div id="app">
   <div id="sidebar">
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
       <div class="sub" id="subnote"></div>
-      <a href="/search" style="display:inline-block;margin:2px 0 8px;font-size:12.5px;color:var(--accent)">Perfume search &amp; filters →</a>
-      <a href="/analytics" style="display:inline-block;margin:2px 0 8px;font-size:12.5px;color:var(--accent)">Analytics dashboard →</a>
       <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
@@ -141,7 +165,6 @@ tr.sel td{background:var(--row-sel)}
       <button id="zOut" title="Zoom out">−</button>
       <button id="zFit" title="Fit graph to screen">⤢</button>
       <button id="zReset" title="Rebuild layout">⟲</button>
-      <button id="zTheme" title="Toggle light/dark theme">☀</button>
     </div>
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
@@ -1941,14 +1964,15 @@ let CT = CANVAS_T.dark;
 function applyTheme(t, save){
   document.body.classList.toggle('light', t === 'light');
   CT = t === 'light' ? CANVAS_T.light : CANVAS_T.dark;
-  const b = document.getElementById('zTheme');
+  const b = document.getElementById('themeBtn');
   if(b) b.textContent = t === 'light' ? '☾' : '☀';
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
   if(state.view === 'cloud') drawCloud();
   else if(state.view === 'graph') draw();
 }
-document.getElementById('zTheme').onclick = () =>
+document.getElementById('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+document.getElementById('navBack').onclick = () => history.back();
 
 // ---------- init ----------
 buildSidebar();
