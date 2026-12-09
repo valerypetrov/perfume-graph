@@ -22,7 +22,7 @@ input:focus,select:focus{border-color:var(--accent)}
 
 /* ---- topbar ---- */
 #topbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
-#topbar .logo{font-weight:700;font-size:15px;white-space:nowrap}
+#topbar .logo{font-weight:700;font-size:16px;white-space:nowrap}
 #topbar .logo small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
 #q{flex:1 1 260px;max-width:520px}
 #sort{max-width:190px}
@@ -69,7 +69,7 @@ input:focus,select:focus{border-color:var(--accent)}
 #resultsHead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 #resultsHead .n{font-size:17px;font-weight:700}
 #resultsHead .sub{font-size:12px;color:var(--muted)}
-#csvBtn{font-size:12.5px;color:var(--accent);text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:3px 10px;background:var(--panel)}
+#csvBtn{font-size:12.5px;color:var(--accent);text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:6px 12px;background:var(--panel)}
 #csvBtn:hover{border-color:var(--accent)}
 #statsRow{display:flex;gap:14px;margin:0 0 12px;flex-wrap:wrap;align-items:flex-end}
 .hst{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px 6px}
@@ -78,9 +78,11 @@ input:focus,select:focus{border-color:var(--accent)}
 .hst .bar{fill:var(--accent);opacity:.72}
 .hst .lb{font-size:9px;fill:var(--muted)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+#grid.loading{opacity:.55;pointer-events:none}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s;position:relative}
+.card:hover,.card:focus-within{z-index:7}
 .card:hover{border-color:var(--accent)}
-.mlt{display:none;flex-wrap:wrap;gap:4px;margin-top:6px}
+.mlt{display:none;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .card:hover .mlt,.card:focus-within .mlt{display:flex}
 .mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlt .chip .v{opacity:.55;margin-left:4px}
@@ -129,6 +131,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
 .thumb img.ld{opacity:1}
 .cinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cinfo .shelf{margin-top:auto;padding-top:3px}
 .cbrand{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cname{font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cmeta{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
@@ -252,9 +255,9 @@ input:focus,select:focus{border-color:var(--accent)}
   </div>
 </nav>
 <div id="topbar">
-  <div class="logo">Perfume search<small id="baseLine">Fragrantica base</small></div>
-  <input id="q" type="search" placeholder="Search brand, perfume or note… (e.g. amber, Chanel, vanilla)" autocomplete="off">
-  <select id="sort" title="Sort by">
+  <h1 class="logo">Perfume search<small id="baseLine">Fragrantica base</small></h1>
+  <input id="q" type="search" placeholder="Search brand, perfume or note…" aria-label="Search perfumes" title="e.g. amber, Chanel, vanilla" autocomplete="off">
+  <select id="sort" title="Sort by" aria-label="Sort results">
     <option value="rating">Top rated</option>
     <option value="loved">Community loved</option>
     <option value="votes">Most voted</option>
@@ -433,6 +436,8 @@ function doSearch(reset){
   const seq = ++searchSeq;
   $('resN').textContent = '…';
   $('resSub').textContent = 'searching…';
+  $('grid').classList.add('loading');
+  $('grid').setAttribute('aria-busy', 'true');
   fetch('/api/search?' + params()).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
@@ -441,10 +446,15 @@ function doSearch(reset){
     if(d.error) throw new Error(d.error);
     total = d.total;
     rows = reset ? d.rows : rows.concat(d.rows);
+    $('grid').classList.remove('loading');
+    $('grid').setAttribute('aria-busy', 'false');
     renderHead(); renderGrid(reset);
     if(reset) loadStats();
   }).catch(e => {
     if(seq !== searchSeq) return;
+    $('grid').classList.remove('loading');
+    $('grid').setAttribute('aria-busy', 'false');
+    if(pendingMore){ pendingMore = false; const b = $('moreBtn'); b.textContent = 'Show more'; b.disabled = false; }
     $('resN').textContent = 'error';
     $('resSub').textContent = String(e.message || e).slice(0, 160);
   });
@@ -471,9 +481,9 @@ function renderHead(){
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
   $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
 }
-function bar(lbl, v, max){
+function bar(lbl, v, max, tip){
   const pct = Math.max(0, Math.min(100, (v / max) * 100));
-  return '<div class="cbar"><div class="lbl"><span>' + lbl + '</span><span>' + (v > 0 ? v.toFixed(1) : '–') + '</span></div>' +
+  return '<div class="cbar"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="lbl"><span>' + lbl + '</span><span>' + (v > 0 ? v.toFixed(1) : '–') + '</span></div>' +
          '<div class="trk"><div class="fill" style="width:' + pct.toFixed(0) + '%"></div></div></div>';
 }
 function cardHtml(p){
@@ -485,13 +495,13 @@ function cardHtml(p){
     '<div class="cinfo">' +
       '<div class="cbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
       '<div class="cname">' + esc(p.name) + '</div>' +
-      '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' +
-        esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : 'n.d.') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
+      '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
+        esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
       '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
         (p.rstd >= 1.4 ? ' <span style="color:#d99e32;font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
-      '<div class="cbars">' + bar('LNG', +p.lng, 5) + bar('SIL', +p.sil, 4) + bar('VAL', +p.val, 5) + '</div>' +
+      '<div class="cbars">' + bar('LNG', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('SIL', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('VAL', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
-      '<div class="cmeta">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
+      '<div class="cmeta shelf" title="Community shelf status: have / had / want">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
       '<div class="mlt" data-mlt="' + p.id + '"></div>' +
     '</div></div>';
 }
@@ -522,6 +532,12 @@ function renderGrid(reset){
     const add = rows.slice(rendered);
     rendered += add.length;
     g.insertAdjacentHTML('beforeend', add.map(cardHtml).join(''));
+    if(pendingMore){
+      pendingMore = false;
+      const b = $('moreBtn'); b.textContent = 'Show more'; b.disabled = false;
+      const firstNew = g.children[Math.max(0, rendered - add.length)];
+      if(firstNew) firstNew.scrollIntoView({block:'start'});
+    }
   }
   fixLoadedImgs(g);
   loadMlt(g);
@@ -542,12 +558,19 @@ $('grid').addEventListener('keydown', e => {
     if(c){ e.preventDefault(); openDetail(+c.dataset.id); }
   }
 });
-$('moreBtn').onclick = () => { offset = rows.length; doSearch(false); };
+let pendingMore = false;
+$('moreBtn').onclick = () => {
+  offset = rows.length;
+  pendingMore = true;
+  $('moreBtn').textContent = 'Loading…';
+  $('moreBtn').disabled = true;
+  doSearch(false);
+};
 
 /* ---------- facet chips (gender/dir/season/daypart) ---------- */
 function chipRow(el, items, isOn, onToggle){
   el.innerHTML = items.map(it =>
-    '<button class="chip' + (isOn(it.v) ? ' on' : '') + '" data-v="' + esc(it.v) + '">' + esc(it.l) +
+    '<button class="chip' + (isOn(it.v) ? ' on' : '') + '" data-v="' + esc(it.v) + '" title="' + esc(it.l) + '">' + esc(it.l) +
     (it.c != null ? '<span class="cnt">' + fmt(it.c) + '</span>' : '') + '</button>').join('');
   el.onclick = e => {
     const b = e.target.closest('.chip');
@@ -581,6 +604,7 @@ function renderStaticChips(){
 
 /* ---------- "People say" facet: most frequent community opinion phrases ---------- */
 let sayPhrases = null;
+let sayShowAll = false;
 function renderSayChips(){
   const box = $('chSay');
   if(!box) return;
@@ -594,8 +618,28 @@ function renderSayChips(){
     if(!res || !Array.isArray(res[0])) return;
     const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
       .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
-    chipRow(box, items, v => F.say === v,
+    const shown = sayShowAll ? items : items.slice(0, 12);
+    chipRow(box, shown, v => F.say === v,
       v => { F.say = (F.say === v ? '' : v); renderSayChips(); syncHash(); doSearch(true); });
+    if(F.say && !shown.some(it => it.v === F.say)){
+      const sel = items.find(it => it.v === F.say);
+      if(sel){
+        const c = document.createElement('button');
+        c.className = 'chip on';
+        c.title = 'Selected — click to remove';
+        c.innerHTML = esc(sel.l) + (sel.c != null ? '<span class="cnt">' + fmt(sel.c) + '</span>' : '');
+        c.onclick = () => { F.say = ''; renderSayChips(); syncHash(); doSearch(true); };
+        box.insertBefore(c, box.firstChild);
+      }
+    }
+    if(items.length > 12){
+      const t = document.createElement('button');
+      t.className = 'chip';
+      t.style.borderStyle = 'dashed';
+      t.textContent = sayShowAll ? 'show less' : 'show all (' + items.length + ')';
+      t.onclick = () => { sayShowAll = !sayShowAll; renderSayChips(); };
+      box.appendChild(t);
+    }
   });
 }
 
@@ -1067,7 +1111,7 @@ function renderCmp(a, b){
 }
 
 /* ---------- result histograms (C5) ---------- */
-function hsvg(pairs, w, h, fmtX){
+function hsvg(pairs, w, h, fmtX, fmtTick){
   if(!pairs.length) return '<svg width="' + w + '" height="' + h + '"></svg>';
   const max = Math.max.apply(null, pairs.map(p => p[1]));
   const bw = Math.max(2, Math.floor(w / pairs.length) - 1);
@@ -1079,6 +1123,15 @@ function hsvg(pairs, w, h, fmtX){
   });
   s += '<text class="lb" x="0" y="' + (h + 11) + '">' + esc(fmtX(pairs[0][0])) + '</text>';
   s += '<text class="lb" x="' + w + '" y="' + (h + 11) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
+  if(fmtTick){
+    const seen = {};
+    [0.25, 0.5, 0.75].forEach(f => {
+      const i = Math.floor(f * (pairs.length - 1));
+      if(seen[i]) return; seen[i] = 1;
+      const x = Math.min(w - 12, Math.max(14, i * (bw + 1) + bw / 2));
+      s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + 11) + '" text-anchor="middle">' + esc(String(fmtTick(pairs[i][0]))) + '</text>';
+    });
+  }
   return s + '</svg>';
 }
 function loadStats(){
@@ -1092,8 +1145,8 @@ function loadStats(){
     const rmap = {}; d.ratings.forEach(x => rmap[x[0]] = x[1]);
     const rpairs = []; for(let b = 0; b <= 9; b++) rpairs.push([b, rmap[b] || 0]);
     row.innerHTML =
-      '<div class="hst"><div class="t">Years · ' + fmt(d.total) + '</div>' + hsvg(ypairs, 280, 42, y => y) + '</div>' +
-      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1)) + '</div>';
+      '<div class="hst"><div class="t">Years · ' + fmt(d.total) + '</div>' + hsvg(ypairs, 280, 42, y => y, y => Math.round(y / 10) * 10) + '</div>' +
+      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1), b => (b / 2).toFixed(1)) + '</div>';
     row.style.display = 'flex';
   }).catch(() => {});
 }
