@@ -581,6 +581,24 @@ def search_clauses(p):
         if kind in ('pros', 'cons') and phrase:
             w.append(f"id IN (SELECT perfume_id FROM perfume_opinions"
                      f" WHERE kind = '{kind}' AND {_PNORM} = {_hl(_pnorm_py(phrase[:120]))})")
+    # Exclude filters (review #3): "no oud", "NOT cloying", excluded accords —
+    # the include vocabulary negated; a bare phrase without kind: counts as a complaint
+    for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
+        vals = [v.strip()[:40] for v in (p.get(key) or [''])[0].split(',') if v.strip()][:12]
+        if vals:
+            w.append(f"NOT hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
+    xsay = (p.get('xsay') or [''])[0].strip()[:120]
+    if xsay:
+        if ':' in xsay:
+            kind, phrase = xsay.split(':', 1)
+            if kind not in ('pros', 'cons'):
+                kind, phrase = 'cons', xsay
+        else:
+            kind, phrase = 'cons', xsay
+        phrase = phrase.strip()
+        if phrase:
+            w.append(f"id NOT IN (SELECT perfume_id FROM perfume_opinions"
+                     f" WHERE kind = '{kind}' AND {_PNORM} = {_hl(_pnorm_py(phrase[:120]))})")
     fam = (p.get('family') or [''])[0].strip()[:60]
     if fam:
         w.append(f"family_norm = {_hl(fam)}")
@@ -693,6 +711,9 @@ SUG_TPL = {
                  f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
 }
+# Exclude-facet aliases (review #3): same suggestion vocabulary, negated state key
+SUG_TPL['xnotes'] = SUG_TPL['notes']
+SUG_TPL['xaccords'] = SUG_TPL['accords']
 
 
 def build_suggest(t, q):
@@ -723,8 +744,26 @@ def build_perfume(pid):
                   f" WHERE perfume_id = {pid} AND kind = '{kind}'"
                   f" ORDER BY (up_votes - down_votes) DESC, t ASC LIMIT 6")
 
+    def dupes():
+        # Review #2: "smells like" neighbours most voters agree on (up-ratio >= 0.6
+        # over >= 5 votes), passing the troll gate, rated within 0.2 of the original
+        # and scoring better on price-value. Empty list = nothing genuinely qualifies.
+        return ch(f"""
+            SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
+                   f.price_value_avg AS pv, s.up_votes + s.down_votes AS v
+            FROM (SELECT similar_id, up_votes, down_votes FROM fragrance_similar
+                  WHERE id = {pid} AND kind = 'reminds' AND up_votes + down_votes >= 5
+                    AND up_votes * 5 >= (up_votes + down_votes) * 3) AS s
+            INNER JOIN fragrances AS f ON f.id = s.similar_id
+            WHERE {_TROLL_GATE} AND f.id != {pid}
+              AND f.rating_avg IS NOT NULL
+              AND abs(f.rating_avg - (SELECT rating_avg FROM fragrances WHERE id = {pid})) <= 0.2
+              AND f.price_value_avg IS NOT NULL
+              AND f.price_value_avg > (SELECT ifNull(price_value_avg, 0) FROM fragrances WHERE id = {pid})
+            ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 6""")
+
     return {'p': rows[0], 'reminds': carousel('reminds'), 'alsoLiked': carousel('also_liked'),
-            'opinions': {'pros': opinions('pros'), 'cons': opinions('cons')}}
+            'opinions': {'pros': opinions('pros'), 'cons': opinions('cons')}, 'dupes': dupes()}
 
 
 def build_opinion_phrases(kind, limit=16):

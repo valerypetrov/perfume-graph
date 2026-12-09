@@ -303,6 +303,19 @@ input:focus,select:focus{border-color:var(--accent)}
     <div class="fsec" data-facet="perfumers"><div class="fhead">Perfumers<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" placeholder="Add perfumer…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="xnotes"><div class="fhead">No notes<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="xaccords"><div class="fhead">No accords<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" placeholder="Exclude accords…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" id="secXsay"><div class="fhead">Avoid phrase</div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <select id="xsayKind" aria-label="Phrase kind" style="flex:none;width:auto"><option value="cons">👎 cons</option><option value="pros">👍 pros</option></select>
+        <input id="xsayIn" list="xsayList" placeholder="e.g. cloying…" autocomplete="off" style="flex:1;min-width:0">
+      </div>
+      <datalist id="xsayList"></datalist>
+      <div class="chips" id="chXsay" style="margin-top:6px"></div></div>
     <button id="resetAll">Reset all filters</button>
   </aside>
   <main id="main">
@@ -327,10 +340,12 @@ const LIMIT = 24;
 const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rect x='13' y='2' width='6' height='3' fill='currentColor'/><rect x='14' y='5' width='4' height='3' fill='currentColor'/><rect x='9' y='8' width='14' height='20' rx='3' fill='currentColor'/></svg>";
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-           season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'};
+           season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
+           xnotes:[], xaccords:[], xsay:''};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-  season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating'}); }
+  season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
+  xnotes:[], xaccords:[], xsay:''}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -371,6 +386,7 @@ function fixLoadedImgs(root){
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
   ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say',
+  xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay',
   family:'family', collection:'collection'};
 const DEFAULTS = {mv:'100', sort:'rating'};
 function syncHash(){
@@ -390,7 +406,7 @@ function readParams(p){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
     if(v == null) continue;
-    if(['genders','dirs','notes','accords','brands','perfumers'].includes(k)){
+    if(['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'].includes(k)){
       F[k] = v.split(',').filter(Boolean).slice(0, 12).map(s => s.slice(0, 60));
     } else if(k === 'sort'){
       F.sort = SORTS.includes(v) ? v : 'rating';
@@ -398,8 +414,8 @@ function readParams(p){
       F.season = SEASONS.includes(v) ? v : '';
     } else if(k === 'daypart'){
       F.daypart = DAYPARTS.includes(v) ? v : '';
-    } else if(k === 'say'){
-      F.say = v.slice(0, 120);
+    } else if(k === 'say' || k === 'xsay'){
+      F[k] = v.slice(0, 120);
     } else if(NUM_KEYS.includes(k)){
       F[k] = /^\d+(\.\d+)?$/.test(v) ? v.slice(0, 8) : (DEFAULTS[k] || '');
     } else {
@@ -423,6 +439,9 @@ function applyStateToUI(){
   $('mv').value = F.mv;
   for(const id of NUM_KEYS) $(id).value = F[id] || '';
   renderStaticChips();
+  $('xsayIn').value = F.xsay.indexOf(':') >= 0 ? F.xsay.slice(F.xsay.indexOf(':') + 1) : F.xsay;
+  $('xsayKind').value = F.xsay.indexOf('pros:') === 0 ? 'pros' : 'cons';
+  renderXsay();
   for(const k in facetApis) facetApis[k].refresh();
 }
 
@@ -432,10 +451,11 @@ function params(){
   if(F.q) p.set('q', F.q);
   if(F.genders.length) p.set('genders', F.genders.join(','));
   if(F.dirs.length) p.set('dirs', F.dirs.join(','));
-  for(const k of ['notes','accords','brands','perfumers']) if(F[k].length) p.set(k, F[k].join(','));
+  for(const k of ['notes','accords','brands','perfumers','xnotes','xaccords']) if(F[k].length) p.set(k, F[k].join(','));
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
   if(F.say) p.set('say', F.say);
+  if(F.xsay) p.set('xsay', F.xsay);
   if(F.family) p.set('family', F.family);
   if(F.collection) p.set('collection', F.collection);
   for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
@@ -635,6 +655,10 @@ function renderSayChips(){
   }
   sayPhrases.then(res => {
     if(!res || !Array.isArray(res[0])) return;
+    const dl = $('xsayList');
+    if(dl && !dl.options.length)
+      dl.innerHTML = res[1].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👎 ' + esc(o.t) + '</option>').join('') +
+        res[0].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👍 ' + esc(o.t) + '</option>').join('');
     const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
       .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
     const shown = sayShowAll ? items : items.slice(0, 12);
@@ -717,7 +741,8 @@ function makeFacet(kind, stateKey){
   return { refresh: renderChips };
 }
 const facetApis = {};
-for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers']])
+for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers'],
+                          ['xnotes','xnotes'], ['xaccords','xaccords']])
   facetApis[kind] = makeFacet(kind, key);
 
 /* ---------- plain inputs ---------- */
@@ -727,6 +752,26 @@ $('sort').addEventListener('change', () => { F.sort = $('sort').value; syncHash(
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
 }
+/* ---------- exclude-phrase input (review #3) ---------- */
+function renderXsay(){
+  const box = $('chXsay');
+  if(!box) return;
+  if(!F.xsay){ box.innerHTML = ''; return; }
+  const kind = F.xsay.indexOf('pros:') === 0 ? 'pros' : 'cons';
+  const phrase = F.xsay.slice(kind.length + 1);
+  box.innerHTML = '<button class="chip on" id="xsayOff" title="Remove — click">🚫 ' +
+    (kind === 'cons' ? '👎 ' : '👍 ') + esc(phrase) + '<span class="x">×</span></button>';
+  $('xsayOff').onclick = () => { F.xsay = ''; $('xsayIn').value = ''; renderXsay(); syncHash(); doSearch(true); };
+}
+function xsayCommit(){
+  const phrase = $('xsayIn').value.trim().slice(0, 100);
+  F.xsay = phrase ? $('xsayKind').value + ':' + phrase : '';
+  renderXsay(); syncHash(); doSearch(true);
+}
+$('xsayIn').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); xsayCommit(); } });
+$('xsayIn').addEventListener('change', xsayCommit);
+$('xsayKind').addEventListener('change', () => { if($('xsayIn').value.trim()) xsayCommit(); });
+
 $('resetAll').onclick = () => {
   resetF();
   cmpState.ids = []; cmpState.labels = {};
@@ -766,7 +811,8 @@ function simCard(s, base){
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
     '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two"' : '') + '>' +
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
-    (s.v != null ? '<span style="color:var(--muted)">· ' + fmt(s.v) + '</span>' : '') + '</div></div>';
+    (s.v != null ? '<span style="color:var(--muted)">· ' + fmt(s.v) + '</span>' : '') +
+    (s.pv != null ? '<span style="color:var(--muted)" title="price-value score">· 💰 ' + (+s.pv).toFixed(2) + '</span>' : '') + '</div></div>';
 }
 let curDetailId = null;
 const detailStack = [];
@@ -855,6 +901,7 @@ function renderDetail(d){
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
     ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Voters agree these smell like it, rate within 0.2, and score better on price-value.</div><div class="dsim">' + d.dupes.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
@@ -1220,8 +1267,12 @@ fetch('/api/facets').then(r => r.json()).then(f => {
   $('baseLine').textContent = fmt(f.total) + ' perfumes · Fragrantica snapshot';
   renderStaticChips();
 }).catch(() => { $('baseLine').textContent = 'Fragrantica base'; });
-syncHash();
+/* A detail deep-link (#/p/<id> — e.g. opened from Timeline/Analytics) must
+   survive init: syncHash() would overwrite it, so open it after the search */
+const mDetail = location.hash.match(/^#\/p\/(\d+)$/);
+if(!mDetail) syncHash();
 doSearch(true);
+if(mDetail) openDetail(+mDetail[1], true);
 window.addEventListener('hashchange', () => {
   if(/^#\/p\//.test(location.hash)) return; /* detail deep-link — keep search state */
   resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);
