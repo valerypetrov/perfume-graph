@@ -1135,8 +1135,40 @@ def build_timeline():
                                  'votes': r['rvotes']})
     years = ch("SELECT year AS y, count() AS n FROM fragrances"
                " WHERE year IS NOT NULL GROUP BY y ORDER BY y")
+    # F3: composition complexity = mean distinct notes per (note-bearing) launch
+    cx = ch("SELECT d, avg(cx) AS c FROM (SELECT intDiv(year,10)*10 AS d,"
+            " length(arrayDistinct(arrayFilter(x -> x != '',"
+            " arrayConcat(top_notes,middle_notes,base_notes,flat_notes)))) AS cx"
+            " FROM fragrances WHERE year IS NOT NULL AND year >= 1900)"
+            " WHERE cx > 0 GROUP BY d ORDER BY d")
+    # F3: note vocabulary (most common notes) to seed the trend picker
+    vocab = ch("SELECT note, count() AS c FROM fragrances"
+               " ARRAY JOIN arrayDistinct(arrayConcat(top_notes,middle_notes,base_notes,flat_notes)) AS note"
+               " WHERE length(note) > 1 GROUP BY note ORDER BY c DESC LIMIT 80")
     return {'decades': [by_dec[k] for k in sorted(by_dec)],
-            'years': [[r['y'], r['n']] for r in years]}
+            'years': [[r['y'], r['n']] for r in years],
+            'complexity': [[r['d'], round(r['c'], 2)] for r in cx],
+            'note_vocab': [[r['note'], r['c']] for r in vocab]}
+
+
+# ---- F3: note trends (rise & fall of notes) ----
+def build_note_trend(notes):
+    """Launches per decade for each selected note (case-insensitive)."""
+    notes = [n.strip() for n in notes if n.strip()][:8]
+    if not notes:
+        return {'notes': [], 'series': {}, 'display': {}}
+    lowered = [n.lower() for n in notes]
+    in_list = ','.join(_hl(n) for n in lowered)
+    rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(note) AS ln,"
+              " uniqExact(id) AS n, any(note) AS orig FROM fragrances"
+              " ARRAY JOIN arrayDistinct(arrayConcat(top_notes,middle_notes,base_notes,flat_notes)) AS note"
+              f" WHERE year IS NOT NULL AND year >= 1900 AND lowerUTF8(note) IN ({in_list})"
+              " GROUP BY d, ln ORDER BY d")
+    series, display = {}, {}
+    for r in rows:
+        series.setdefault(r['ln'], []).append([r['d'], r['n']])
+        display[r['ln']] = r['orig']
+    return {'notes': lowered, 'series': series, 'display': display}
 
 
 # ---- catalog analytics dashboard ----
@@ -1475,6 +1507,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/timeline':
                 self._send(200, json.dumps(cached('timeline', build_timeline),
                                            ensure_ascii=False))
+            elif path == '/api/note_trend':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                raw = (qs.get('notes') or [''])[0]
+                notes = [n for n in raw.split(',') if n.strip()][:8]
+                if not notes:
+                    self._send(200, json.dumps({'notes': [], 'series': {}, 'display': {}}))
+                else:
+                    key = 'nt:' + ','.join(sorted(n.strip().lower() for n in notes))
+                    self._send(200, json.dumps(
+                        _bounded(key, TTL, lambda: build_note_trend(notes)),
+                        ensure_ascii=False))
             elif path == '/analytics':
                 self._send(200, open(ANALYTICS_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')

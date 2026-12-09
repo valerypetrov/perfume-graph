@@ -89,6 +89,18 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <div class="legend" id="mixLegend"></div>
     <div id="mixChart"></div>
   </div>
+  <div class="card" id="cxCard" style="display:none">
+    <h2>Composition complexity</h2>
+    <div class="hint">mean number of distinct notes per launch, by decade</div>
+    <div id="cxChart"></div>
+  </div>
+  <div class="card" id="ntCard" style="display:none">
+    <h2>Note trends</h2>
+    <div class="hint">launches per decade for the selected notes — pick up to 8</div>
+    <div id="ntChips" style="margin:8px 0 10px"></div>
+    <div id="ntChart"></div>
+    <div class="legend" id="ntLegend"></div>
+  </div>
   <div id="decadeGrid">
     <div class="card" id="accCard" style="display:none">
       <h2 id="accTitle">Top accords</h2>
@@ -199,6 +211,105 @@ function renderDecade(){
   $('accCard').style.display = $('notCard').style.display = '';
 }
 
+// ---- F3: composition complexity (mean distinct notes per launch) ----
+function renderComplexity(){
+  const cx = DATA.complexity;
+  if(!cx || !cx.length) return;
+  const W = 940, H = 200, PAD = 52;
+  const xs = cx.map(p => p[0]), ys = cx.map(p => p[1]);
+  const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+  const ymin = Math.max(0, Math.min.apply(null, ys) - 0.4), ymax = Math.max.apply(null, ys) + 0.4;
+  const X = d => PAD + (W - PAD * 2) * (d - x0) / (x1 - x0 || 1);
+  const Y = v => H - 30 - (H - 56) * (v - ymin) / (ymax - ymin || 1);
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  for(let v = Math.ceil(ymin); v <= ymax; v++){
+    const y = Y(v);
+    s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${v}</text>`;
+  }
+  s += `<polyline points="${cx.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+  cx.forEach(p => {
+    s += `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3" fill="var(--accent)"><title>${p[0]}s: ${p[1]} notes per launch</title></circle>`;
+    if(p[0] % 20 === 0) s += `<text x="${X(p[0]).toFixed(1)}" y="${H - 10}" text-anchor="middle">${p[0]}s</text>`;
+  });
+  s += '</svg>';
+  $('cxChart').innerHTML = s;
+}
+
+// ---- F3: note trends (rise & fall of notes) ----
+const NT_NOTABLE = ['oakmoss','vanilla','cedar','ylang','musk','jasmine','rose','bergamot','sandalwood','amber','oud','incense'];
+const NT_COLORS = ['#e07a5f','#3d8bfd','#2eaa6e','#d4a017','#9b7fd4','#e07a9b','#4fb3bf','#b0713a'];
+const NT_CACHE = {};
+let NT_SEL = NT_NOTABLE.slice(0, 4);
+let NT_MORE = false, NT_DATA = null;
+
+function ntRenderChips(){
+  const vocab = (DATA.note_vocab || []).map(v => v[0]);
+  const extra = NT_MORE ? vocab.filter(n =>
+    !NT_NOTABLE.some(t => t.toLowerCase() === n.toLowerCase())).slice(0, 40) : [];
+  const chip = (n, on, disabled) =>
+    `<button class="ntChip" data-n="${esc(n.toLowerCase())}"${disabled ? ' disabled' : ''}` +
+    ` style="cursor:${disabled ? 'not-allowed' : 'pointer'};border:1px solid var(--border);` +
+    `background:${on ? 'var(--accent)' : 'transparent'};color:${on ? '#fff' : 'var(--text)'};` +
+    `border-radius:999px;padding:3px 11px;font-size:12px;margin:2px;opacity:${disabled && !on ? 0.45 : 1}">${esc(n)}</button>`;
+  $('ntChips').innerHTML =
+    NT_NOTABLE.concat(extra).map(n => chip(n, NT_SEL.includes(n.toLowerCase()),
+      !NT_SEL.includes(n.toLowerCase()) && NT_SEL.length >= 8)).join('') +
+    `<button class="ntChip" id="ntMore" style="cursor:pointer;border:1px dashed var(--border);` +
+    `background:transparent;color:var(--muted);border-radius:999px;padding:3px 11px;font-size:12px;margin:2px">` +
+    `${NT_MORE ? '▲ fewer' : '▼ more notes…'}</button>`;
+  $('ntChips').querySelectorAll('.ntChip[data-n]').forEach(b => b.onclick = () => {
+    const n = b.dataset.n, i = NT_SEL.indexOf(n);
+    if(i >= 0) NT_SEL.splice(i, 1);
+    else if(NT_SEL.length < 8) NT_SEL.push(n);
+    ntRenderChips(); ntLoad();
+  });
+  $('ntMore').onclick = () => { NT_MORE = !NT_MORE; ntRenderChips(); };
+}
+
+function ntLoad(){
+  if(!NT_SEL.length){ $('ntChart').innerHTML = ''; $('ntLegend').innerHTML = ''; return; }
+  const key = NT_SEL.slice().sort().join(',');
+  if(NT_CACHE[key]){ NT_DATA = NT_CACHE[key]; ntRender(); return; }
+  fetch('/api/note_trend?notes=' + encodeURIComponent(NT_SEL.join(',')))
+    .then(r => r.json())
+    .then(d => { NT_CACHE[key] = d; NT_DATA = d; ntRender(); })
+    .catch(() => { $('ntChart').innerHTML = '<div class="hint">failed to load note trends</div>'; });
+}
+
+function ntRender(){
+  const d = NT_DATA;
+  if(!d || !d.notes || !d.notes.length) return;
+  const W = 940, H = 260, PAD = 52;
+  const decs = DATA.decades.map(x => x.decade);
+  const x0 = Math.min.apply(null, decs), x1 = Math.max.apply(null, decs);
+  let ymax = 1;
+  Object.keys(d.series).forEach(k => d.series[k].forEach(p => { if(p[1] > ymax) ymax = p[1]; }));
+  const X = y => PAD + (W - PAD * 2) * (y - x0) / (x1 - x0 || 1);
+  const Y = v => H - 30 - (H - 56) * v / (ymax * 1.08);
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  for(let i = 0; i <= 4; i++){
+    const v = ymax * 1.08 * i / 4, y = Y(v);
+    s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(v))}</text>`;
+  }
+  d.notes.forEach((n, si) => {
+    const se = d.series[n] || [];
+    const byD = {};
+    se.forEach(p => byD[p[0]] = p[1]);
+    const c = NT_COLORS[si % NT_COLORS.length];
+    s += `<polyline points="${decs.map(dc => X(dc).toFixed(1) + ',' + Y(byD[dc] || 0).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`;
+    se.forEach(p => {
+      s += `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3" fill="${c}"><title>${esc(d.display[n] || n)} · ${p[0]}s: ${fmt(p[1])} launches</title></circle>`;
+    });
+  });
+  decs.forEach(dc => { if(dc % 20 === 0) s += `<text x="${X(dc).toFixed(1)}" y="${H - 10}" text-anchor="middle">${dc}s</text>`; });
+  s += '</svg>';
+  $('ntChart').innerHTML = s;
+  $('ntLegend').innerHTML = d.notes.map((n, si) =>
+    `<span><i style="background:${NT_COLORS[si % NT_COLORS.length]}"></i>${esc(d.display[n] || n)}</span>`).join('');
+}
+
 function render(){
   renderLaunches(); renderMix(); renderDecade();
   const hint = $('launchCard').querySelector('.hint');
@@ -216,6 +327,8 @@ fetch('/api/timeline').then(r => {
   SEL = d.decades[d.decades.length - 1].decade;   // latest decade by default
   $('loading').style.display = 'none';
   $('launchCard').style.display = $('mixCard').style.display = '';
+  if(d.complexity && d.complexity.length){ $('cxCard').style.display = ''; renderComplexity(); }
+  if(d.note_vocab && d.note_vocab.length){ $('ntCard').style.display = ''; ntRenderChips(); ntLoad(); }
   render();
 }).catch(e => {
   $('loading').style.display = 'none';
