@@ -25,8 +25,8 @@ input[type=text],select{width:100%;background:var(--panel2);border:1px solid var
 input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
-#luckyBtn,#bridgeBtn,#detExpand,#detCompare{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
-#luckyBtn:hover,#bridgeBtn:hover,#detExpand:hover,#detCompare:hover{border-color:var(--accent)}
+#luckyBtn,#bridgeBtn,#detExpand,#detCompare,#detHops{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
+#luckyBtn:hover,#bridgeBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover{border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
 .chip.on{color:var(--on-accent);font-weight:600}
@@ -713,20 +713,44 @@ function draw(){
     const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
     const cross = state.bridges && a.dir !== b.dir;  // bridge mode: only cross-dir edges matter
-    const key = (focus ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + v;
+    let hl = '';
+    if(state.hoodHl){
+      const h = state.hoodHl;
+      const c1 = e.a===h.center || e.b===h.center;
+      const in1 = h.hop1.has(e.a) || h.hop1.has(e.b);
+      const in2 = h.hop2.has(e.a) || h.hop2.has(e.b);
+      hl = (c1 && in1) ? 'A' : (in1 || in2) ? 'B' : 'C';
+    } else if(state.pathHl) hl = 'P';
+    const key = (focus ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + hl + v;
     let bt = eb.get(key);
-    if(!bt){ bt = {v, hi, dis, cross, segs: []}; eb.set(key, bt); }
+    if(!bt){ bt = {v, hi, dis, cross, hl, segs: []}; eb.set(key, bt); }
     bt.segs.push(a.rx, a.ry, b.rx, b.ry);
   }
   for(const bt of eb.values()){
     let alphaE = focus ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
     if(bt.dis) alphaE *= 0.4;
     if(state.bridges && !bt.cross) alphaE *= 0.1;
+    if(bt.hl === 'A') alphaE = 0.55;
+    else if(bt.hl === 'B') alphaE = 0.16;
+    else if(bt.hl === 'C' || bt.hl === 'P') alphaE = 0.02;
     ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
     ctx.lineWidth = (0.4 + bt.v/40*1.6) * (bt.dis ? 0.75 : 1);
     ctx.beginPath();
     const s = bt.segs;
     for(let i=0; i<s.length; i+=4){ ctx.moveTo(s[i], s[i+1]); ctx.lineTo(s[i+2], s[i+3]); }
+    ctx.stroke();
+  }
+  // review #7: path edges as a gold overlay on top of the (dimmed) base edges
+  if(state.pathHl && state.pathHl.segs.length){
+    ctx.strokeStyle = 'rgba(232,193,90,0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for(const s of state.pathHl.segs){
+      const a = nodeById[s[0]], b = nodeById[s[1]];
+      if(!a || !b) continue;
+      ctx.moveTo(a.rx, a.ry); ctx.lineTo(b.rx, b.ry);
+    }
     ctx.stroke();
   }
   // nodes — skip off-screen so high node counts stay fast
@@ -735,6 +759,8 @@ function draw(){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
     let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
+    if(state.pathHl) na = state.pathHl.nodeIds.has(n.id) ? 1 : 0.10;
+    else if(state.hoodHl) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
     let cv = 0;
     if(bdBridges){
       cv = bdBridges.votes.get(n.id) || 0;
@@ -751,6 +777,10 @@ function draw(){
     }
     if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    if(((state.pathHl && state.pathHl.nodeIds.has(n.id)) || (state.hoodHl && state.hoodHl.hop1.has(n.id))) && n.id !== state.selected && n.id !== hov){
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 2.4, 0, 7);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#e8c15a'; ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
   // cluster labels (claim space first)
@@ -777,16 +807,17 @@ function draw(){
   const fs = Math.min(120, Math.max(11, 11/transform.k));
   ctx.font = `${fs}px -apple-system,sans-serif`;
   ctx.textAlign = 'center';
+  const hlMember = id => (state.pathHl && state.pathHl.nodeIds.has(id)) || (state.hoodHl && (id===state.hoodHl.center || state.hoodHl.hop1.has(id)));
   const prio = nodes.slice().sort((a,b) => {
-    const pa = (a.id===hov || a.id===state.selected || neigh.has(a.id)) ? 1 : 0;
-    const pb = (b.id===hov || b.id===state.selected || neigh.has(b.id)) ? 1 : 0;
+    const pa = (a.id===hov || a.id===state.selected || neigh.has(a.id) || hlMember(a.id)) ? 1 : 0;
+    const pb = (b.id===hov || b.id===state.selected || neigh.has(b.id) || hlMember(b.id)) ? 1 : 0;
     if(pa !== pb) return pb-pa;
     return b.p.votes - a.p.votes || b.r - a.r;
   });
   for(const n of prio){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
-    const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id);
+    const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id) || hlMember(n.id);
     let show;
     if(hov) show = isFocus;
     else if(isFocus) show = true;
@@ -1444,9 +1475,112 @@ document.getElementById('q').addEventListener('keydown', e => {
   lookupFocus(q);
 });
 
+// ---------- canvas highlights (review #7): path hops + calm 1-2-hop mode ----------
+function computeHoodHL(id, maxHops){
+  const hop1 = new Set(), hop2 = new Set(), adj = srcAdj();
+  (adj[id]||[]).forEach(e => {
+    if(e.v < state.minV) return;
+    const o = e.a === id ? e.b : e.a;
+    if(nodeById[o]) hop1.add(o);
+  });
+  if(maxHops >= 2){
+    outer: for(const o of hop1){
+      for(const e of (adj[o]||[])){
+        if(e.v < state.minV) continue;
+        const x = e.a === o ? e.b : e.a;
+        if(x !== id && !hop1.has(x) && nodeById[x]) hop2.add(x);
+      }
+      if(hop2.size > 500) break outer;
+    }
+  }
+  return {center: id, hop1, hop2};
+}
+let hoodHops = 0;   // 0 = off, 1, or 2
+function setHoodHL(){
+  const id = state.selected;
+  if(id == null) return;
+  if(state.pathHl){                          // modes are mutually exclusive
+    state.pathHl = null;
+    const pb = document.getElementById('pathBar');
+    if(pb) pb.style.display = 'none';
+  }
+  hoodHops = (hoodHops + 1) % 3;             // off -> 1 hop -> 2 hops -> off
+  state.hoodHl = hoodHops ? computeHoodHL(id, hoodHops) : null;
+  const b = document.getElementById('detHops');
+  if(b) b.textContent = hoodHops === 0 ? '👁 Show 1–2 hops'
+    : hoodHops === 1 ? '👁 1 hop — click for 2'
+    : '👁 2 hops — click to clear';
+  draw();
+}
+function clearHL(){
+  state.pathHl = null; state.hoodHl = null; hoodHops = 0;
+  const b = document.getElementById('detHops');
+  if(b) b.textContent = '👁 Show 1–2 hops';
+  const bar = document.getElementById('pathBar');
+  if(bar) bar.style.display = 'none';
+  draw();
+}
+function fitViewToIds(ids){
+  if(state.view !== 'graph') setView('graph');
+  const ns = ids.map(i => nodeById[i]).filter(Boolean);
+  if(!ns.length) return;
+  let minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9;
+  for(const n of ns){
+    minX=Math.min(minX,n.x-n.r-70); maxX=Math.max(maxX,n.x+n.r+70);
+    minY=Math.min(minY,n.y-n.r-70); maxY=Math.max(maxY,n.y+n.r+70);
+  }
+  const k = Math.min(2.2, Math.max(0.08, Math.min(W/(maxX-minX), H/(maxY-minY))));
+  setCam(-((minX+maxX)/2)*k, -((minY+maxY)/2)*k, k, false);
+}
+function setPathHL(d){
+  const ids = d.path.map(nd => nd.id);
+  const nodeIds = new Set(ids.filter(i => nodeById[i]));
+  const segs = [];
+  for(let i = 0; i + 1 < ids.length; i++) segs.push([ids[i], ids[i+1]]);
+  state.hoodHl = null; hoodHops = 0;
+  const hb = document.getElementById('detHops');
+  if(hb) hb.textContent = '👁 Show 1–2 hops';
+  state.pathHl = {ids, nodeIds, segs};
+  draw();
+  fitViewToIds(ids);
+}
+function renderPathBar(d){
+  let bar = document.getElementById('pathBar');
+  if(!bar){
+    bar = document.createElement('div'); bar.id = 'pathBar';
+    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:64px;z-index:84;display:none;max-width:min(920px,94vw);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35);overflow-x:auto;white-space:nowrap;font-size:12.5px';
+    document.body.appendChild(bar);
+  }
+  let html = '<span style="color:var(--muted);margin-right:8px">🧭 ' + d.depth + ' hop' + (d.depth===1?'':'s') + ':</span>';
+  d.path.forEach((nd, i) => {
+    if(i > 0){
+      html += '<span style="color:var(--muted);margin:0 6px">⤳ ' +
+        (nd.via === 'reminds' ? 'smells like' : 'also liked') + '</span>';
+    }
+    const inBase = !!nodeById[nd.id];
+    html += '<button class="pbChip" data-id="' + nd.id + '" data-base="' + (inBase?1:0) +
+      '" style="margin:0;cursor:pointer;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 9px;font-size:12px">' +
+      ((i === 0 || i === d.path.length-1) ? '📍 ' : '') +
+      cEsc(nd.brand) + ' — ' + cEsc(nd.name) + '</button>';
+  });
+  html += ' <button id="pathBarClose" style="margin-left:8px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:14px" title="Close and clear highlight">✕</button>';
+  bar.innerHTML = html;
+  bar.style.display = 'block';
+  bar.querySelectorAll('.pbChip').forEach(el => {
+    const id = +el.dataset.id, base = el.dataset.base === '1';
+    const nd = d.path.find(x => x.id === id);
+    el.onclick = () => {
+      if(base){ selectPerfume(id); centerOn(id); }
+      else window.location.href = '/search#/?q=' + encodeURIComponent((nd ? nd.brand + ' ' + nd.name : String(id)));
+    };
+  });
+  document.getElementById('pathBarClose').onclick = () => clearHL();
+}
+
 // ---------- details ----------
 function selectPerfume(id){
   state.selected = id;
+  if(state.hoodHl){ state.hoodHl = null; hoodHops = 0; const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
   const p = byId[id] || (nodeById[id] && nodeById[id].p);   // fallback: node-carried perfume (dyn/expand sources)
   if(!p) return;
   document.getElementById('details').classList.add('open');
@@ -1484,6 +1618,7 @@ function selectPerfume(id){
     ${bridgeSec}
     <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
+    <div class="sec"><button id="detHops" style="width:100%">👁 Show 1–2 hops</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${cEsc(p.acc)}</p></div>`:''}
@@ -1514,6 +1649,8 @@ function selectPerfume(id){
   if(expBtn) expBtn.onclick = () => expandNode(p.id, expBtn);
   const cmpBtn = document.getElementById('detCompare');
   if(cmpBtn) cmpBtn.onclick = () => { toggleCompare(p.id); selectPerfume(p.id); };
+  const hopsBtn = document.getElementById('detHops');
+  if(hopsBtn) hopsBtn.onclick = setHoodHL;
   draw();
   renderTable();
 }
@@ -1597,29 +1734,11 @@ function openGraphPath(){
           ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.</p>';
         return;
       }
-      const rows = d.path.map(nd => {
-        const via = nd.via
-          ? '<div style="text-align:center;color:var(--muted);font-size:11px;padding:4px 0">⤳ ' +
-            (nd.via === 'reminds' ? 'smells like' : 'also liked by the same people') + '</div>'
-          : '';
-        return via + '<div class="gpathNode" data-id="' + nd.id + '" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);cursor:pointer">' +
-          '<span style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-          cEsc(nd.brand) + ' — <b>' + cEsc(nd.name) + '</b>' +
-          (nd.year ? ' <span style="color:var(--muted)">(' + nd.year + ')</span>' : '') + '</span>' +
-          '<span style="font-size:11.5px;color:var(--muted);white-space:nowrap">' +
-          (nd.rating != null ? '★ ' + (+nd.rating).toFixed(2) + ' · ' : '') +
-          (nd.rvotes || 0).toLocaleString('en-US') + ' votes</span></div>';
-      }).join('');
-      body.innerHTML = '<h3 style="margin:0 0 4px">🧭 Connected!</h3>' +
-        '<p style="color:var(--muted);font-size:12.5px;margin:0 0 12px">' + d.depth +
-        ' hop' + (d.depth === 1 ? '' : 's') + ' through the community graph — click a perfume to open it.</p>' + rows;
-      body.querySelectorAll('.gpathNode').forEach(el => el.onclick = () => {
-        const id = +el.dataset.id;
-        ov.style.display = 'none';
-        if(byId[id]){ selectPerfume(id); centerOn(id); return; }
-        const nm = el.querySelector('b');
-        window.location.href = '/search#/?q=' + encodeURIComponent(nm ? nm.textContent : String(id));
-      });
+      // review #7: the canvas is the star now — highlight each hop, fit the
+      // view to the chain, and keep a slim clickable bar instead of a list
+      ov.style.display = 'none';
+      setPathHL(d);
+      renderPathBar(d);
     })
     .catch(e => {
       document.getElementById('pathBody').innerHTML =
@@ -1684,6 +1803,8 @@ function closeCompare(){
   if(ov) ov.style.display = 'none';
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape'){
+  // canvas highlights clear first (review #7)
+  if(state.pathHl || state.hoodHl){ clearHL(); return; }
   // one overlay per press, top-most first (Path sits above Compare)
   const pov = document.getElementById('pathOv');
   if(pov && pov.style.display === 'block'){ pov.style.display = 'none'; return; }
@@ -2105,6 +2226,7 @@ document.getElementById('resetAll').onclick = () => {
   document.getElementById('details').classList.remove('open');
   buildSidebar();
   applyFilters();
+  clearHL();
 };
 document.getElementById('tabGraph').onclick = () => setView('graph');
 document.getElementById('tabCloud').onclick = () => setView('cloud');
