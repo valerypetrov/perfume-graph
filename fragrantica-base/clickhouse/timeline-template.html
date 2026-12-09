@@ -11,14 +11,12 @@ body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text
 --muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
-header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:22px 26px 10px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1000px;margin:0 auto;padding:22px 20px 10px}
 header h1{font-size:21px;margin:0}
 header .sub{color:var(--muted);font-size:13px}
 header nav{margin-left:auto;display:flex;gap:10px;align-items:center}
 header a{color:var(--accent);text-decoration:none;font-size:13px}
 header a:hover{text-decoration:underline}
-#themeBtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-border-radius:8px;padding:4px 10px;cursor:pointer;font-size:14px}
 main{max-width:1000px;margin:0 auto;padding:6px 20px 60px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;
 padding:18px 20px;margin-top:16px}
@@ -30,7 +28,7 @@ svg text{fill:var(--muted);font-size:11px}
 .bar.sel rect{stroke:var(--accent);stroke-width:2}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
 .legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
-.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.legend i{width:13px;height:13px;border-radius:3px;display:inline-block}
 #decadeGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media(max-width:760px){#decadeGrid{grid-template-columns:1fr}}
 .accRow{display:flex;align-items:center;gap:8px;margin:5px 0}
@@ -58,7 +56,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 .tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
 .tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
 .tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;white-space:nowrap}
+  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
 .tn-btn:hover{border-color:var(--accent)}
 </style>
 </head>
@@ -111,8 +109,8 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 const DIR_ORDER_EN = ['Oriental','Floral','Fougère','Woody','Gourmand','Leather','Chypre','Fresh','Other'];
 const DIR_EN = {'восточный':'Oriental','цветочный':'Floral','фужерный':'Fougère','древесный':'Woody',
 'гурманский':'Gourmand','кожаный':'Leather','шипр':'Chypre','свежий':'Fresh','другое':'Other'};
-const DIR_COLOR = {'Oriental':'#e0b252','Floral':'#e07a9b','Fougère':'#6fae6f','Woody':'#a58a6f',
-'Gourmand':'#e08d6d','Leather':'#9b5a44','Chypre':'#5f8a8b','Fresh':'#56b7d6','Other':'#6b7280'};
+const DIR_COLOR = {'Oriental':'#e0b252','Floral':'#e07a9b','Fougère':'#6fae6f','Woody':'#9a8f7e',
+'Gourmand':'#e08d6d','Leather':'#a04f38','Chypre':'#5f8a8b','Fresh':'#56b7d6','Other':'#6b7280'};
 const $ = id => document.getElementById(id);
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('en-US'));
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -129,17 +127,22 @@ function renderLaunches(){
   const max = Math.max(...decs.map(d => d.n));
   const bw = (W - PAD * 2) / decs.length;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
-  // gridlines
-  for(let g = 1; g <= 4; g++){
-    const y = H - 28 - (H - 60) * g / 4;
+  // gridlines at nice round values, positioned on the sqrt scale
+  const rawStep = (max || 1) / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= rawStep) || 10 * mag;
+  for(let v = step; v <= max + 1e-9; v += step){
+    const y = H - 28 - (H - 60) * Math.sqrt(v / max);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
-    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(max * g / 4))}</text>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`;
   }
   decs.forEach((d, i) => {
-    const h = Math.max(2, (H - 60) * d.n / max);
+    // sqrt scale: on linear, 1900s-1990s (108-2,194) collapse to 2-6px against 60,584
+    const h = Math.max(2, (H - 60) * Math.sqrt(d.n / max));
     const x = PAD + i * bw + bw * 0.14, w = bw * 0.72;
     const y = H - 28 - h;
     s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}">` +
+         `<title>${d.decade}s: ${fmt(d.n)} launches</title>` +
          `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--accent)" opacity="${SEL === d.decade ? 1 : 0.55}"/>` +
          `<text x="${x + w / 2}" y="${H - 12}" text-anchor="middle">${d.decade}s</text>` +
          `<text x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:10px">${fmt(d.n)}</text></g>`;
@@ -147,7 +150,8 @@ function renderLaunches(){
   s += '</svg>';
   $('launchChart').innerHTML = s;
   $('launchChart').querySelectorAll('.bar').forEach(g =>
-    g.addEventListener('click', () => { SEL = +g.dataset.d; render(); }));
+    g.addEventListener('click', () => { SEL = +g.dataset.d; render();
+      $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'}); }));
 }
 
 function renderMix(){
@@ -194,6 +198,8 @@ function renderDecade(){
 
 function render(){
   renderLaunches(); renderMix(); renderDecade();
+  const hint = $('launchCard').querySelector('.hint');
+  if(hint) hint.textContent = 'selected: ' + SEL + 's — details below · click a bar to inspect another decade';
 }
 
 fetch('/api/timeline').then(r => {
