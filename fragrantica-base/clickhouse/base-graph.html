@@ -685,17 +685,19 @@ function draw(){
     n.ry = n.y + Math.cos(_now*0.00043 + n.ph*1.7)*_dAmp;
   }
   const hov = state.hover;
-  const focus = hov || state.selected;   // hover wins; else keep the selected node's neighborhood lit after the mouse leaves
+  const focus = state.selected != null ? state.selected : hov;   // selection wins; hover still lights its own neighborhood when nothing is selected
   const neigh = new Set();
   if(focus){
     neigh.add(focus);
     // only neighbours joined by a *visible* edge (min-votes slider respected)
     (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && e.v >= state.minV){ neigh.add(e.a); neigh.add(e.b); } });
   }
+  // isolation mode: a clicked node shows ONLY itself + directly connected neighbors
+  const isolating = state.selected != null && !state.pathHl && !state.hoodHl;
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
-  for(const d in byDir){
+  for(const d in (isolating ? {} : byDir)){
     const arr = byDir[d];
     if(arr.length < 2) continue;
     const cx = arr.reduce((s,n) => s+n.x,0)/arr.length, cy = arr.reduce((s,n) => s+n.y,0)/arr.length;
@@ -719,6 +721,7 @@ function draw(){
   for(const e of edges){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
+    if(isolating && e.a !== state.selected && e.b !== state.selected) continue;
     const v = Math.min(e.v,40);
     const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
@@ -768,6 +771,7 @@ function draw(){
   for(const n of nodes){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
+    if(isolating && !neigh.has(n.id)) continue;
     let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
     if(state.pathHl) na = state.pathHl.nodeIds.has(n.id) ? 1 : 0.10;
     else if(state.hoodHl) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
@@ -799,7 +803,7 @@ function draw(){
   const overlaps = r => placed.some(q => !(r.x2<q.x1 || r.x1>q.x2 || r.y2<q.y1 || r.y1>q.y2));
   const cfs = Math.min(180, Math.max(17, 17/transform.k));
   ctx.font = `600 ${cfs}px -apple-system,sans-serif`;
-  for(const d in byDir){
+  for(const d in (isolating ? {} : byDir)){
     const arr = byDir[d];
     const cx = arr.reduce((s,n) => s+n.x,0)/arr.length, cy = arr.reduce((s,n) => s+n.y,0)/arr.length;
     const t = `${DIR_EN[d]||d} · ${arr.length}`;
@@ -828,6 +832,7 @@ function draw(){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id) || hlMember(n.id);
+    if(isolating && !neigh.has(n.id)) continue;
     let show;
     if(hov) show = isFocus;
     else if(isFocus) show = true;
