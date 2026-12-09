@@ -763,7 +763,8 @@ def build_perfume(pid):
             ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 6""")
 
     return {'p': rows[0], 'reminds': carousel('reminds'), 'alsoLiked': carousel('also_liked'),
-            'opinions': {'pros': opinions('pros'), 'cons': opinions('cons')}, 'dupes': dupes()}
+            'opinions': {'pros': opinions('pros'), 'cons': opinions('cons')},
+            'dupes': dupes(), 'layers': build_layer_ideas(pid)}
 
 
 def build_opinion_phrases(kind, limit=16):
@@ -787,6 +788,82 @@ def get_desc(pid):
     if not rows:
         return None
     return {'url': rows[0]['url'], 'desc': rows[0]['description']}
+
+
+def build_wear_today(season, daypart, genders, dirs):
+    """Review #5: rank fragrances the community votes for one season+daypart.
+    Bayesian-shrunk vote shares (PRIOR 50 toward the even split) so a few stray
+    votes can't outrank a genuine favourite; evidence floors keep noise out."""
+    season = season if season in SEASON_KEYS else 'summer'
+    daypart = daypart if daypart in DAYPART_KEYS else 'night'
+    w = [_TROLL_GATE, 'rating_avg IS NOT NULL']
+    g = [x for x in re.split(r'[\s,]+', genders) if x in ('female', 'male', 'unisex')]
+    if g:
+        w.append("gender IN (" + ','.join("'%s'" % x for x in g) + ")")
+    d = [x for x in re.split(r'[\s,]+', dirs) if x in DIR_ORDER]
+    if d:
+        w.append("toString(direction) IN (" + ','.join("'%s'" % x for x in d) + ")")
+    stot = ("ifNull(seasons['winter'],0)+ifNull(seasons['spring'],0)"
+            "+ifNull(seasons['summer'],0)+ifNull(seasons['autumn'],0)")
+    dtot = "ifNull(daypart['day'],0)+ifNull(daypart['night'],0)"
+    bs = f"(ifNull(seasons['{season}'],0) + 12.5) / ({stot} + 50)"
+    bd = f"(ifNull(daypart['{daypart}'],0) + 25.0) / ({dtot} + 50)"
+    return ch(f"""
+        SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS votes,
+               ifNull(seasons['{season}'],0) AS sv, ifNull(daypart['{daypart}'],0) AS dv
+        FROM fragrances
+        WHERE {' AND '.join(w)} AND ({stot}) >= 20 AND ({dtot}) >= 10
+          AND ifNull(seasons['{season}'],0) >= 10 AND ifNull(daypart['{daypart}'],0) >= 5
+        ORDER BY 100 * ({bs}) + 60 * ({bd}) + rating_avg DESC, id ASC
+        LIMIT 24""")
+
+
+def build_layer_ideas(pid):
+    """Review #6: layering pairs the same voters also like ('reminds'/'also_liked'
+    edges) whose accords complement instead of overlap. Scored in Python:
+    complementary accords + pyramid crossover (one's base under the other's
+    heart/top). Near-duplicates are dropped — those are dupes, not layers."""
+    rows = ch(f"SELECT brand, name, rating_avg AS rating, accords, top_notes, middle_notes, base_notes"
+              f" FROM fragrances WHERE id = {pid}")
+    if not rows:
+        return None
+    x = rows[0]
+    cands = ch(f"""
+        SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
+               f.accords AS accords, f.top_notes AS top_notes, f.middle_notes AS middle_notes,
+               f.base_notes AS base_notes, s.up_votes + s.down_votes AS v
+        FROM fragrance_similar AS s
+        INNER JOIN fragrances AS f ON f.id = s.similar_id
+        WHERE s.id = {pid} AND s.kind IN ('reminds', 'also_liked') AND s.up_votes + s.down_votes >= 5
+        ORDER BY v DESC, s.similar_id ASC LIMIT 40""")
+    accX = set(x['accords'])
+    baseX = set(x['base_notes'])
+    heartX = set(x['top_notes']) | set(x['middle_notes'])
+    out = []
+    for c in cands:
+        if c['id'] == pid:
+            continue
+        accY = set(c['accords'])
+        baseY = set(c['base_notes'])
+        heartY = set(c['top_notes']) | set(c['middle_notes'])
+        comp = len(accY - accX) + len(accX - accY)
+        blend = len(baseY & heartX) + len(baseX & heartY)
+        if comp + blend == 0:
+            continue
+        if comp == 0 and c['rating'] is not None and x['rating'] is not None \
+                and abs(c['rating'] - x['rating']) <= 0.15:
+            continue  # near-identical accords and rating — a dupe, not a layer
+        hint = []
+        via = sorted(baseY & heartX)[:2] or sorted(baseX & heartY)[:2]
+        if via:
+            hint.append('blends via ' + ', '.join(via))
+        adds = sorted(accY - accX)[:3]
+        if adds:
+            hint.append('adds ' + ', '.join(adds))
+        out.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'], 'rating': c['rating'],
+                    'v': c['v'], 'hint': '; '.join(hint), 'score': blend * 2 + comp})
+    out.sort(key=lambda r: (-r['score'], r['id']))
+    return out[:5]
 
 
 def build_perfumer(name):
@@ -1236,6 +1313,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/wear_today':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                season = (qs.get('season') or [''])[0][:10]
+                daypart = (qs.get('daypart') or [''])[0][:10]
+                genders = (qs.get('genders') or [''])[0][:60]
+                dirs = (qs.get('dirs') or [''])[0][:120]
+                self._send(200, json.dumps(
+                    _bounded('wt:%s:%s:%s:%s' % (season, daypart, genders, dirs), TTL,
+                             lambda: build_wear_today(season, daypart, genders, dirs)),
+                    ensure_ascii=False))
             elif path == '/api/desc':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 d = get_desc((qs.get('id') or [''])[0])

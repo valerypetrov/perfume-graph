@@ -196,6 +196,22 @@ input:focus,select:focus{border-color:var(--accent)}
 .dsim .sc .thumb{width:100%;height:88px;flex:none;margin-bottom:6px}
 .dsim .sc .nm{font-size:11.5px;font-weight:600;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dsim .sc .br{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsim .sc .hint{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.35;text-align:left}
+#wearOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:none;overflow-y:auto;padding:40px 16px}
+#wearBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
+.wHead{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:10px}
+.wClose{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px}
+.wRow{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:10px;cursor:pointer}
+.wRow:hover,.wRow:focus{background:var(--panel2);outline:none}
+.wRank{width:20px;text-align:right;color:var(--muted);font-size:12px;flex:none}
+.wInfo{min-width:0;flex:1}
+.wInfo .cname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wMeta{text-align:right;font-size:12px;flex:none}
+.wMeta .v{display:block;color:var(--muted);font-size:10.5px}
+#kbHelp{position:fixed;right:16px;bottom:16px;z-index:70;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;max-width:290px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+#kbHelp h3{margin:0 0 4px;font-size:13px}
+#kbHelp .kbr{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:6px}
+#kbHelp kbd{background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:11px;color:inherit;font-family:inherit}
 .dsim .sc .vt{font-size:10px;color:var(--muted);margin-top:2px}
 .dfoot{margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .dfoot a.ext{padding:6px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);font-size:13px}
@@ -316,6 +332,13 @@ input:focus,select:focus{border-color:var(--accent)}
       </div>
       <datalist id="xsayList"></datalist>
       <div class="chips" id="chXsay" style="margin-top:6px"></div></div>
+    <div class="fsec" id="secWear"><div class="fhead">Wear today</div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <select id="wearSeason" aria-label="Season" style="flex:1;min-width:0"></select>
+        <select id="wearDay" aria-label="Daypart" style="flex:1;min-width:0"></select>
+      </div>
+      <button id="wearGo" style="width:100%;margin-top:6px;padding:7px 0;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Show picks</button>
+    </div>
     <button id="resetAll">Reset all filters</button>
   </aside>
   <main id="main">
@@ -812,7 +835,8 @@ function simCard(s, base){
     '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two"' : '') + '>' +
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
     (s.v != null ? '<span style="color:var(--muted)">· ' + fmt(s.v) + '</span>' : '') +
-    (s.pv != null ? '<span style="color:var(--muted)" title="price-value score">· 💰 ' + (+s.pv).toFixed(2) + '</span>' : '') + '</div></div>';
+    (s.pv != null ? '<span style="color:var(--muted)" title="price-value score">· 💰 ' + (+s.pv).toFixed(2) + '</span>' : '') + '</div>' +
+    (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') + '</div>';
 }
 let curDetailId = null;
 const detailStack = [];
@@ -902,6 +926,7 @@ function renderDetail(d){
     ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Voters agree these smell like it, rate within 0.2, and score better on price-value.</div><div class="dsim">' + d.dupes.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
@@ -941,6 +966,9 @@ document.addEventListener('keydown', e => {
   if(isOpen('cmpOv')) return closeCmp();
   if(isOpen('brOverlay')) return closeBrand();
   if(isOpen('pfOverlay')) return closePerfumer();
+  if(isOpen('wearOv')) return closeWear();
+  const kh = $('kbHelp');
+  if(kh && !kh.hasAttribute('hidden')){ kh.setAttribute('hidden', ''); return; }
 });
 
 /* ---------- perfumer profile ---------- */
@@ -1251,11 +1279,85 @@ function openRandom(){
   }).catch(e => toast('Random failed: ' + (e.message || e)));
 }
 $('randBtn').onclick = openRandom;
+/* ---------- wear today (review #5) + keyboard help (review #11) ---------- */
+function wearSeasonNow(){
+  const m = new Date().getMonth();
+  return (m === 11 || m <= 1) ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn';
+}
+function wearDayNow(){ const h = new Date().getHours(); return (h >= 20 || h < 6) ? 'night' : 'day'; }
+function closeWear(){ const ov = $('wearOv'); if(ov) ov.style.display = 'none'; }
+function openWear(){
+  let ov = $('wearOv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'wearOv';
+    ov.innerHTML = '<div id="wearBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeWear(); });
+  }
+  $('wearBox').innerHTML = '<div id="dLoading">loading…</div>';
+  ov.style.display = 'block';
+  const cp = new URLSearchParams();
+  cp.set('season', $('wearSeason').value);
+  cp.set('daypart', $('wearDay').value);
+  if(F.genders.length) cp.set('genders', F.genders.join(','));
+  if(F.dirs.length) cp.set('dirs', F.dirs.join(','));
+  fetch('/api/wear_today?' + cp.toString()).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(rows => {
+    const s = $('wearSeason').value, d = $('wearDay').value;
+    const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
+    $('wearBox').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
+      esc(s) + ' · ' + esc(d) + filt + '</span><button class="wClose" aria-label="Close">✕</button></div>' +
+      (rows.length ? rows.map((p, i) =>
+        '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
+          '<span class="wRank">' + (i + 1) + '</span>' +
+          '<div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + '</div></div>' +
+          '<div class="wMeta">★ ' + (p.rating != null ? (+p.rating).toFixed(2) : '—') +
+            '<span class="v">' + esc(s) + ' ▲' + fmt(p.sv) + ' · ' + esc(d) + ' ▲' + fmt(p.dv) + '</span></div>' +
+        '</div>').join('')
+        : '<div style="color:var(--muted);padding:12px 4px">No fragrances with enough ' + esc(s) + ' votes.</div>');
+    const cls = $('wearBox').querySelector('.wClose');
+    if(cls) cls.addEventListener('click', closeWear);
+    $('wearBox').querySelectorAll('.wRow').forEach(row => {
+      const go = () => { closeWear(); openDetail(+row.dataset.id); };
+      row.addEventListener('click', go);
+      row.addEventListener('keydown', e => { if(e.key === 'Enter') go(); });
+    });
+  }).catch(() => {
+    $('wearBox').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
+  });
+}
+function toggleKbHelp(force){
+  const h = $('kbHelp');
+  const show = force == null ? h.hasAttribute('hidden') : !!force;
+  if(show) h.removeAttribute('hidden'); else h.setAttribute('hidden', '');
+}
+let kbIdx = -1;
+function kbMove(d){
+  const cs = [...document.querySelectorAll('#grid .card')];
+  if(!cs.length) return;
+  kbIdx = kbIdx < 0 ? (d > 0 ? 0 : cs.length - 1) : Math.max(0, Math.min(cs.length - 1, kbIdx + d));
+  const c = cs[kbIdx];
+  c.scrollIntoView({block: 'nearest'});
+  c.focus();
+}
+$('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
+$('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
+$('wearGo').addEventListener('click', openWear);
+
 document.addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+  const card = document.activeElement && document.activeElement.classList &&
+               document.activeElement.classList.contains('card') ? document.activeElement : null;
+  const quiet = !typing && !$('overlay').classList.contains('open');
   if(e.key === '/' && !typing){ e.preventDefault(); $('q').focus(); }
-  else if((e.key === 'r' || e.key === 'R') && !typing && !$('overlay').classList.contains('open')){ openRandom(); }
+  else if((e.key === 'r' || e.key === 'R') && quiet){ openRandom(); }
+  else if(e.key === '?' && !typing){ e.preventDefault(); toggleKbHelp(); }
+  else if(quiet && (e.key === 'j' || e.key === 'k')){ e.preventDefault(); kbMove(e.key === 'j' ? 1 : -1); }
+  else if(quiet && card && e.key === 'Enter'){ e.preventDefault(); openDetail(+card.dataset.id); }
+  else if(quiet && card && (e.key === 'c' || e.key === 'C')){ e.preventDefault(); const b = card.querySelector('.cmpAdd'); if(b) b.click(); }
+  else if(quiet && card && (e.key === 's' || e.key === 'S')){ e.preventDefault(); openDetail(+card.dataset.id); }
 });
 
 /* ---------- init ---------- */
@@ -1278,5 +1380,15 @@ window.addEventListener('hashchange', () => {
   resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);
 });
 </script>
+<div id="kbHelp" hidden aria-label="Keyboard shortcuts">
+  <h3>⌨ Keyboard shortcuts</h3>
+  <div class="kbr"><kbd>j</kbd><kbd>k</kbd><span>move through results</span></div>
+  <div class="kbr"><kbd>Enter</kbd><kbd>s</kbd><span>open details (smells like, opinions…)</span></div>
+  <div class="kbr"><kbd>c</kbd><span>add focused perfume to compare</span></div>
+  <div class="kbr"><kbd>/</kbd><span>focus the search box</span></div>
+  <div class="kbr"><kbd>r</kbd><span>random perfume</span></div>
+  <div class="kbr"><kbd>?</kbd><span>toggle this help</span></div>
+  <div class="kbr"><kbd>Esc</kbd><span>close the topmost overlay</span></div>
+</div>
 </body>
 </html>
