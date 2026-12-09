@@ -1244,6 +1244,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 etag, html = get_force_html()
                 self._send(200, html, 'text/html; charset=utf-8',
                            headers={'ETag': etag, 'Cache-Control': 'public, max-age=300'})
+            elif path in ('/shared/pg.css', '/shared/pg.js'):
+                try:
+                    data = open(os.path.join(BASE, 'shared', os.path.basename(path)), 'rb').read()
+                except OSError:
+                    data = b''
+                if data:
+                    self._send(200, data,
+                               'text/css; charset=utf-8' if path.endswith('.css') else 'text/javascript; charset=utf-8',
+                               headers={'ETag': '"pgs-%s"' % hashlib.md5(data).hexdigest()[:12],
+                                        'Cache-Control': 'no-cache'})
+                else:
+                    self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
                 etag, body = get_cloud_gz()
                 self._send(200, body, gzipped=True,

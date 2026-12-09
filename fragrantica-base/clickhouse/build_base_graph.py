@@ -132,6 +132,12 @@ def main():
     payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap,
                'accordOrder': accord_order}
     tpl = open(TPL).read()
+    # inline the shared shell so the artifact stays self-contained (offline-openable)
+    _sh = os.path.join(BASE, 'shared')
+    tpl = tpl.replace('<link rel="stylesheet" href="/shared/pg.css">',
+                      '<style>' + open(os.path.join(_sh, 'pg.css'), encoding='utf-8').read() + '</style>')
+    tpl = tpl.replace('<script src="/shared/pg.js"></script>',
+                      '<script>' + open(os.path.join(_sh, 'pg.js'), encoding='utf-8').read() + '</script>')
     assert '__DATA__' in tpl
     html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False, separators=(',', ':')))
     open(OUT, 'w').write(html)

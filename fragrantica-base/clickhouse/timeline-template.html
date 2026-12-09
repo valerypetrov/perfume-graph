@@ -52,19 +52,9 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 #err{color:#c0564a;padding:20px;display:none}
 .stackBar rect{cursor:default}
 /* ── unified top nav ── */
-.topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
-  border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
-.tn-brand{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
-.tn-brand:hover{color:var(--accent)}
-.tn-links{display:flex;gap:2px;flex-wrap:wrap}
-.tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
-.tn-link:hover{color:var(--text);background:var(--panel2)}
-.tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
-.tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
-.tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
-.tn-btn:hover{border-color:var(--accent)}
 </style>
+<link rel="stylesheet" href="/shared/pg.css">
+<script src="/shared/pg.js"></script>
 </head>
 <body>
 <script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
@@ -114,8 +104,6 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 <script>
 'use strict';
 const DIR_ORDER_EN = ['Oriental','Floral','Fougère','Woody','Gourmand','Leather','Chypre','Fresh','Other'];
-const DIR_EN = {'восточный':'Oriental','цветочный':'Floral','фужерный':'Fougère','древесный':'Woody',
-'гурманский':'Gourmand','кожаный':'Leather','шипр':'Chypre','свежий':'Fresh','другое':'Other'};
 // direction colors live in CSS vars: theme-aware and identical to /analytics
 const DIR_VAR = {'Oriental':'--dir-oriental','Floral':'--dir-floral','Fougère':'--dir-fougere','Woody':'--dir-woody',
 'Gourmand':'--dir-gourmand','Leather':'--dir-leather','Chypre':'--dir-chypre','Fresh':'--dir-fresh','Other':'--dir-other'};
@@ -235,7 +223,6 @@ fetch('/api/timeline').then(r => {
   $('err').textContent = 'failed to load timeline: ' + (e.message || e);
 });
 
-$('navBack').onclick = function(){ if(history.length>1){ history.back(); } else { location.href = '/'; } };
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
 applyTheme((() => { try{
