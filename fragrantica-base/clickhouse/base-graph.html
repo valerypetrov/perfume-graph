@@ -744,7 +744,7 @@ function draw(){
     else if(bt.hl === 'B') alphaE = 0.16;
     else if(bt.hl === 'C' || bt.hl === 'P') alphaE = 0.02;
     ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
-    ctx.lineWidth = (0.4 + bt.v/40*1.6) * (bt.dis ? 0.75 : 1);
+    ctx.lineWidth = (0.4 + bt.v/40*1.6) * (bt.dis ? 0.75 : 1) * (bt.hi ? 1/transform.k : 1);
     ctx.beginPath();
     const s = bt.segs;
     for(let i=0; i<s.length; i+=4){ ctx.moveTo(s[i], s[i+1]); ctx.lineTo(s[i+2], s[i+3]); }
@@ -753,7 +753,7 @@ function draw(){
   // review #7: path edges as a gold overlay on top of the (dimmed) base edges
   if(state.pathHl && state.pathHl.segs.length){
     ctx.strokeStyle = 'rgba(232,193,90,0.85)';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.2/transform.k;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for(const s of state.pathHl.segs){
@@ -780,16 +780,16 @@ function draw(){
     ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
     if(cv > 0 && n.id !== state.selected){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.6, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.6/transform.k, 0, 7);
       ctx.strokeStyle = '#e8c15a';
-      ctx.lineWidth = Math.min(3, 0.8 + Math.log2(1+cv)/2.2);
+      ctx.lineWidth = Math.min(3, 0.8 + Math.log2(1+cv)/2.2)/transform.k;
       ctx.stroke();
     }
-    if(n.id === state.selected){ ctx.lineWidth = 2.5; ctx.strokeStyle = CT.ring; ctx.stroke(); }
-    else if(hov && n.id === hov){ ctx.lineWidth = 2; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    if(n.id === state.selected){ ctx.lineWidth = 2.5/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    else if(hov && n.id === hov){ ctx.lineWidth = 2/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     if(((state.pathHl && state.pathHl.nodeIds.has(n.id)) || (state.hoodHl && state.hoodHl.hop1.has(n.id))) && n.id !== state.selected && n.id !== hov){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 2.4, 0, 7);
-      ctx.lineWidth = 2; ctx.strokeStyle = '#e8c15a'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 2.4/transform.k, 0, 7);
+      ctx.lineWidth = 2/transform.k; ctx.strokeStyle = '#e8c15a'; ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
@@ -1266,7 +1266,7 @@ function renderNow(){
 // ---------- interactions ----------
 // Pointer Events (mouse + touch + pen) with two-finger pinch zoom; the old
 // mouse-only handlers left phones unable to pan, zoom or drag at all.
-let dragNode = null, panning = false, lastM = null, moved = false;
+let dragNode = null, panning = false, lastM = null, moved = false, originM = null;
 function pickNode(mx, my){
   const wx = (mx - W/2 - transform.x)/transform.k;
   const wy = (my - H/2 - transform.y)/transform.k;
@@ -1287,7 +1287,7 @@ canvas.addEventListener('pointerdown', e => {
   if(window.innerWidth <= 760) document.getElementById('sidebar').classList.remove('open');
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
-  moved = false; lastM = {mx, my};
+  moved = false; lastM = {mx, my}; originM = {mx, my};
   if(activePtrs.size === 2){                     // second finger: pinch, cancel drag/pan
     dragNode = null; panning = false;
     const pts = [...activePtrs.values()];
@@ -1306,7 +1306,7 @@ window.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
   if(dragNode || panning){
-    if(lastM && (Math.abs(mx-lastM.mx) > 2 || Math.abs(my-lastM.my) > 2)) moved = true;
+    if(originM && (Math.abs(mx-originM.mx) > 8 || Math.abs(my-originM.my) > 8)) moved = true;  // cumulative from press point: jittery clicks still select, slow drags still drag
     if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
       const pts = [...activePtrs.values()];
       const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
