@@ -42,12 +42,18 @@ h1{font-size:16px}
   font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
 #schemaBox{display:flex;flex-direction:column;gap:6px}
 #schemaBox .sbl{color:var(--muted);font-size:12px}
-.sc-tbl{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.sc-tbl{position:relative;background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.sc-tbl[open]::after{content:'';position:absolute;left:1px;right:1px;bottom:1px;height:22px;pointer-events:none;
+  border-radius:0 0 9px 9px;background:linear-gradient(to bottom,rgba(0,0,0,0),var(--panel))}
 .sc-tbl summary{cursor:pointer;padding:9px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .sc-tbl summary::-webkit-details-marker{display:none}
+.sc-tbl summary:focus{outline:none}
+.sc-tbl summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
 .sc-tbl .sc-meta{color:var(--muted);font-size:11.5px;white-space:nowrap}
 .sc-scroll{max-height:240px;overflow:auto;border-top:1px solid var(--border)}
-.sc-scroll td{white-space:normal;overflow:visible;max-width:none}
+.sc-scroll table{width:100%;table-layout:fixed;font-size:12px}
+.sc-scroll td{white-space:normal;overflow:visible;max-width:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.sc-scroll td:first-child{width:34%}
 .sc-scroll td.sc-type{color:var(--muted)}
 #meta{color:var(--muted);font-size:12px;min-height:16px}
 #tableWrap{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:70vh}
