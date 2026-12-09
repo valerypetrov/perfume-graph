@@ -19,10 +19,13 @@ body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMa
 #sidebar .inner::-webkit-scrollbar-thumb:hover{background:var(--scroll-hov)}
 h1{font-size:15px;margin-bottom:2px}
 .sub{color:var(--muted);font-size:11px;margin-bottom:10px}
-.lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:14px 0 6px}
+.lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px;padding-top:11px;border-top:1px solid var(--border)}
 input[type=text],select{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px 9px;font-size:13px;outline:none}
 input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+#luckyBtn,#bridgeBtn,#detExpand,#detCompare{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
+#luckyBtn:hover,#bridgeBtn:hover,#detExpand:hover,#detCompare:hover{border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
 .chip.on{color:var(--on-accent);font-weight:600}
@@ -33,10 +36,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #stats{padding:8px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
 main{flex:1;position:relative;overflow:hidden}
 canvas{display:block;width:100%;height:100%}
-#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:5}
+#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:10;transition:right .25s}
+main:has(#details.open) #zoomctl{right:382px}
 #zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
 #zoomctl button:hover{border-color:var(--accent)}
-#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4}
+#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4;pointer-events:none}
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
 #emptyHint button{margin-top:10px;background:var(--panel2);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px}
 #tooltip{position:absolute;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:none;max-width:300px;z-index:8}
@@ -54,7 +58,7 @@ tr.sel td{background:var(--row-sel)}
 #details .head{padding:16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--panel)}
 #details h2{font-size:16px;line-height:1.25}
 #details .brand{color:var(--muted);font-size:12px;margin-bottom:2px}
-#details .close{position:absolute;top:10px;right:12px;cursor:pointer;color:var(--muted);font-size:18px}
+#details .close{position:absolute;top:10px;right:12px;cursor:pointer;color:var(--muted);font-size:18px;padding:4px 6px;margin:-4px -6px}
 #details .close:hover{color:var(--text)}
 #details .body{padding:12px 16px 24px}
 .badge{display:inline-block;border:1px solid var(--border);border-radius:12px;padding:1px 8px;font-size:11px;margin:2px 3px 2px 0;color:var(--muted)}
@@ -125,7 +129,7 @@ tr.sel td{background:var(--row-sel)}
       <div class="lbl">Direction</div>
       <div class="chips" id="dirChips"></div>
       <div class="lbl">Gender</div>
-      <div class="radios" id="genders"></div>
+      <div class="chips" id="genders"></div>
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
       <div class="lbl">Notes</div>
@@ -337,6 +341,7 @@ function buildChips(elId, items, set, render){
     const c = document.createElement('span');
     c.className = 'chip' + (set.has(it) ? ' on' : '');
     c.innerHTML = render(it);
+    if(render._title) c.title = render._title(it);
     if(set.has(it)) c.style.background = render._color ? render._color(it) : 'var(--accent)';
     c.onclick = () => {
       if(set.has(it)) set.delete(it); else set.add(it);
@@ -358,21 +363,15 @@ function buildSidebar(){
   } else {
     PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
   }
-  const dirRender = d => `<span class="sw" style="background:${dirColor(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]} (${cnt[d]||0})`;
+  const dirRender = d => `<span class="sw" style="background:${dirColor(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]}`;
   dirRender._color = d => dirColor(d);
+  dirRender._title = () => 'click to toggle';
   buildChips('dirChips', DIR_ORDER.filter(d => cnt[d]), state.dirs, dirRender);
-  const gEl = document.getElementById('genders');
-  gEl.innerHTML = '';
-  GENDERS.forEach(g => {
-    const l = document.createElement('label');
-    l.innerHTML = `<input type="checkbox" ${state.genders.has(g)?'checked':''}> ${GENDER_EN[g]}`;
-    l.querySelector('input').onchange = e => {
-      if(e.target.checked) state.genders.add(g); else state.genders.delete(g);
-      applyFilters();
-    };
-    gEl.appendChild(l);
-  });
+  const gRender = g => GENDER_EN[g];
+  gRender._color = g => GENDER_COLOR[g] || 'var(--accent)';
+  buildChips('genders', GENDERS, state.genders, gRender);
   const eraRender = e2 => e2;
+  eraRender._title = e2 => e2 === '—' ? 'unknown year' : '';
   buildChips('eras', ERAS, state.eras, eraRender);
   document.getElementById('subnote').textContent = state.view === 'cloud'
     ? `All 140,228 perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
@@ -718,7 +717,7 @@ function draw(){
   ctx.textAlign = 'center';
   const placed = [];
   const overlaps = r => placed.some(q => !(r.x2<q.x1 || r.x1>q.x2 || r.y2<q.y1 || r.y1>q.y2));
-  const cfs = Math.min(60, Math.max(17, 17/transform.k));
+  const cfs = Math.min(180, Math.max(17, 17/transform.k));
   ctx.font = `600 ${cfs}px -apple-system,sans-serif`;
   for(const d in byDir){
     const arr = byDir[d];
@@ -726,13 +725,13 @@ function draw(){
     const t = `${DIR_EN[d]||d} · ${arr.length}`;
     const w = ctx.measureText(t).width;
     placed.push({x1:cx-w/2-4, y1:cy-cfs*0.75, x2:cx+w/2+4, y2:cy+cfs*0.45});
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.85;
     ctx.fillStyle = dirColor(d);
     ctx.fillText(t, cx, cy);
     ctx.globalAlpha = 1;
   }
   // node labels (collision avoidance, screen-constant size)
-  const fs = Math.min(40, Math.max(11, 11/transform.k));
+  const fs = Math.min(120, Math.max(11, 11/transform.k));
   ctx.font = `${fs}px -apple-system,sans-serif`;
   ctx.textAlign = 'center';
   const prio = nodes.slice().sort((a,b) => {
@@ -1360,6 +1359,8 @@ function selectPerfume(id){
       bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
     }
   }
+  const detUrl = (DATA.urls && DATA.urls[p.id]) || '';
+  const detHref = !detUrl ? '' : (detUrl.startsWith('http') ? detUrl : 'https://www.fragrantica.com' + detUrl);
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>Smells like (by votes)</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
@@ -1371,7 +1372,7 @@ function selectPerfume(id){
     <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${(p.rvotes||0).toLocaleString('en-US')} ratings) · ${p.votes.toLocaleString('en-US')} votes
     <br>have: ${p.have.toLocaleString('en-US')} · had: ${p.had.toLocaleString('en-US')} · want: ${p.want.toLocaleString('en-US')}</p></div>
     ${p.descr?`<div class="sec"><h3>Description</h3><p style="color:var(--muted)">${p.descr}${p.descr.length>=220?'…':''}</p></div>`:''}
-    <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id} · <a href="${'https://www.fragrantica.com'+(DATA.urls&&DATA.urls[p.id]||'')}" target="_blank" style="color:var(--accent)">page on Fragrantica</a></p></div>`;
+    <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}${detHref?` · <a href="${detHref}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</p></div>`;
   document.querySelectorAll('.simrow').forEach(el => {
     el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
   });
@@ -1537,7 +1538,11 @@ function closeCompare(){
   const ov = document.getElementById('cmpOverlay');
   if(ov) ov.style.display = 'none';
 }
-document.addEventListener('keydown', e => { if(e.key === 'Escape') closeCompare(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){
+  closeCompare();
+  const det = document.getElementById('details');
+  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
+} });
 
 // ---------- table ----------
 const COLS = [
@@ -1859,7 +1864,6 @@ function updateEmptyHint(){
   if(!el) return;
   if(state.view !== 'graph' || visiblePerfumes().length > 0){ el.style.display = 'none'; return; }
   const notes = state.noteMask && state.noteCount > 0;
-  if(!notes && !state.q){ el.style.display = 'none'; return; }
   el.textContent = '';
   const msg = document.createElement('div');
   msg.textContent = notes
