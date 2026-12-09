@@ -1680,7 +1680,7 @@ function fetchDesc(id, cb){
 function toggleCompare(id){
   const i = state.compare.indexOf(id);
   if(i >= 0) state.compare.splice(i, 1);
-  else { state.compare.push(id); if(state.compare.length > 2) state.compare.shift(); }
+  else { state.compare.push(id); if(state.compare.length > 4) state.compare.shift(); }
   renderCmpTray();
 }
 function renderCmpTray(){
@@ -1694,9 +1694,11 @@ function renderCmpTray(){
   };
   t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
     state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
-    (state.compare.length === 2
+    (state.compare.length >= 2
       ? '<button id="cmpGo" style="margin-left:6px">Compare</button>' +
-        '<button id="cmpPath" title="Find how these two are connected in the community graph" style="margin-left:4px">🧭 Path</button>'
+        (state.compare.length === 2
+          ? '<button id="cmpPath" title="Find how these two are connected in the community graph" style="margin-left:4px">🧭 Path</button>'
+          : '<span style="color:var(--muted);margin-left:6px;font-size:11.5px">🧭 Path: pick 2</span>')
       : '<span style="color:var(--muted);margin-left:6px">pick one more…</span>') +
     '<button id="cmpClear" title="Clear" style="margin-left:4px">✕</button>';
   t.querySelectorAll('.cmpSlot').forEach(el => el.onclick = () => toggleCompare(+el.dataset.id));
@@ -1745,54 +1747,174 @@ function openGraphPath(){
         '<p style="color:#c0564a;font-size:13px">' + cEsc(String(e.message || e)) + '</p>';
     });
 }
-function cmpRow(label, va, vb){
-  return `<tr><th scope="row">${label}</th><td>${va || '—'}</td><td>${vb || '—'}</td></tr>`;
+// ---------- compare visuals (review #8): accord radar + notes Venn ----------
+const CMP_COLORS = ['#5b8dd9', '#e07a9b', '#9b7fd4', '#e8c15a'];
+function cmpSet(s){ return new Set(String(s || '').split(',').map(x => x.trim()).filter(Boolean)); }
+function cmpTrunc(s, n){ s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function drawAccordRadar(Ps){
+  const host = document.getElementById('cmpRadar');
+  if(!host) return;
+  // axes: accord names ranked by how many of the selected perfumes carry them
+  const freq = {};
+  Ps.forEach(p => cmpSet(p.acc).forEach(a => { freq[a] = (freq[a] || 0) + 1; }));
+  const axes = Object.keys(freq).sort((a, b) => freq[b] - freq[a] || a.localeCompare(b)).slice(0, 8);
+  if(axes.length < 3){
+    host.innerHTML = '<p style="color:var(--muted);font-size:12.5px">Not enough accord data for a radar.</p>';
+    return;
+  }
+  const n = axes.length, S = 300, cx = S/2, cy = S/2, R = 96;
+  const ang = i => -Math.PI/2 + i*2*Math.PI/n;
+  const pt = (i, r) => [cx + r*Math.cos(ang(i)), cy + r*Math.sin(ang(i))];
+  let svg = `<svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" style="max-width:100%" role="img" aria-label="Accord radar">`;
+  for(const ring of [0.5, 1]){
+    const pts = axes.map((_, i) => pt(i, R*ring).map(v => v.toFixed(1)).join(',')).join(' ');
+    svg += `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1"/>`;
+  }
+  axes.forEach((a, i) => {
+    const q = pt(i, R);
+    svg += `<line x1="${cx}" y1="${cy}" x2="${q[0].toFixed(1)}" y2="${q[1].toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`;
+    const l = pt(i, R + 16);
+    const anchor = Math.abs(l[0] - cx) < 12 ? 'middle' : (l[0] > cx ? 'start' : 'end');
+    svg += `<text x="${l[0].toFixed(1)}" y="${(l[1] + 4).toFixed(1)}" font-size="10.5" fill="var(--muted)" text-anchor="${anchor}">${cEsc(cmpTrunc(a, 14))}</text>`;
+  });
+  Ps.forEach((p, pi) => {
+    const set = cmpSet(p.acc);
+    const pts = axes.map((a, i) => pt(i, set.has(a) ? R : 0).map(v => v.toFixed(1)).join(',')).join(' ');
+    svg += `<polygon points="${pts}" fill="${CMP_COLORS[pi]}" fill-opacity="0.16" stroke="${CMP_COLORS[pi]}" stroke-width="1.8"/>`;
+  });
+  svg += '</svg>';
+  const legend = Ps.map((p, i) =>
+    `<span style="display:inline-flex;align-items:center;gap:5px;margin:0 8px;font-size:11.5px"><span style="width:9px;height:9px;border-radius:50%;background:${CMP_COLORS[i]};display:inline-block"></span>${cEsc(cmpTrunc(p.brand + ' — ' + p.name, 30))}</span>`).join('');
+  host.innerHTML = svg + `<div style="text-align:center;margin-top:4px">${legend}</div>`;
+}
+function drawNotesVenn(Ps){
+  const host = document.getElementById('cmpVenn');
+  if(!host) return;
+  const sets = Ps.map(p => cmpSet([p.top, p.mid, p.base].filter(Boolean).join(',')));
+  const names = Ps.map(p => cmpTrunc(p.brand + ' — ' + p.name, 20));
+  if(sets.length === 2){
+    const a = sets[0], b = sets[1];
+    let shared = 0; a.forEach(x => { if(b.has(x)) shared++; });
+    const onlyA = [...a].filter(x => !b.has(x)).length;
+    const onlyB = [...b].filter(x => !a.has(x)).length;
+    const topShared = [...a].filter(x => b.has(x)).sort().slice(0, 6);
+    const S = 320;
+    host.innerHTML = `<svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" style="max-width:100%" role="img" aria-label="Notes Venn diagram">
+      <circle cx="128" cy="160" r="74" fill="${CMP_COLORS[0]}" fill-opacity="0.22" stroke="${CMP_COLORS[0]}" stroke-width="1.6"/>
+      <circle cx="192" cy="160" r="74" fill="${CMP_COLORS[1]}" fill-opacity="0.22" stroke="${CMP_COLORS[1]}" stroke-width="1.6"/>
+      <text x="92" y="152" font-size="13" font-weight="600" fill="var(--text)" text-anchor="middle">${onlyA}</text>
+      <text x="92" y="167" font-size="9.5" fill="var(--muted)" text-anchor="middle">unique</text>
+      <text x="160" y="152" font-size="13" font-weight="600" fill="var(--text)" text-anchor="middle">${shared}</text>
+      <text x="160" y="167" font-size="9.5" fill="var(--muted)" text-anchor="middle">shared</text>
+      <text x="228" y="152" font-size="13" font-weight="600" fill="var(--text)" text-anchor="middle">${onlyB}</text>
+      <text x="228" y="167" font-size="9.5" fill="var(--muted)" text-anchor="middle">unique</text>
+      <text x="92" y="256" font-size="10.5" fill="${CMP_COLORS[0]}" text-anchor="middle">${cEsc(names[0])}</text>
+      <text x="228" y="256" font-size="10.5" fill="${CMP_COLORS[1]}" text-anchor="middle">${cEsc(names[1])}</text>
+    </svg>` + (topShared.length
+      ? `<p style="color:var(--muted);font-size:11.5px;text-align:center;margin:2px 0 0">Shared notes: ${cEsc(topShared.join(', '))}${shared > 6 ? ' …' : ''}</p>` : '');
+    return;
+  }
+  if(sets.length === 3){
+    const a = sets[0], b = sets[1], c = sets[2];
+    const only = (s, o1, o2) => [...s].filter(x => !o1.has(x) && !o2.has(x)).length;
+    const uA = only(a, b, c), uB = only(b, a, c), uC = only(c, a, b);
+    const triple = [...a].filter(x => b.has(x) && c.has(x)).length;
+    const pair = (s1, s2, s3) => [...s1].filter(x => s2.has(x) && !s3.has(x)).length;
+    const pAB = pair(a, b, c), pAC = pair(a, c, b), pBC = pair(b, c, a);
+    const S = 360, R = 78, d = 46, cx0 = 180, cy0 = 170;
+    const cs = [0, 1, 2].map(i => {
+      const t = -Math.PI/2 + i*2*Math.PI/3;
+      return [cx0 + d*Math.cos(t), cy0 + d*Math.sin(t)];
+    });
+    let svg = `<svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" style="max-width:100%" role="img" aria-label="Notes Venn diagram">`;
+    cs.forEach((ct, i) => {
+      svg += `<circle cx="${ct[0].toFixed(1)}" cy="${ct[1].toFixed(1)}" r="${R}" fill="${CMP_COLORS[i]}" fill-opacity="0.2" stroke="${CMP_COLORS[i]}" stroke-width="1.6"/>`;
+    });
+    // unique counts pushed outward from each circle, names outside the drawing
+    cs.forEach((ct, i) => {
+      const dx = ct[0] - cx0, dy = ct[1] - cy0, len = Math.hypot(dx, dy) || 1;
+      const ux = ct[0] + dx/len*R*0.55, uy = ct[1] + dy/len*R*0.55;
+      const nx = ct[0] + dx/len*(R + 16), ny = ct[1] + dy/len*(R + 16);
+      const u = [uA, uB, uC][i];
+      svg += `<text x="${ux.toFixed(1)}" y="${uy.toFixed(1)}" font-size="13" font-weight="600" fill="var(--text)" text-anchor="middle">${u}</text>`;
+      svg += `<text x="${ux.toFixed(1)}" y="${(uy + 13).toFixed(1)}" font-size="9" fill="var(--muted)" text-anchor="middle">unique</text>`;
+      svg += `<text x="${nx.toFixed(1)}" y="${ny.toFixed(1)}" font-size="10.5" fill="${CMP_COLORS[i]}" text-anchor="middle">${cEsc(names[i])}</text>`;
+    });
+    svg += `<text x="${cx0}" y="${cy0 + 4}" font-size="13" font-weight="600" fill="var(--text)" text-anchor="middle">${triple}</text>`;
+    svg += `<text x="${cx0}" y="${cy0 + 18}" font-size="9" fill="var(--muted)" text-anchor="middle">all 3</text>`;
+    svg += '</svg>';
+    host.innerHTML = svg + `<p style="color:var(--muted);font-size:11.5px;text-align:center;margin:2px 0 0">Pairs — 1∩2: ${pAB} · 1∩3: ${pAC} · 2∩3: ${pBC}</p>`;
+    return;
+  }
+  // 4 perfumes: a Venn drawing stops being readable — shared-notes matrix instead
+  const cover = {};
+  sets.forEach((s, i) => s.forEach(x => { (cover[x] = cover[x] || [0, 0, 0, 0])[i] = 1; }));
+  const cnt = x => cover[x].reduce((t, v) => t + v, 0);
+  const rows = Object.keys(cover).filter(x => cnt(x) >= 2)
+    .sort((x, y) => cnt(y) - cnt(x) || x.localeCompare(y)).slice(0, 18);
+  const uniq = sets.map((s, i) => [...s].filter(x => cover[x][i] === 1 && cnt(x) === 1).length);
+  host.innerHTML = `<table class="cmpTable" style="margin:0 auto;max-width:640px">
+    <tr><th>Shared note (≥2 of 4)</th>${Ps.map((p, i) => `<th style="color:${CMP_COLORS[i]}">${cEsc(cmpTrunc(p.name, 16))}</th>`).join('')}</tr>
+    ${rows.map(x => `<tr><th scope="row" style="width:auto;font-weight:400">${cEsc(x)}</th>${cover[x].map(v => `<td style="text-align:center">${v ? '●' : ''}</td>`).join('')}</tr>`).join('')}
+  </table>
+  <p style="color:var(--muted);font-size:11.5px;text-align:center;margin:6px 0 0">Unique notes — ${Ps.map((p, i) => `<span style="color:${CMP_COLORS[i]}">●</span> ${cEsc(cmpTrunc(p.name, 14))}: ${uniq[i]}`).join(' · ')}</p>`;
 }
 async function openCompare(){
-  if(state.compare.length !== 2) return;
-  const [ia, ib] = state.compare;
-  const A = byId[ia], B = byId[ib];
-  if(!A || !B) return;
+  if(state.compare.length < 2) return;
+  const Ps = state.compare.slice(0, 4).map(i => byId[i]).filter(Boolean);
+  if(Ps.length < 2) return;
+  const ids = Ps.map(p => p.id);
+  const row = (label, fn) =>
+    `<tr><th scope="row">${label}</th>${Ps.map(p => `<td>${fn(p) || '—'}</td>`).join('')}</tr>`;
   document.getElementById('cmpBox').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h2 style="font-size:17px">⚖ Side-by-side</h2>
+      <h2 style="font-size:17px">⚖ Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
       <button id="cmpClose">✕ close</button>
     </div>
-    <table class="cmpTable">
-      <tr><th></th><th>${cEsc(A.brand)} — <b>${cEsc(A.name)}</b></th><th>${cEsc(B.brand)} — <b>${cEsc(B.name)}</b></th></tr>
-      ${cmpRow('Year', A.year, B.year)}
-      ${cmpRow('Gender', GENDER_EN[A.gender] || A.gender, GENDER_EN[B.gender] || B.gender)}
-      ${cmpRow('Direction', `<span style="color:${dirColor(A.dir)}">●</span> ${DIR_EN[A.dir] || A.dir}`, `<span style="color:${dirColor(B.dir)}">●</span> ${DIR_EN[B.dir] || B.dir}`)}
-      ${cmpRow('Family', cEsc(A.family), cEsc(B.family))}
-      ${cmpRow('Rating', A.rating ? `★ ${A.rating} <span style="color:var(--muted)">(${(A.rvotes||0).toLocaleString('en-US')})</span>` : '', B.rating ? `★ ${B.rating} <span style="color:var(--muted)">(${(B.rvotes||0).toLocaleString('en-US')})</span>` : '')}
-      ${cmpRow('Votes', (A.votes||0).toLocaleString('en-US'), (B.votes||0).toLocaleString('en-US'))}
-      ${cmpRow('Have/Had/Want', `${(A.have||0).toLocaleString('en-US')} / ${(A.had||0).toLocaleString('en-US')} / ${(A.want||0).toLocaleString('en-US')}`, `${(B.have||0).toLocaleString('en-US')} / ${(B.had||0).toLocaleString('en-US')} / ${(B.want||0).toLocaleString('en-US')}`)}
-      ${cmpRow('Perfumers', cEsc(A.perfumers), cEsc(B.perfumers))}
-      ${cmpRow('Top notes', cEsc(A.top), cEsc(B.top))}
-      ${cmpRow('Heart', cEsc(A.mid), cEsc(B.mid))}
-      ${cmpRow('Base', cEsc(A.base), cEsc(B.base))}
-      ${cmpRow('Accords', cEsc(A.acc), cEsc(B.acc))}
-    </table>
+    <div style="overflow-x:auto"><table class="cmpTable">
+      <tr><th></th>${Ps.map((p, i) => `<th style="color:${CMP_COLORS[i]}">${cEsc(p.brand)} — <b>${cEsc(p.name)}</b></th>`).join('')}</tr>
+      ${row('Year', p => p.year)}
+      ${row('Gender', p => GENDER_EN[p.gender] || p.gender)}
+      ${row('Direction', p => `<span style="color:${dirColor(p.dir)}">●</span> ${DIR_EN[p.dir] || p.dir}`)}
+      ${row('Family', p => cEsc(p.family))}
+      ${row('Rating', p => p.rating ? `★ ${p.rating} <span style="color:var(--muted)">(${(p.rvotes||0).toLocaleString('en-US')})</span>` : '')}
+      ${row('Votes', p => (p.votes||0).toLocaleString('en-US'))}
+      ${row('Have/Had/Want', p => `${(p.have||0).toLocaleString('en-US')} / ${(p.had||0).toLocaleString('en-US')} / ${(p.want||0).toLocaleString('en-US')}`)}
+      ${row('Perfumers', p => cEsc(p.perfumers))}
+      ${row('Top notes', p => cEsc(p.top))}
+      ${row('Heart', p => cEsc(p.mid))}
+      ${row('Base', p => cEsc(p.base))}
+      ${row('Accords', p => cEsc(p.acc))}
+    </table></div>
+    <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords, ● = present</span></h3><div id="cmpRadar"></div></div>
+    <div class="sec" style="margin-top:16px"><h3>🔗 Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
     <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>`;
   document.getElementById('cmpOverlay').style.display = 'block';
   document.getElementById('cmpClose').onclick = closeCompare;
+  drawAccordRadar(Ps);
+  drawNotesVenn(Ps);
   try {
-    const [na, nb] = await Promise.all([
-      fetch('/api/neighbors?id=' + ia).then(r => r.json()),
-      fetch('/api/neighbors?id=' + ib).then(r => r.json())
-    ]);
-    const setB = new Set((nb.edges || []).map(e => e[1]));
+    const lists = await Promise.all(ids.map(i => fetch('/api/neighbors?id=' + i).then(r => r.json())));
+    const selSet = new Set(ids);
     const meta = {};
-    (na.nodes || []).forEach(n => meta[n[0]] = n);
-    (nb.nodes || []).forEach(n => { if(!meta[n[0]]) meta[n[0]] = n; });
-    const shared = (na.edges || []).filter(e => setB.has(e[1]) && e[1] !== ia && e[1] !== ib)
-      .sort((x, y) => (y[2]+y[3]) - (x[2]+x[3])).slice(0, 10);
+    lists.forEach(L => (L.nodes || []).forEach(n => { if(!meta[n[0]]) meta[n[0]] = n; }));
+    // common = neighbors carried by EVERY selected perfume
+    let common = null; const firstVotes = {};
+    lists.forEach((L, li) => {
+      const s = new Set((L.edges || []).map(e => e[1]).filter(x => !selSet.has(x)));
+      if(li === 0) (L.edges || []).forEach(e => { firstVotes[e[1]] = [e[2], e[3]]; });
+      common = common ? new Set([...common].filter(x => s.has(x))) : s;
+    });
+    const votes = id => { const v = firstVotes[id] || [0, 0]; return v[0] + v[1]; };
+    const shared = [...(common || [])].sort((x, y) => votes(y) - votes(x)).slice(0, 10);
     const dna = document.getElementById('cmpDna');
     if(!dna) return;
     dna.innerHTML = shared.length
-      ? shared.map(e => { const m = meta[e[1]] || [];
-          return `<div class="simrow"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${e[2]} ▼${e[3]}</span></div>`; }).join('')
-      : '<p>No shared "smells like" neighbors in the top-30 lists of either perfume.</p>';
+      ? shared.map(id => { const m = meta[id] || [], v = firstVotes[id] || [0, 0];
+          return `<div class="simrow"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${v[0]} ▼${v[1]}</span></div>`; }).join('')
+      : (Ps.length === 2
+          ? '<p>No shared "smells like" neighbors in the top-30 lists of either perfume.</p>'
+          : '<p>No neighbor appears in the top-30 lists of <i>all</i> compared perfumes.</p>');
   } catch(err){
     const dna = document.getElementById('cmpDna');
     if(dna) dna.textContent = 'failed to load shared neighbors: ' + err;
