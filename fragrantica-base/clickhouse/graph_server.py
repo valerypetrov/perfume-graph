@@ -624,13 +624,23 @@ _LOVED_JOIN = (" INNER JOIN (SELECT perfume_id, sum(up_votes) - sum(down_votes) 
                " ON fragrances.id = o.perfume_id")
 
 
+def _search_where(p):
+    """WHERE list + sort key shared by /api/search, /api/result_stats and
+    /api/export.csv. The rating troll gate lives here so all three always
+    describe the same result set (histograms/CSV must not drift)."""
+    w = search_clauses(p)
+    sort_key = (p.get('sort') or ['rating'])[0]
+    if sort_key == 'rating':
+        w.append(_TROLL_GATE)
+    return w, sort_key
+
+
 def build_result_stats(p):
     """Year + rating histograms of the current result set (one request, two
     cheap aggregate queries over the same WHERE as /api/search). When sort=loved
     the same opinion join applies, so the histograms describe exactly the ranked
     result set and stay consistent with the /api/search total."""
-    w = search_clauses(p)
-    sort_key = (p.get('sort') or ['rating'])[0]
+    w, sort_key = _search_where(p)
     base = (' WHERE ' + ' AND '.join(w)) if w else ''
     extra = lambda cond: base + (' AND ' if base else ' WHERE ') + cond
     join = _LOVED_JOIN if sort_key == 'loved' else ''
@@ -647,10 +657,7 @@ def build_result_stats(p):
 
 
 def build_search(p):
-    w = search_clauses(p)
-    sort_key = (p.get('sort') or ['rating'])[0]
-    if sort_key == 'rating':
-        w.append(_TROLL_GATE)
+    w, sort_key = _search_where(p)
     lim = (p.get('limit') or ['24'])[0]
     limit = min(int(lim), 60) if _dig(lim) else 24
     off = (p.get('offset') or [''])[0]
@@ -1072,10 +1079,7 @@ def build_path(a, b, depth=4):
 # ---- CSV export (E-backlog) ----
 def build_csv(p):
     """Same clauses/sort as /api/search, up to 10 000 rows, as CSV text."""
-    w = search_clauses(p)
-    sort_key = (p.get('sort') or ['rating'])[0]
-    if sort_key == 'rating':
-        w.append(_TROLL_GATE)
+    w, sort_key = _search_where(p)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
     if sort_key == 'loved':
