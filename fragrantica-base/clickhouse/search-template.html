@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Perfume search — Fragrantica base</title>
+<link rel="icon" href="/favicon.ico">
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--tip-bg:rgba(22,27,35,.96);--star:#e0b252;--bad:#c0564a;--sel:#e0b252;--sel-text:#241a05;--sel-border:#c99a3a}
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--tip-bg:rgba(255,255,255,.97);--star:#b07d1a;--bad:#a33d31;--sel:#eab54e;--sel-text:#241a05;--sel-border:#c99a3a}
@@ -86,6 +87,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .card:hover .mlt,.card:focus-within .mlt{display:flex}
 .mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlt .chip .v{opacity:.55;margin-left:4px}
+.mlt:empty,.card:hover .mlt:empty,.card:focus-within .mlt:empty{display:none}
 .cmpAdd{position:absolute;top:6px;right:6px;z-index:2;font-size:13px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);opacity:0;transition:opacity .12s}
 .card:hover .cmpAdd{opacity:1}
 .cmpAdd.on{opacity:1;background:var(--sel);border-color:var(--sel);color:var(--sel-text)}
@@ -216,7 +218,7 @@ input:focus,select:focus{border-color:var(--accent)}
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
-@media (hover:none){.mlt{display:flex}.cmpAdd{opacity:.55}}
+@media (hover:none){.mlt{display:flex;position:static;margin-top:6px}.cmpAdd{opacity:.55}}
 @media (max-width:560px){
   #cmpTray{max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
   #cmpTray .slot{max-width:40vw}
@@ -241,6 +243,7 @@ input:focus,select:focus{border-color:var(--accent)}
 </style>
 </head>
 <body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
   <a class="tn-brand" href="/">🌸 Perfume Graph</a>
   <div class="tn-links">
@@ -341,10 +344,15 @@ function applyTheme(t, save){
   $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
-$('navBack').onclick = () => history.back();
+/* Back button: fall back to the site root when there is no history to go back to */
+$('navBack').onclick = function(){ if(history.length>1){ history.back(); } else { location.href = '/'; } };
 $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-/* apply the stored theme on load (the toggle only saves) */
-try { applyTheme(localStorage.getItem('pgTheme') === 'light' ? 'light' : 'dark', false); } catch(e) {}
+/* apply the stored theme on load (the toggle only saves); default follows prefers-color-scheme */
+try {
+  var t0 = localStorage.getItem('pgTheme');
+  if(t0 !== 'light' && t0 !== 'dark') t0 = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  applyTheme(t0, false);
+} catch(e) {}
 
 let toastTimer = null;
 function toast(msg){
@@ -378,10 +386,7 @@ function syncHash(){
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const SORTS = ['rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
-function readHash(){
-  const m = location.hash.match(/^#\/\?(.*)$/);
-  if(!m) return;
-  const p = new URLSearchParams(m[1]);
+function readParams(p){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
     if(v == null) continue;
@@ -401,6 +406,16 @@ function readHash(){
       F[k] = v.slice(0, 60);
     }
   }
+}
+function readHash(){
+  const m = location.hash.match(/^#\/\?(.*)$/);
+  if(m) readParams(new URLSearchParams(m[1]));
+}
+/* ?query-parameter links (e.g. from /analytics "search this perfume") —
+   the hash still wins when both are present (review #4) */
+function readSearch(){
+  const sp = new URLSearchParams(location.search);
+  if([...sp.keys()].length) readParams(sp);
 }
 function applyStateToUI(){
   $('q').value = F.q;
@@ -491,9 +506,9 @@ function cardHtml(p){
   const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
   return '<div class="card" tabindex="0" data-id="' + p.id + '">' +
     '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">⚖</button>' +
-    '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
-      '<div class="cbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
+      '<div class="cbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
       '<div class="cname">' + esc(p.name) + '</div>' +
       '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
@@ -519,7 +534,7 @@ function loadMlt(g){
         if(!box || box.dataset.filled) continue;
         box.dataset.filled = '1';
         box.innerHTML = lst.map(x =>
-          '<span class="chip" data-nbr="' + x[0] + '" title="' + esc(x[2]) + ' — ' + esc(x[3]) + ' (' + fmt(x[1]) + ' votes)">' +
+          '<span class="chip" tabindex="0" role="button" data-nbr="' + x[0] + '" title="' + esc(x[2]) + ' — ' + esc(x[3]) + ' (' + fmt(x[1]) + ' votes)">' +
           esc(x[3]) + '<span class="v">' + fmt(x[1]) + '</span></span>').join('');
       }
     }).catch(() => {});
@@ -553,10 +568,14 @@ $('grid').addEventListener('click', e => {
   if(c) openDetail(+c.dataset.id);
 });
 $('grid').addEventListener('keydown', e => {
-  if(e.key === 'Enter' || e.key === ' '){
-    const c = e.target.closest('.card');
-    if(c){ e.preventDefault(); openDetail(+c.dataset.id); }
-  }
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  if(e.target.closest('button')) return; /* ⚖ etc. activate natively (review) */
+  const br = e.target.closest('.cbrand[data-brand]');
+  if(br){ e.preventDefault(); openBrand(br.dataset.brand); return; }
+  const chip = e.target.closest('.mlt .chip');
+  if(chip){ e.preventDefault(); openDetail(+chip.dataset.nbr); return; }
+  const c = e.target.closest('.card');
+  if(c){ e.preventDefault(); openDetail(+c.dataset.id); }
 });
 let pendingMore = false;
 $('moreBtn').onclick = () => {
@@ -743,7 +762,7 @@ function simCard(s, base){
     '<span style="color:' + (dlt > 0 ? '#4a9d6e' : '#c0564a') + ';font-weight:600">' +
     (dlt > 0 ? '▲' : '▼') + Math.abs(dlt).toFixed(2) + '</span>';
   return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
-    '<img src="' + thumbUrl(s.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<img src="' + thumbUrl(s.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
     '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two"' : '') + '>' +
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
@@ -753,12 +772,14 @@ let curDetailId = null;
 const detailStack = [];
 function openDetail(id, isBack){
   const ov = $('overlay');
+  const nav = hashNav; hashNav = false;
   if(id === curDetailId && ov.classList.contains('open')) return;
   if(!isBack && ov.classList.contains('open') && curDetailId != null){
     detailStack.push(curDetailId);
     if(detailStack.length > 20) detailStack.shift();
   }
   curDetailId = id;
+  if(!isBack && !nav){ try{ history.pushState({pgD:id}, '', '#/p/' + id); }catch(e){} }
   $('detail').innerHTML = '<div id="dLoading">loading…</div>';
   ov.classList.add('open'); ov.scrollTop = 0;
   fetch('/api/perfume?id=' + id).then(r => {
@@ -803,7 +824,7 @@ function renderDetail(d){
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
     '<button id="dCmp" title="Add to compare">⚖</button>' +
     '<button id="dClose" title="Close">×</button>' +
-    '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" onerror="this.remove()"></div>' +
+    '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
     '<div class="dname">' + esc(p.name) + '</div>' +
     '<div class="dbadges">' +
@@ -850,9 +871,30 @@ function renderDetail(d){
   $('detail').querySelectorAll('[data-brand]').forEach(el =>
     el.addEventListener('click', () => openBrand(el.dataset.brand)));
 }
-function closeDetail(){ $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null; }
+function closeDetail(){
+  const nav = hashNav; hashNav = false;
+  $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null;
+  if(!nav && location.hash.indexOf('#/p/') === 0){ try{ history.pushState({}, '', location.pathname + location.search); }catch(e){} }
+}
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closeCmp(); closePerfumer(); closeBrand(); closeDetail(); } });
+/* detail deep links: #/p/<id> is shareable; Back/Forward navigate it */
+let hashNav = false;
+window.addEventListener('hashchange', () => {
+  const m = location.hash.match(/^#\/p\/(\d+)/);
+  if(m){ hashNav = true; openDetail(+m[1], true); }
+  else if(curDetailId != null){ hashNav = true; closeDetail(); }
+});
+(function(){ const m = location.hash.match(/^#\/p\/(\d+)/); if(m) openDetail(+m[1], true); })();
+/* Escape closes only the topmost open overlay — the Path overlay included */
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  const isOpen = id => { const el = $(id); return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex'); };
+  if(isOpen('pathOv')) return closePath();
+  if(isOpen('overlay')) return closeDetail();
+  if(isOpen('cmpOv')) return closeCmp();
+  if(isOpen('brOverlay')) return closeBrand();
+  if(isOpen('pfOverlay')) return closePerfumer();
+});
 
 /* ---------- perfumer profile ---------- */
 function openPerfumer(name){
@@ -1114,12 +1156,14 @@ function renderCmp(a, b){
 function hsvg(pairs, w, h, fmtX, fmtTick){
   if(!pairs.length) return '<svg width="' + w + '" height="' + h + '"></svg>';
   const max = Math.max.apply(null, pairs.map(p => p[1]));
-  const bw = Math.max(2, Math.floor(w / pairs.length) - 1);
+  /* fit exactly: floor(w/n)-1 overflowed the viewBox and clipped dense tails (review #3) */
+  const gap = pairs.length > 60 ? 0 : 1;
+  const bw = (w - (pairs.length - 1) * gap) / pairs.length;
   let s = '<svg width="' + w + '" height="' + (h + 13) + '" viewBox="0 0 ' + w + ' ' + (h + 13) + '">';
   pairs.forEach((p, i) => {
     // sqrt scale: keeps long tails (e.g. old years) visible next to peaks
     const bh = Math.max(1, Math.round(Math.sqrt(p[1] / max) * h));
-    s += '<rect class="bar" x="' + (i * (bw + 1)) + '" y="' + (h - bh) + '" width="' + bw + '" height="' + bh + '"><title>' + esc(fmtX(p[0])) + ': ' + p[1] + '</title></rect>';
+    s += '<rect class="bar" x="' + (i * (bw + gap)).toFixed(2) + '" y="' + (h - bh) + '" width="' + bw.toFixed(2) + '" height="' + bh + '"><title>' + esc(fmtX(p[0])) + ': ' + p[1] + '</title></rect>';
   });
   s += '<text class="lb" x="0" y="' + (h + 11) + '">' + esc(fmtX(pairs[0][0])) + '</text>';
   s += '<text class="lb" x="' + w + '" y="' + (h + 11) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
@@ -1128,7 +1172,7 @@ function hsvg(pairs, w, h, fmtX, fmtTick){
     [0.25, 0.5, 0.75].forEach(f => {
       const i = Math.floor(f * (pairs.length - 1));
       if(seen[i]) return; seen[i] = 1;
-      const x = Math.min(w - 12, Math.max(14, i * (bw + 1) + bw / 2));
+      const x = Math.min(w - 12, Math.max(14, i * (bw + gap) + bw / 2));
       s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + 11) + '" text-anchor="middle">' + esc(String(fmtTick(pairs[i][0]))) + '</text>';
     });
   }
@@ -1143,10 +1187,10 @@ function loadStats(){
     const y0 = d.years[0][0], y1 = d.years[d.years.length - 1][0];
     const ypairs = []; for(let y = y0; y <= y1; y++) ypairs.push([y, ymap[y] || 0]);
     const rmap = {}; d.ratings.forEach(x => rmap[x[0]] = x[1]);
-    const rpairs = []; for(let b = 0; b <= 9; b++) rpairs.push([b, rmap[b] || 0]);
+    const rpairs = []; for(let b = 0; b <= 10; b++) rpairs.push([b, rmap[b] || 0]); /* bin 10 = exactly 5.0 */
     row.innerHTML =
       '<div class="hst"><div class="t">Years · ' + fmt(d.total) + '</div>' + hsvg(ypairs, 280, 42, y => y, y => Math.round(y / 10) * 10) + '</div>' +
-      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1), b => (b / 2).toFixed(1)) + '</div>';
+      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => b < 10 ? (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1) : '5.0', b => (b / 2).toFixed(1)) + '</div>';
     row.style.display = 'flex';
   }).catch(() => {});
 }
@@ -1168,6 +1212,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- init ---------- */
+readSearch();
 readHash();
 applyStateToUI();
 fetch('/api/facets').then(r => r.json()).then(f => {
@@ -1178,6 +1223,7 @@ fetch('/api/facets').then(r => r.json()).then(f => {
 syncHash();
 doSearch(true);
 window.addEventListener('hashchange', () => {
+  if(/^#\/p\//.test(location.hash)) return; /* detail deep-link — keep search state */
   resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);
 });
 </script>
