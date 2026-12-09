@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fragrantica · perfume similarity graph</title>
+<script>try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--zoom-bg:rgba(22,27,35,.92);--tip-bg:rgba(22,27,35,.96)}
-body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--zoom-bg:rgba(255,255,255,.92);--tip-bg:rgba(255,255,255,.97)}
+html[data-theme=light] body,body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--hint-bg:rgba(255,255,255,.8);--row-hov:#e3e7ee;--row-sel:#d7dfea;--scroll-hov:#b6bfca;--zoom-bg:rgba(255,255,255,.92);--tip-bg:rgba(255,255,255,.97)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column}
@@ -40,7 +41,7 @@ canvas{display:block;width:100%;height:100%}
 main:has(#details.open) #zoomctl{right:382px}
 #zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
 #zoomctl button:hover{border-color:var(--accent)}
-#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4;pointer-events:none}
+#hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:11px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4;pointer-events:none;transition:opacity .8s}
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
 #emptyHint button{margin-top:10px;background:var(--panel2);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px}
 #tooltip{position:absolute;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:none;max-width:300px;z-index:8}
@@ -89,6 +90,16 @@ tr.sel td{background:var(--row-sel)}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
 .cmpTable th[scope=row]{font-weight:500;width:110px}
 .cmpTable td{white-space:normal}
+#menuBtn{display:none;position:fixed;left:10px;top:58px;z-index:101;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);border-radius:8px;width:38px;height:38px;font-size:17px;cursor:pointer;line-height:1}
+@media (max-width:760px){
+  #menuBtn{display:block}
+  #sidebar{position:fixed;left:0;top:51px;bottom:0;z-index:100;transform:translateX(-103%);transition:transform .25s;box-shadow:4px 0 24px rgba(0,0,0,.4);width:290px;min-width:290px}
+  #sidebar.open{transform:none}
+  #details{width:100%;max-width:100vw}
+  main:has(#details.open) #zoomctl{right:12px}
+  #hint{display:none}
+  #cmpTray{max-width:94vw;overflow-x:auto}
+}
 /* ── unified top nav ── */
 .topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
   border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
@@ -118,6 +129,7 @@ tr.sel td{background:var(--row-sel)}
     <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
   </div>
 </nav>
+<button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
 <div id="app">
   <div id="sidebar">
     <div class="inner">
@@ -135,7 +147,7 @@ tr.sel td{background:var(--row-sel)}
       <div class="lbl">Notes</div>
       <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
       <div class="chips" id="noteChips"></div>
-      <span class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</span>
+      <button type="button" class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</button>
       <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
       <div id="minVWrap">
         <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
@@ -173,10 +185,10 @@ tr.sel td{background:var(--row-sel)}
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
     <div id="tooltip"></div>
-    <div id="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div id="tablewrap"><div id="tblCount" style="color:var(--muted);font-size:11.5px;padding:2px 4px 8px"></div><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <div id="details">
       <div class="head">
-        <span class="close" id="detClose">✕</span>
+        <button class="close" id="detClose" aria-label="Close">✕</button>
         <div class="brand" id="detBrand"></div>
         <h2 id="detName"></h2>
         <div id="detBadges" style="margin-top:6px"></div>
@@ -225,7 +237,7 @@ function scaleColor(stops, x, log){
 }
 function contColor(m, p){
   if(m==='rating') return p.rating > 0 ? scaleColor(RATING_STOPS, p.rating) : C_NA;
-  if(m==='year') return p.year > 1900 ? scaleColor(YEAR_STOPS, p.year) : C_NA;
+  if(m==='year') return p.year > 0 ? scaleColor(YEAR_STOPS, p.year) : C_NA;
   if(m==='votes') return scaleColor(VOTE_STOPS, Math.max(1, p.votes), true);
   return null;
 }
@@ -238,7 +250,9 @@ const GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 const GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
 
 // ---------- data ----------
-// node: [id, brand, name, year, gender, dir, family, perfumers, top, mid, base, flat, acc, rating, rvotes, have, had, want, votes, descr]
+// node: [id, brand, name, year, gender, dir, family, perfumers, top, mid, base, flat, acc, rating, rvotes, have, had, want, votes(, descr)]
+// The live server ships 19 fields; descr (index 19) exists only in the static
+// artifact. Full text + Fragrantica link come from /api/desc?id= on open.
 const PERF = DATA.nodes.map(n => ({
   id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
   perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
@@ -256,10 +270,12 @@ const ACCORD_ORDER = DATA.accordOrder || [];
 const ACCORD_COLOR = {};
 ACCORD_ORDER.forEach((a, i) => { ACCORD_COLOR[a] = `hsl(${(i*137.508)%360},58%,62%)`; });
 const domAccord = p => (p.acc ? String(p.acc).split(',')[0].trim() : '');
-const eraOf = p => p.year ? (Math.floor(p.year/10)*10)+'s' : '—';
+const eraOf = p => !p.year ? '—' : (p.year < 1900 ? 'pre-1900' : (Math.floor(p.year/10)*10)+'s');
 const ERAS = [...new Set(PERF.map(eraOf))].sort();
+const BASE_ERAS = ERAS.slice();          // reset restores the original chip row
 const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender === g));
 
+let SNAP_ROWS = 0;                         // corpus size from /api/snapshot (0 until loaded)
 const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
   minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
@@ -338,16 +354,19 @@ function buildChips(elId, items, set, render){
   const el = document.getElementById(elId);
   el.innerHTML = '';
   items.forEach(it => {
-    const c = document.createElement('span');
+    const c = document.createElement('button');
+    c.type = 'button';
     c.className = 'chip' + (set.has(it) ? ' on' : '');
+    c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
     c.innerHTML = render(it);
     if(render._title) c.title = render._title(it);
     if(set.has(it)) c.style.background = render._color ? render._color(it) : 'var(--accent)';
     c.onclick = () => {
       if(set.has(it)) set.delete(it); else set.add(it);
       c.classList.toggle('on');
+      c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
       c.style.background = set.has(it) ? (render._color ? render._color(it) : 'var(--accent)') : '';
-      c.style.color = set.has(it) ? (render._color ? '#0e1116' : '#0e1116') : '';
+      c.style.color = set.has(it) ? 'var(--on-accent)' : '';
       applyFilters();
     };
     el.appendChild(c);
@@ -373,9 +392,10 @@ function buildSidebar(){
   const eraRender = e2 => e2;
   eraRender._title = e2 => e2 === '—' ? 'unknown year' : '';
   buildChips('eras', ERAS, state.eras, eraRender);
+  const corpus = (SNAP_ROWS || 140228).toLocaleString('en-US');
   document.getElementById('subnote').textContent = state.view === 'cloud'
-    ? `All 140,228 perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
-    : `Base of 140,228 perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
+    ? `All ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
+    : `Base of ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
 }
 function gradRow(m){
   let stops, pos, lo, mid, hi;
@@ -400,7 +420,7 @@ function buildLegend(vis){
   } else if(state.colorMode === 'accord'){
     const ac = {}; vis.forEach(p => { const a = domAccord(p); if(a) ac[a] = (ac[a]||0)+1; });
     Object.entries(ac).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([a,c]) => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[a]||C_NA}"></span>${a} <span style="color:var(--muted)">(${c})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[a]||C_NA}"></span>${cEsc(a)} <span style="color:var(--muted)">(${c})</span></div>`);
     });
     html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>rare / no data</div>`);
   } else {
@@ -435,7 +455,7 @@ function buildLegendCloud(){
     const ac = {};
     for(let i = 0; i < CLOUD.n; i++){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) ac[x] = (ac[x]||0)+1; }
     Object.entries(ac).sort((a,b) => b[1]-a[1]).slice(0,14).forEach(([x,c]) => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[ACCORD_ORDER[x]]||C_NA}"></span>${ACCORD_ORDER[x]} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[ACCORD_ORDER[x]]||C_NA}"></span>${cEsc(ACCORD_ORDER[x])} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
     });
     html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>rare / no data</div>`);
   } else {
@@ -454,6 +474,7 @@ const ctx = canvas.getContext('2d');
 const tooltip = document.getElementById('tooltip');
 let W = 0, H = 0, dpr = 1;
 let nodes = [], edges = [], nodeById = {};
+let dupLabel = {};               // id -> " (year|gender)" suffix for duplicate brand+name labels
 let transform = {x:0, y:0, k:1};
 let target = {x:0, y:0, k:1};
 let camRAF = null, camAnimating = false;
@@ -467,6 +488,7 @@ DIR_ORDER.forEach((d,i) => {
 // Smooth camera: every view change eases toward `target` instead of jumping,
 // so zoom/fit/center glide. Pointer-pan stays 1:1 (direct) for responsiveness.
 function setCam(x, y, k, instant){
+  pokeDrift();
   target.x = x; target.y = y; target.k = k;
   if(instant){ transform.x = x; transform.y = y; transform.k = k; stopCam(); renderNow(); return; }
   startCam();
@@ -489,15 +511,19 @@ function startCam(){
   camRAF = requestAnimationFrame(step);
 }
 function stopCam(){ if(camRAF){ cancelAnimationFrame(camRAF); camRAF = null; } camAnimating = false; }
+let firstResize = true;
 function resize(){
   const r = canvas.parentElement.getBoundingClientRect();
+  const ow = W, oh = H;
   dpr = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
   canvas.width = W*dpr; canvas.height = H*dpr;
-  // Recompute the view so the graph/cloud always refits the current screen
-  // size. fitView() handles both views (graph fits nodes, cloud -> fitCloud)
-  // and redraws; on an empty graph it is a no-op and initGraph fits first.
-  fitView();
+  if(firstResize){ firstResize = false; fitView(); return; }   // fit once on load
+  // Later resizes (e.g. a phone address bar sliding in) keep the same centre
+  // and zoom instead of throwing the user's view away.
+  transform.x += (W-ow)/2; transform.y += (H-oh)/2;
+  target.x = transform.x; target.y = transform.y;
+  renderNow();
 }
 window.addEventListener('resize', resize);
 
@@ -526,7 +552,16 @@ function initGraph(vis, edg){
   alpha = Object.keys(old).length ? 0.4 : 1;
   if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
   if(firstLoad){ fitView(true); firstLoad = false; }
+  // duplicate brand+name pairs get a year/gender suffix so labels stay unique
+  const nameCount = {};
+  nodes.forEach(n => { const k = n.p.brand + '|' + n.p.name; nameCount[k] = (nameCount[k]||0)+1; });
+  dupLabel = {};
+  nodes.forEach(n => {
+    if(nameCount[n.p.brand + '|' + n.p.name] > 1)
+      dupLabel[n.id] = ' (' + (n.p.year || GENDER_EN[n.p.gender] || '?') + ')';
+  });
   updateStats(vis, edges);
+  pokeDrift();
 }
 // Zoom-adaptive spread: as the user zooms in, the layout re-relaxes so nodes
 // spread apart and local structure/neighbors become visible (not just magnified).
@@ -632,7 +667,7 @@ function draw(){
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
-  const _now = performance.now();
+  const _now = REDUCED_MOTION ? 0 : performance.now();
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
   for(const n of nodes){
     n.rx = n.x + Math.sin(_now*0.00052 + n.ph)*_dAmp;
@@ -641,7 +676,11 @@ function draw(){
   const hov = state.hover;
   const focus = hov || state.selected;   // hover wins; else keep the selected node's neighborhood lit after the mouse leaves
   const neigh = new Set();
-  if(focus){ neigh.add(focus); (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
+  if(focus){
+    neigh.add(focus);
+    // only neighbours joined by a *visible* edge (min-votes slider respected)
+    (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && e.v >= state.minV){ neigh.add(e.a); neigh.add(e.b); } });
+  }
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
@@ -725,7 +764,10 @@ function draw(){
     const t = `${DIR_EN[d]||d} · ${arr.length}`;
     const w = ctx.measureText(t).width;
     placed.push({x1:cx-w/2-4, y1:cy-cfs*0.75, x2:cx+w/2+4, y2:cy+cfs*0.45});
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 3.5; ctx.lineJoin = 'round';
+    ctx.strokeStyle = CT.labelBg;                 // halo: readable over same-coloured nodes
+    ctx.strokeText(t, cx, cy);
     ctx.fillStyle = dirColor(d);
     ctx.fillText(t, cx, cy);
     ctx.globalAlpha = 1;
@@ -751,7 +793,7 @@ function draw(){
     else if(transform.k > 0.5) show = n.r>6 || n.p.votes>400;
     else show = n.p.votes>5000;
     if(!show) continue;
-    const label = n.p.name;
+    const label = n.p.name + (dupLabel[n.id] || '');
     const pad = 3*fs/11, hh = fs+4;
     const y = n.ry + n.r + fs*0.55 + hh/2;
     const w = ctx.measureText(label).width;
@@ -768,16 +810,23 @@ function draw(){
   ctx.restore();
 }
 // Idle "breathing": keep repainting with the drift offsets so the graph feels
-// alive, but yield to the simulation, camera easing and pointer interaction.
-let driftRAF = null, driftLast = 0;
+// alive, but yield to the simulation, camera easing and pointer interaction —
+// then stop after 5 idle seconds, skip entirely on hidden tabs or when the
+// user prefers reduced motion (the old loop burned ~18% of a core forever).
+const REDUCED_MOTION = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+let driftRAF = null, driftLast = 0, driftUntil = 0;
+function pokeDrift(){ driftUntil = performance.now() + 5000; if(!driftRAF && !document.hidden) driftLoop(); }
 function driftLoop(){
   driftRAF = null;
+  if(document.hidden || REDUCED_MOTION) return;
   if(state.view === 'graph' && !simRunning && !camAnimating && !dragNode && !panning && state.hover == null){
     const _t = performance.now();
-    if(_t - driftLast > 32){ driftLast = _t; draw(); }   // ~30fps idle breathing (cheap)
+    if(_t >= driftUntil) return;                   // idle too long -> stop breathing
+    if(_t - driftLast > 32){ driftLast = _t; draw(); }
   }
   driftRAF = requestAnimationFrame(driftLoop);
 }
+document.addEventListener('visibilitychange', () => { if(!document.hidden) pokeDrift(); });
 
 // ---------- point cloud (all 140k) ----------
 let cloudPendingCbs = [];
@@ -796,7 +845,7 @@ function ensureCloud(cb){
     .catch(e => {
       cloudStatus = 'error'; cloudPendingCbs = [];
       document.getElementById('stats').textContent =
-        'cloud unavailable — serve this page via graph_server.py (it provides /api/cloud)';
+        'cloud unavailable — the full-corpus point cloud needs the local server; the focused graph still works';
     });
 }
 function buildCloudClusters(){
@@ -817,7 +866,7 @@ function buildCloudClusters(){
       const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
       list.push({ idx: list.length, dir: d, gen: g, members, sorted,
         cx: hx + Math.cos(gAng) * C_SUB_R, cy: hy + Math.sin(gAng) * C_SUB_R,
-        count: members.length, fcount: members.length,
+        count: members.length, fcount: members.length, vcount: members.length,
         rad: Math.min(C_EXP_SPACING * Math.sqrt(members.length), C_RAD_MAX) });
     }
   }
@@ -848,10 +897,13 @@ function computeCloudLayout(){
 function recomputeClusterCounts(){
   if(!CLUSTERS || !CLOUD) return;
   for(const c of CLUSTERS){
-    if(!state.noteMask){ c.fcount = c.count; continue; }
-    let n = 0;
-    for(const i of c.members) if(state.noteMask[CLOUD.ids[i]]) n++;
-    c.fcount = n;
+    let n = 0, v = 0;
+    for(const i of c.members){
+      if(state.noteMask && !state.noteMask[CLOUD.ids[i]]) continue;
+      n++;
+      if(cloudVisible(i)) v++;                     // honours search, era and dir/gender chips
+    }
+    c.fcount = n; c.vcount = v;
   }
 }
 function cloudVisible(i){
@@ -859,7 +911,7 @@ function cloudVisible(i){
   if(!state.genders.has(GENDER_LIST[CLOUD.genders[i]])) return false;
   if(state.noteMask && !state.noteMask[CLOUD.ids[i]]) return false;
   const y = CLOUD.years[i];
-  if(!state.eras.has(y ? (Math.floor(y / 10) * 10) + 's' : '—')) return false;
+  if(!state.eras.has(!y ? '—' : (y < 1900 ? 'pre-1900' : (Math.floor(y / 10) * 10) + 's'))) return false;
   if(state.q){
     const s = (CLOUD.brands[i] + ' ' + CLOUD.names[i]).toLowerCase();
     if(s.indexOf(state.q) < 0) return false;
@@ -877,7 +929,7 @@ function cloudColorKey(i){
   if(m === 'gender') return CLOUD.genders[i];
   if(m === 'brand') return brandColorOf(CLOUD.brands[i]);
   if(m === 'rating') return CLOUD.ratings[i] > 0 ? scaleColor(RATING_STOPS, Math.round(CLOUD.ratings[i]*4)/4) : C_NA;
-  if(m === 'year') return CLOUD.years[i] > 1900 ? scaleColor(YEAR_STOPS, Math.floor(CLOUD.years[i]/5)*5+2) : C_NA;
+  if(m === 'year') return CLOUD.years[i] > 0 ? scaleColor(YEAR_STOPS, Math.floor(CLOUD.years[i]/5)*5+2) : C_NA;
   if(m === 'votes') return scaleColor(VOTE_STOPS, Math.pow(10, Math.round(Math.log10(Math.max(1, CLOUD.votes[i])))), true);
   if(m === 'accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; return x === 255 ? C_NA : x; }
   return CLOUD.dirs[i];
@@ -886,7 +938,7 @@ function cloudColorVal(key){
   const m = state.colorMode;
   if(m === 'gender') return GENDER_COLOR[GENDER_LIST[key]] || '#5a6472';
   if(m === 'brand' || m === 'rating' || m === 'year' || m === 'votes') return key;
-  if(m === 'accord') return typeof key === 'number' ? (ACCORD_COLOR[ACCORD_ORDER[key]] || C_NA) : key;
+  if(m === 'accord'){ const x = +key; return isNaN(x) ? key : (ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
   return dirColor(DIR_ORDER[key]);
 }
 let _blobCache = null, _blobMode = null;
@@ -901,7 +953,7 @@ function clusterColor(c){
       if(m==='gender') sample.push(GENDER_COLOR[GENDER_LIST[CLOUD.genders[i]]] || '#5a6472');
       else if(m==='brand') sample.push(brandColorOf(CLOUD.brands[i]));
       else if(m==='rating'){ if(CLOUD.ratings[i]>0) sample.push(scaleColor(RATING_STOPS, CLOUD.ratings[i])); }
-      else if(m==='year'){ if(CLOUD.years[i]>1900) sample.push(scaleColor(YEAR_STOPS, CLOUD.years[i])); }
+      else if(m==='year'){ if(CLOUD.years[i]>0) sample.push(scaleColor(YEAR_STOPS, CLOUD.years[i])); }
       else if(m==='accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) sample.push(ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
       else sample.push(scaleColor(VOTE_STOPS, Math.max(1, CLOUD.votes[i]), true));
     }
@@ -921,7 +973,7 @@ function drawCloud(){
   for(const c of CLUSTERS){
     if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
     if(!state.genders.has(GENDER_LIST[c.gen])) continue;
-    if(state.noteMask && !c.fcount) continue;
+    if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
     if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
     if(sr > C_EXPAND_PX && k > C_EXPAND_K){        // zoomed in -> reconstruct into nodes
@@ -956,7 +1008,7 @@ function drawCloud(){
     if(b.r >= 15){
       ctx.fillStyle = CT.blobText; ctx.font = '600 11px system-ui,-apple-system,sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText((state.noteMask ? b.c.fcount : b.c.count).toLocaleString('en-US'), b.sx, b.sy);
+      ctx.fillText((b.c.vcount != null ? b.c.vcount : b.c.count).toLocaleString('en-US'), b.sx, b.sy);
     }
   }
   if(labelBuf.length) drawCloudLabels();
@@ -1100,6 +1152,7 @@ function clusterAt(mx, my){
   for(const c of CLUSTERS){
     if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
     if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W / 2, sy = c.cy * k + ty + H / 2;
     const sr = Math.max(c.rad * k, 12);
     const d = Math.hypot(mx - sx, my - sy);
@@ -1112,8 +1165,16 @@ function showCloudTooltip(mx, my, i){
   tooltip.style.display = 'block';
   tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
   tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
-  tooltip.innerHTML = `<b>${CLOUD.brands[i]} — ${CLOUD.names[i]}</b>
+  tooltip.innerHTML = `<b>${cEsc(CLOUD.brands[i])} — ${cEsc(CLOUD.names[i])}</b>
     <div class="tm">${CLOUD.years[i] || '—'} · ${GENDER_EN[g] || g} · ${DIR_EN[d] || d} · ${CLOUD.votes[i].toLocaleString('en-US')} votes${CLOUD.ratings[i] ? ` · ★${CLOUD.ratings[i]}` : ''}</div>`;
+}
+function showClusterTooltip(mx, my, c){
+  const d = DIR_ORDER[c.dir], g = GENDER_LIST[c.gen];
+  tooltip.style.display = 'block';
+  tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
+  tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
+  tooltip.innerHTML = `<b>${DIR_EN[d] || d} × ${GENDER_EN[g] || g}</b>
+    <div class="tm">${(c.vcount != null ? c.vcount : c.count).toLocaleString('en-US')} perfumes · click to expand</div>`;
 }
 function cloudUrl(i){
   const slug = s => encodeURIComponent(String(s).trim().replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
@@ -1148,7 +1209,7 @@ function fitCloud(){
     if(CY[i] < minY) minY = CY[i];
     if(CY[i] > maxY) maxY = CY[i];
   }
-  const k = Math.min(2.5, Math.max(0.02, Math.min(W / (maxX - minX), H / (maxY - minY))));
+  const k = Math.min(2.5, Math.max(0.02, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible
   transform.k = k;
   transform.x = -((minX + maxX) / 2) * k;
   transform.y = -((minY + maxY) / 2) * k;
@@ -1160,6 +1221,8 @@ function renderNow(){
 }
 
 // ---------- interactions ----------
+// Pointer Events (mouse + touch + pen) with two-finger pinch zoom; the old
+// mouse-only handlers left phones unable to pan, zoom or drag at all.
 let dragNode = null, panning = false, lastM = null, moved = false;
 function pickNode(mx, my){
   const wx = (mx - W/2 - transform.x)/transform.k;
@@ -1171,20 +1234,48 @@ function pickNode(mx, my){
   }
   return best;
 }
-canvas.addEventListener('mousedown', e => {
+canvas.style.touchAction = 'none';               // we handle every gesture ourselves
+const activePtrs = new Map();
+let pinchD0 = 0, pinchK0 = 1;
+canvas.addEventListener('pointerdown', e => {
+  if(e.pointerType === 'mouse' && e.button !== 0) return;
+  activePtrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  try{ canvas.setPointerCapture(e.pointerId); }catch(err){}
+  if(window.innerWidth <= 760) document.getElementById('sidebar').classList.remove('open');
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
   moved = false; lastM = {mx, my};
+  if(activePtrs.size === 2){                     // second finger: pinch, cancel drag/pan
+    dragNode = null; panning = false;
+    const pts = [...activePtrs.values()];
+    pinchD0 = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
+    pinchK0 = target.k;
+    return;
+  }
   if(state.view === 'cloud'){ panning = true; return; }   // cloud points are static — pan only
   const n = pickNode(mx, my);
   if(n){ dragNode = n; }
   else { panning = true; }
 });
-window.addEventListener('mousemove', e => {
+window.addEventListener('pointermove', e => {
+  if(activePtrs.has(e.pointerId)) activePtrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  pokeDrift();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
   if(dragNode || panning){
     if(lastM && (Math.abs(mx-lastM.mx) > 2 || Math.abs(my-lastM.my) > 2)) moved = true;
+    if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
+      const pts = [...activePtrs.values()];
+      const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
+      const midX = (pts[0].x+pts[1].x)/2 - r.left, midY = (pts[0].y+pts[1].y)/2 - r.top;
+      const maxK = state.view === 'cloud' ? CLOUD_KMAX : 6;
+      const nk = Math.min(maxK, Math.max(0.08, pinchK0 * d / pinchD0));
+      setCam(midX-W/2 - (midX-W/2-target.x)*(nk/target.k),
+             midY-H/2 - (midY-H/2-target.y)*(nk/target.k), nk, true);
+      lastM = {mx, my};
+      renderNow();
+      return;
+    }
     if(dragNode){
       dragNode.x = (mx - W/2 - transform.x)/transform.k;
       dragNode.y = (my - H/2 - transform.y)/transform.k;
@@ -1200,10 +1291,22 @@ window.addEventListener('mousemove', e => {
     renderNow();
     return;
   }
+  if(e.target !== canvas){                       // listeners fire through panels — ignore
+    if(state.hover != null){ state.hover = null; draw(); }
+    if(cloudHover != null){ cloudHover = null; if(state.view === 'cloud') drawCloud(); }
+    tooltip.style.display = 'none';
+    return;
+  }
+  if(e.pointerType !== 'mouse') return;          // touch has no hover
   if(state.view === 'cloud'){
     const i = pickCloud(mx, my);
     if(i !== cloudHover){ cloudHover = i; drawCloud(); }
-    if(i != null) showCloudTooltip(mx, my, i); else tooltip.style.display = 'none';
+    if(i != null) showCloudTooltip(mx, my, i);
+    else {
+      const ci = clusterAt(mx, my);
+      if(ci != null && CLUSTERS[ci]) showClusterTooltip(mx, my, CLUSTERS[ci]);
+      else tooltip.style.display = 'none';
+    }
     return;
   }
   // hover
@@ -1218,11 +1321,13 @@ window.addEventListener('mousemove', e => {
     tooltip.style.display = 'block';
     tooltip.style.left = Math.min(mx+14, W-310)+'px';
     tooltip.style.top = Math.min(my+12, H-90)+'px';
-    tooltip.innerHTML = `<b>${p.brand} — ${p.name}</b>
+    tooltip.innerHTML = `<b>${cEsc(p.brand)} — ${cEsc(p.name)}</b>
       <div class="tm">${p.year||'—'} · ${GENDER_EN[p.gender]||p.gender} · ${DIR_EN[p.dir]||p.dir} · ${p.votes.toLocaleString('en-US')} votes${p.rating?` · ★${p.rating}`:''}</div>`;
   } else tooltip.style.display = 'none';
 });
-window.addEventListener('mouseup', e => {
+window.addEventListener('pointerup', e => {
+  activePtrs.delete(e.pointerId);
+  if(activePtrs.size < 2) pinchD0 = 0;
   if(state.view === 'cloud'){
     if(panning && !moved && lastM){
       const i = pickCloud(lastM.mx, lastM.my);
@@ -1233,15 +1338,26 @@ window.addEventListener('mouseup', e => {
     return;
   }
   if(dragNode && !moved){ selectPerfume(dragNode.id); }
-  else if(panning && !moved){ /* click on empty: deselect */ }
+  else if(panning && !moved){                    // click on empty background: deselect
+    const det = document.getElementById('details');
+    if(det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
+  }
+  dragNode = null; panning = false; lastM = null;
+});
+window.addEventListener('pointercancel', e => {
+  activePtrs.delete(e.pointerId);
+  if(activePtrs.size < 2) pinchD0 = 0;
   dragNode = null; panning = false; lastM = null;
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  pokeDrift();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
   const oldK = target.k;
-  const nk = Math.min(state.view === 'cloud' ? CLOUD_KMAX : 6, Math.max(0.08, oldK * (e.deltaY < 0 ? 1.12 : 0.89)));
+  // proportional to the scroll distance (trackpad-friendly), clamped per event
+  const f = Math.min(1.6, Math.max(0.62, Math.exp(-e.deltaY * 0.0016)));
+  const nk = Math.min(state.view === 'cloud' ? CLOUD_KMAX : 6, Math.max(0.08, oldK * f));
   setCam(mx-W/2 - (mx-W/2-target.x)*(nk/oldK),
          my-H/2 - (my-H/2-target.y)*(nk/oldK), nk);
   scheduleZoomRelayout();
@@ -1269,7 +1385,7 @@ function zoomBy(f){
 }
 document.getElementById('zIn').onclick = () => zoomBy(1.3);
 document.getElementById('zOut').onclick = () => zoomBy(0.77);
-document.getElementById('zFit').onclick = fitView;
+document.getElementById('zFit').onclick = () => fitView(false);
 document.getElementById('zReset').onclick = () => {
   if(state.view === 'cloud'){ fitCloud(); return; }
   const perDir = {};
@@ -1300,6 +1416,7 @@ canvas.addEventListener('dblclick', e => {
 });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
+  clearTimeout(qDebounce); state.q = e.target.value.trim().toLowerCase();   // flush pending debounce
   if(state.view === 'cloud'){
     if(cloudStatus !== 'ready' || !state.q) return;
     const q = state.q.toLowerCase();
@@ -1338,18 +1455,18 @@ function selectPerfume(id){
     `${p.year?`<span class="badge">${p.year}</span>`:''}
      ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
      <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</span>
-     ${p.family?`<span class="badge">${p.family}</span>`:''}`;
+     ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}`;
   const sims = (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}"><span>${o.brand} — ${o.name}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
   const notes = p.flat
-    ? `<p>${p.flat}</p>`
-    : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${p.top}</p>`:''}
-       ${p.mid?`<p><b style="color:var(--muted)">Heart:</b> ${p.mid}</p>`:''}
-       ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${p.base}</p>`:''}`;
+    ? `<p>${cEsc(p.flat)}</p>`
+    : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${cEsc(p.top)}</p>`:''}
+       ${p.mid?`<p><b style="color:var(--muted)">Heart:</b> ${cEsc(p.mid)}</p>`:''}
+       ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${cEsc(p.base)}</p>`:''}`;
   let bridgeSec = '';
   if(state.bridges){
     const m = computeBridges().dirs.get(p.id);
@@ -1366,16 +1483,32 @@ function selectPerfume(id){
     ${bridgeSec}
     <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
-    ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${p.perfumers}</p></div>`:''}
+    ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
-    ${p.acc?`<div class="sec"><h3>Accords</h3><p>${p.acc}</p></div>`:''}
+    ${p.acc?`<div class="sec"><h3>Accords</h3><p>${cEsc(p.acc)}</p></div>`:''}
     <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${(p.rvotes||0).toLocaleString('en-US')} ratings) · ${p.votes.toLocaleString('en-US')} votes
     <br>have: ${p.have.toLocaleString('en-US')} · had: ${p.had.toLocaleString('en-US')} · want: ${p.want.toLocaleString('en-US')}</p></div>
-    ${p.descr?`<div class="sec"><h3>Description</h3><p style="color:var(--muted)">${p.descr}${p.descr.length>=220?'…':''}</p></div>`:''}
-    <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}${detHref?` · <a href="${detHref}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</p></div>`;
-  document.querySelectorAll('.simrow').forEach(el => {
+    <div class="sec" id="detDescr"${p.descr?'':' style="display:none"'}><h3>Description</h3><p style="color:var(--muted)">${p.descr?cEsc(p.descr)+(p.descr.length>=220?'…':''):''}</p></div>
+    <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}<span id="detUrlSpan">${detHref?` · <a href="${cEsc(detHref)}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</span></p></div>`;
+  // scope to the details panel's own rows: bridge/compare rows live elsewhere
+  // in the DOM and carry no data-id
+  document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
     el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
   });
+  if(!p.descr || !detHref){
+    const myId = p.id;
+    fetchDesc(p.id, d => {                          // live server: full text + link on open
+      if(!d || state.selected !== myId) return;
+      if(d.desc){
+        const s = document.getElementById('detDescr');
+        if(s){ s.style.display = ''; s.querySelector('p').textContent = d.desc; }
+      }
+      if(d.url){
+        const sp = document.getElementById('detUrlSpan');
+        if(sp && !sp.textContent.trim()) sp.innerHTML = ' · <a href="' + cEsc(d.url) + '" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>';
+      }
+    });
+  }
   const expBtn = document.getElementById('detExpand');
   if(expBtn) expBtn.onclick = () => expandNode(p.id, expBtn);
   const cmpBtn = document.getElementById('detCompare');
@@ -1393,10 +1526,19 @@ document.getElementById('detClose').onclick = () => {
 (function initCompareUI(){
   const tray = document.createElement('div'); tray.id = 'cmpTray'; document.body.appendChild(tray);
   const ov = document.createElement('div'); ov.id = 'cmpOverlay';
-  ov.innerHTML = '<div id="cmpBox"></div>'; document.body.appendChild(ov);
+  ov.innerHTML = '<div id="cmpBox"></div>'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); document.body.appendChild(ov);
   ov.addEventListener('click', e => { if(e.target === ov) closeCompare(); });
 })();
 const cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// P9: the served payload ships no descr/url — fetch the full text + link on open.
+const DESC_CACHE = {};
+function fetchDesc(id, cb){
+  if(id in DESC_CACHE) return cb(DESC_CACHE[id]);
+  if(location.protocol === 'file:') return cb(null);
+  fetch('/api/desc?id=' + id).then(r => r.ok ? r.json() : null)
+    .then(d => { DESC_CACHE[id] = d; cb(d); })
+    .catch(() => cb(null));
+}
 function toggleCompare(id){
   const i = state.compare.indexOf(id);
   if(i >= 0) state.compare.splice(i, 1);
@@ -1439,7 +1581,9 @@ function openGraphPath(){
     ov.addEventListener('click', e => { if(e.target === ov) ov.style.display = 'none'; });
     ov.querySelector('#pathClose').onclick = () => { ov.style.display = 'none'; };
   }
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.style.display = 'block';
+  try{ ov.querySelector('#pathClose').focus(); }catch(e){}
   document.getElementById('pathBody').innerHTML =
     '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
   fetch('/api/path?a=' + a + '&b=' + b)
@@ -1539,7 +1683,11 @@ function closeCompare(){
   if(ov) ov.style.display = 'none';
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape'){
-  closeCompare();
+  // one overlay per press, top-most first (Path sits above Compare)
+  const pov = document.getElementById('pathOv');
+  if(pov && pov.style.display === 'block'){ pov.style.display = 'none'; return; }
+  const cov = document.getElementById('cmpOverlay');
+  if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   const det = document.getElementById('details');
   if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
 } });
@@ -1551,30 +1699,43 @@ const COLS = [
   {k:'votes', t:'Votes'}
 ];
 function renderTable(){
+  if(state.view !== 'table') return;                // the hidden table is never rebuilt per keystroke
   const vis = visiblePerfumes();
   const key = state.sortKey, dir = state.sortDir;
   vis.sort((a,b) => {
+    if(key === 'year'){
+      const na = a.year == null, nb = b.year == null;
+      if(na || nb) return na && nb ? 0 : (na ? 1 : -1);   // unknown years last, both directions
+    }
     let va = a[key], vb = b[key];
     if(va == null) va = key === 'votes' ? 0 : '';
     if(vb == null) vb = key === 'votes' ? 0 : '';
     if(typeof va === 'string') return va.localeCompare(vb, 'en')*dir;
     return (va-vb)*dir;
   });
+  const cnt = document.getElementById('tblCount');
+  if(cnt){
+    const pool = state.dyn ? state.dyn.perf.length : PERF.length;
+    cnt.textContent = vis.length.toLocaleString('en-US') + ' of ' +
+      pool.toLocaleString('en-US') + ' perfumes match the current filters';
+  }
   const thead = document.querySelector('#tbl thead');
   const tbody = document.querySelector('#tbl tbody');
   thead.innerHTML = '<tr>' + COLS.map(c =>
-    `<th data-k="${c.k}">${c.t}${key===c.k?(dir>0?' ▲':' ▼'):''}</th>`).join('') + '</tr>';
+    `<th data-k="${c.k}" tabindex="0" aria-sort="${key===c.k?(dir>0?'ascending':'descending'):'none'}">${c.t}${key===c.k?(dir>0?' ▲':' ▼'):''}</th>`).join('') + '</tr>';
   thead.querySelectorAll('th').forEach(th => {
-    th.onclick = () => {
+    const act = () => {
       const k = th.dataset.k;
       if(state.sortKey === k) state.sortDir *= -1;
       else { state.sortKey = k; state.sortDir = k === 'votes' || k === 'rating' ? -1 : 1; }
       renderTable();
     };
+    th.onclick = act;
+    th.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); act(); } };
   });
   tbody.innerHTML = vis.map(p =>
     `<tr data-id="${p.id}" class="${p.id===state.selected?'sel':''}">
-      <td>${p.brand}</td><td>${p.name}</td><td>${p.year||'—'}</td>
+      <td>${cEsc(p.brand)}</td><td>${cEsc(p.name)}</td><td>${p.year||'—'}</td>
       <td>${GENDER_EN[p.gender]||p.gender}</td>
       <td style="color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</td>
       <td>${p.rating||'—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
@@ -1631,9 +1792,8 @@ function applyNoteFilter(){
 // ---------- external focus: lucky button + corpus-wide search fallback ----------
 // Seat a perfume that is not in the static top-500 as a satellite near the
 // graph centroid, then select + center it. Shared by 🎲 and search fallback.
-function focusExternal(n, urls){
+function focusExternal(n){
   const pid = n[0];
-  if(urls && urls[pid] && DATA.urls) DATA.urls[pid] = urls[pid];
   if(!byId[pid]){
     byId[pid] = {id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
       perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
@@ -1660,8 +1820,8 @@ async function lookupFocus(q){
   const inp = document.getElementById('q');
   try{
     const d = await (await fetch('/api/lookup?q=' + encodeURIComponent(q))).json();
-    if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0], d.urls); return; }
-    flashPlaceholder(inp, 'no match in 140k — try another spelling');
+    if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0]); return; }
+    flashPlaceholder(inp, 'no match in the corpus — try another spelling');
   }catch(err){ flashPlaceholder(inp, 'lookup failed'); }
 }
 function flashPlaceholder(inp, msg){
@@ -1675,7 +1835,7 @@ async function luckyPerfume(){
   btn.disabled = true; const old = btn.textContent; btn.textContent = '⋯';
   try{
     const d = await (await fetch('/api/random')).json();
-    if(d && d.node) focusExternal(d.node, d.url ? {[d.node[0]]: d.url} : null);
+    if(d && d.node) focusExternal(d.node);
     else flashPlaceholder(document.getElementById('q'), 'no random perfume found');
   }catch(err){ /* keep quiet */ }
   btn.disabled = false; btn.textContent = old;
@@ -1706,7 +1866,6 @@ async function expandNode(id, btn){
     const cx = nodeById[id];
     if(!cx){ btn.textContent = 'node gone'; return; }
     if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
-    if(DATA.urls && d.urls) Object.assign(DATA.urls, d.urls);
     const havePair = new Set(edges.map(e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a));
     let added = 0;
     d.nodes.forEach((n, k) => {
@@ -1752,8 +1911,10 @@ function renderNoteChips(list){
   el.innerHTML = '';
   const frag = document.createDocumentFragment();
   list.forEach(it => {
-    const c = document.createElement('span');
+    const c = document.createElement('button');
+    c.type = 'button';
     c.className = 'chip';
+    c.setAttribute('aria-pressed', 'false');
     c.dataset.note = it.note;
     const k = it.c >= 1000 ? (it.c / 1000).toFixed(1) + 'k' : it.c;
     c.textContent = it.note + ' ';
@@ -1780,8 +1941,9 @@ function paintNoteSel(){
   document.querySelectorAll('#noteChips .chip').forEach(c => {
     const on = sel.some(n => n.toLowerCase() === (c.dataset.note || '').toLowerCase());
     c.classList.toggle('on', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
     c.style.background = on ? 'var(--accent)' : '';
-    c.style.color = on ? '#0e1116' : '';
+    c.style.color = on ? 'var(--on-accent)' : '';
   });
 }
 function toggleNotesAll(){
@@ -1805,15 +1967,20 @@ function loadDynRows(q, qs, total, done){
   if(!total || total > DYN_MAX){ done(); return; }
   fetch('/api/note_perfumes?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
-    if(!DATA.urls) DATA.urls = {};
-    Object.assign(DATA.urls, d.urls || {});
     const perf = d.nodes.map(n => ({
       id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
       perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
       rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
     }));
     perf.forEach(p => { byId[p.id] = p; });           // dyn nodes must be in byId: selectPerfume reads byId[id] and bails otherwise
-    perf.forEach(p => state.eras.add(eraOf(p)));      // decades missing from the static set
+    // decades missing from the static chip row get a chip (selected); decades
+    // that already have one keep the user's on/off choice (ranked fix #10)
+    const missing = [...new Set(perf.map(p => eraOf(p)))].filter(e2 => !ERAS.includes(e2));
+    if(missing.length){
+      ERAS.push(...missing);
+      state.eras.add(...missing);
+      buildSidebar();
+    }
     const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0)}));
     const jad = {};
     edges.forEach(e => {
@@ -1842,7 +2009,7 @@ function buildNoteChips(){
 function updateStats(vis, edg){
   const votes = vis.reduce((s,p) => s+p.votes, 0);
   document.getElementById('stats').textContent =
-    `${vis.length} perfumes · ${edg.length} edges · ${votes.toLocaleString('en-US')} votes`;
+    `${vis.length.toLocaleString('en-US')} perfumes · ${edg.length.toLocaleString('en-US')} edges · ${votes.toLocaleString('en-US')} votes`;
 }
 function rescueFocusTopCluster(){
   if(state.view !== 'cloud' || !CLUSTERS) return;
@@ -1867,7 +2034,7 @@ function updateEmptyHint(){
   el.textContent = '';
   const msg = document.createElement('div');
   msg.textContent = notes
-    ? state.noteCount.toLocaleString('en-US') + ' of 140,228 perfumes match your notes filter — none are in the top-500-per-direction focus graph.'
+    ? state.noteCount.toLocaleString('en-US') + ' of ' + (SNAP_ROWS || 140228).toLocaleString('en-US') + ' perfumes match your notes filter — none are in the top-500-per-direction focus graph.'
     : 'No perfumes match the current filters.';
   el.appendChild(msg);
   if(notes && cloudStatus !== 'error'){
@@ -1879,8 +2046,9 @@ function updateEmptyHint(){
   el.style.display = 'block';
 }
 function applyFilters(){
+  pokeDrift();
   if(state.view === 'cloud'){
-    if(cloudStatus === 'ready'){ drawCloud(); buildLegendCloud(); }
+    if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
     return;
   }
   const vis = visiblePerfumes();
@@ -1891,7 +2059,12 @@ function applyFilters(){
   renderTable();
   updateEmptyHint();
 }
-document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim(); applyFilters(); });
+let qDebounce = null;
+document.getElementById('q').addEventListener('input', e => {
+  const v = e.target.value;
+  clearTimeout(qDebounce);                          // one rebuild per pause, not per keystroke
+  qDebounce = setTimeout(() => { state.q = v.trim().toLowerCase(); applyFilters(); }, 220);
+});
 let noteDebounce = null;
 document.getElementById('noteQ').addEventListener('input', () => {
   // manual typing switches to free-text mode: chip selection is dropped
@@ -1923,6 +2096,7 @@ document.getElementById('resetAll').onclick = () => {
   cloudSelected = null; cloudHover = null;
   state.dirs = new Set(DIR_ORDER);
   state.genders = new Set(GENDERS);
+  ERAS.length = 0; ERAS.push(...BASE_ERAS);        // drop dynamic decades added by a note filter
   state.eras = new Set(ERAS);
   document.getElementById('q').value = '';
   document.getElementById('minV').value = 2;
@@ -1943,9 +2117,13 @@ function setView(v){
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
   document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
   canvas.style.visibility = v==='table' ? 'hidden' : 'visible';
-  document.getElementById('hint').textContent =
+  const hintEl = document.getElementById('hint');
+  hintEl.textContent =
     v==='cloud' ? 'wheel — zoom · drag — pan · click — details · ⤢ — fit · filters apply to the cloud too'
     : 'wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit';
+  hintEl.style.opacity = '1';                        // fade out so it never covers a cluster
+  clearTimeout(hintEl._fade);
+  hintEl._fade = setTimeout(() => { hintEl.style.opacity = '0'; }, 8000);
   buildSidebar();
   if(v==='cloud'){
     ensureCloud(() => { if(state.view==='cloud'){ buildLegendCloud(); if(!cloudFitted){ fitCloud(); cloudFitted = true; } } });
@@ -1977,7 +2155,11 @@ function applyTheme(t, save){
 }
 document.getElementById('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-document.getElementById('navBack').onclick = () => history.back();
+document.getElementById('menuBtn').onclick = () =>
+  document.getElementById('sidebar').classList.toggle('open');
+document.getElementById('navBack').onclick = function(){
+  if(history.length > 1) history.back(); else location.href = '/';
+};
 
 // ---------- init ----------
 buildSidebar();
@@ -1987,9 +2169,13 @@ driftLoop();
 let savedTheme = 'dark';
 try{ savedTheme = localStorage.getItem('pgTheme') || 'dark'; }catch(e){}
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
-// Cloud tab needs graph_server.py (serves /api/cloud). In a static context the
+// Cloud tab + corpus size come from /api/snapshot. In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
-fetch('/api/snapshot').then(r => { if(r.ok) document.getElementById('tabCloud').style.display=''; }).catch(() => {});
+fetch('/api/snapshot').then(r => r.ok ? r.json() : null).then(d => {
+  if(!d) return;
+  document.getElementById('tabCloud').style.display = '';
+  if(d.rows){ SNAP_ROWS = d.rows; buildSidebar(); }
+}).catch(() => {});
 buildNoteChips();
 </script>
 </body>

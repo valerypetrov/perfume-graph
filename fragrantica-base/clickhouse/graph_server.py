@@ -39,6 +39,10 @@ import socketserver
 import json
 import gzip
 import csv
+import hashlib
+import math
+import struct
+import zlib
 import io
 import subprocess
 import time
@@ -75,8 +79,59 @@ def ch(sql):
     return [json.loads(l) for l in out.splitlines() if l.strip()]
 
 
+def _wilson(up, down):
+    """Wilson lower bound of up/(up+down) at z=1.96. Ranks 'smells like' edges
+    by confident agreement: down-votes drag the score down instead of adding
+    to it (review P1 — raw up+down counted hostility as similarity)."""
+    n = up + down
+    if n <= 0:
+        return 0.0
+    p = up / n
+    z = 1.96
+    return max(0.0, (p + z * z / (2 * n)
+                     - z * math.sqrt((p * (1 - p) + z * z / (4 * n)) / n))
+                    / (1 + z * z / n))
+
+
+# Review P2: (have+had)/rating_votes >= 0.6 separates real top-rated entries
+# (measured 1.4-2.7) from troll-voted novelties (0.22-0.37). Applied to rating
+# sorts and leaderboards only.
+_TROLL_GATE = ("ifNull(rating_votes,0) >= 1 AND "
+               "10 * (ifNull(have,0) + ifNull(had,0)) >= 6 * ifNull(rating_votes,0)")
+
+
+def _make_favicon():
+    """16x16 PNG: teal disc, pink centre — the app palette, no external asset."""
+    rows = []
+    for y in range(16):
+        row = b''
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            r = (dx * dx + dy * dy) ** 0.5
+            if r <= 3.4:
+                row += bytes((224, 122, 155, 255))
+            elif r <= 7.4:
+                row += bytes((95, 179, 179, 255))
+            else:
+                row += bytes((0, 0, 0, 0))
+        rows.append(b'\x00' + row)
+    raw = b''.join(rows)
+
+    def chunk(tag, data):
+        c = tag + data
+        return (struct.pack('>I', len(data)) + c
+                + struct.pack('>I', zlib.crc32(c) & 0xFFFFFFFF))
+
+    return (b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('>IIBBBBB', 16, 16, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+FAVICON_PNG = _make_favicon()
+
+
 # ---- force-graph queries (mirror build_base_graph.py; SNAP_SQL uses DateTime) ----
-TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, family_norm AS family, url,
+TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, family_norm AS family,
        arrayStringConcat(perfumers, '; ') perfumers,
        arrayStringConcat(top_notes, ', ') top,
        arrayStringConcat(middle_notes, ', ') mid,
@@ -85,8 +140,7 @@ TOP_COLS = """id, brand, name, ifNull(year,0) year, gender, direction dir, famil
        arrayStringConcat(accords, ', ') acc,
        rating_avg rating, ifNull(rating_votes,0) rvotes,
        ifNull(have,0) have, ifNull(had,0) had, ifNull(want,0) want,
-       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
-       substringUTF8(description,1,220) descr"""
+       ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes"""
 
 TOP_SEL = f"""
 SELECT {TOP_COLS}
@@ -110,9 +164,10 @@ SELECT s.id, s.similar_id, s.up_votes AS up, s.down_votes AS down
 FROM fragrance_similar s
 WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
   AND s.kind = 'reminds' AND s.up_votes + s.down_votes >= 2
+ORDER BY s.id, s.similar_id
 """
 
-SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
+SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d, count() n FROM fragrances"
 
 # Top-24 dominant accords corpus-wide — must match build_base_graph.py's
 # ACCORD_TOP_SQL exactly (same ORDER BY tie-break) so cloud indices line up
@@ -137,8 +192,8 @@ FROM fragrances
 # deduplicated to the strongest vote count per pair — powers LOD edge drawing.
 EDGE_ALL_SQL = """
 SELECT least(id, similar_id) AS a, greatest(id, similar_id) AS b,
-       max(up_votes + down_votes) AS v,
-       argMax(down_votes, up_votes + down_votes) AS down
+       max(up_votes) AS v,
+       argMax(down_votes, (up_votes, -id)) AS down
 FROM fragrance_similar
 WHERE kind = 'reminds' AND up_votes + down_votes >= 2
 GROUP BY a, b
@@ -209,35 +264,35 @@ def build_note_perfumes(q, sel=None):
     """Force-format payload (nodes/edges/urls) for note matches, top DYN_MAX by votes."""
     where = note_match_notes(sel) if sel else note_match_sql(q)
     if not where:
-        return {'nodes': [], 'edges': [], 'urls': {}, 'total': 0, 'capped': False}
+        return {'nodes': [], 'edges': [], 'total': 0, 'capped': False}
     total = ch(f"SELECT count() AS c FROM fragrances WHERE {where}")[0]['c']
     ids = [r['id'] for r in ch(
         f"SELECT id FROM fragrances WHERE {where}"
         f" ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id LIMIT {DYN_MAX}")]
     if not ids:
-        return {'nodes': [], 'edges': [], 'urls': {}, 'total': total, 'capped': total > DYN_MAX}
+        return {'nodes': [], 'edges': [], 'total': total, 'capped': total > DYN_MAX}
     idlist = ','.join(str(i) for i in ids)
     pos = {pid: k for k, pid in enumerate(ids)}
-    nodes, urls = [], {}
+    nodes = []
     for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
-        urls[str(r['id'])] = r['url']
         nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
-                      r['votes'], r['descr']])
+                      r['votes']])
     best = {}
     for e in ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down FROM fragrance_similar"
                 f" WHERE id IN ({idlist}) AND similar_id IN ({idlist})"
-                f" AND kind = 'reminds' AND up_votes + down_votes >= 2"):
+                f" AND kind = 'reminds' AND up_votes + down_votes >= 2"
+                f" ORDER BY id, similar_id"):
         a, b = pos.get(e['id']), pos.get(e['similar_id'])
         if a is None or b is None or a == b:
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
             best[key] = (e['up'], e['down'])
     return {'nodes': nodes, 'edges': [[a, b, up, down] for (a, b), (up, down) in best.items()],
-            'urls': urls, 'total': total, 'capped': total > DYN_MAX}
+            'total': total, 'capped': total > DYN_MAX}
 
 
 def get_neighbors(pid):
@@ -252,29 +307,28 @@ def get_neighbors(pid):
         if other == pid:
             continue
         cur = best.get(other)
-        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
             best[other] = (e['up'], e['down'])
     total = len(best)
-    items = sorted(best.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:30]
+    items = sorted(best.items(), key=lambda kv: (-_wilson(*kv[1]), kv[0]))[:30]
     if not items:
-        return {'nodes': [], 'edges': [], 'urls': {}, 'total': 0}
+        return {'nodes': [], 'edges': [], 'total': 0}
     idlist = ','.join(str(i) for i, _ in items)
-    nodes, urls = [], {}
+    nodes = []
     for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
-        urls[str(r['id'])] = r['url']
         nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
-                      r['votes'], r['descr']])
+                      r['votes']])
     edges = [[pid, i, up, down] for i, (up, down) in items]
-    return {'nodes': nodes, 'edges': edges, 'urls': urls, 'total': total}
+    return {'nodes': nodes, 'edges': edges, 'total': total}
 
 
 def _node_row(r):
     return [r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
             r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
             r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
-            r['votes'], r['descr']]
+            r['votes']]
 
 
 def get_random_perfume():
@@ -286,7 +340,7 @@ def get_random_perfume():
     if not rows:
         return {'node': None}
     r = rows[0]
-    return {'node': _node_row(r), 'url': r['url']}
+    return {'node': _node_row(r)}
 
 
 def get_similar_batch(ids):
@@ -296,22 +350,25 @@ def get_similar_batch(ids):
     if not ids:
         return {}
     idlist = ','.join(map(str, ids))
-    rows = ch(f"SELECT id, similar_id, up_votes + down_votes AS v FROM fragrance_similar"
+    rows = ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down"
+              f" FROM fragrance_similar"
               f" WHERE kind = 'reminds' AND up_votes + down_votes >= 2"
               f" AND (id IN ({idlist}) OR similar_id IN ({idlist}))")
     best = {i: {} for i in ids}
     for e in rows:
-        a, b, v = e['id'], e['similar_id'], e['v']
+        a, b = e['id'], e['similar_id']
         if a == b:
             continue
-        if a in best and (b not in best[a] or v > best[a][b]):
-            best[a][b] = v
-        if b in best and (a not in best[b] or v > best[b][a]):
-            best[b][a] = v
+        pair = (e['up'], e['down'])
+        if a in best and (b not in best[a] or pair > best[a][b]):
+            best[a][b] = pair
+        if b in best and (a not in best[b] or pair > best[b][a]):
+            best[b][a] = pair
     out, need = {}, set()
     for i, nbrs in best.items():
-        top = sorted(nbrs.items(), key=lambda kv: -kv[1])[:4]
-        out[str(i)] = [[n, v] for n, v in top]
+        # Wilson-ranked (P1); the number shown stays the total vote count
+        top = sorted(nbrs.items(), key=lambda kv: (-_wilson(*kv[1]), kv[0]))[:4]
+        out[str(i)] = [[n, u + d] for n, (u, d) in top]
         need.update(n for n, _ in top)
     names = {}
     if need:
@@ -327,14 +384,13 @@ def get_similar_batch(ids):
 def lookup_perfume(q):
     """Top-5 corpus-wide matches for the graph search fallback."""
     if not q:
-        return {'nodes': [], 'urls': {}}
+        return {'nodes': []}
     h = q.encode('utf-8').hex()
     rows = ch("SELECT " + TOP_COLS + " FROM fragrances"
               f" WHERE positionCaseInsensitive(brand, unhex('{h}')) > 0"
               f"    OR positionCaseInsensitive(name, unhex('{h}')) > 0"
               " ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
-    return {'nodes': [_node_row(r) for r in rows],
-            'urls': {str(r['id']): r['url'] for r in rows}}
+    return {'nodes': [_node_row(r) for r in rows]}
 
 
 def build_force():
@@ -342,14 +398,13 @@ def build_force():
     rows = ch(TOP_SEL)
     erows = ch(EDGE_SQL)
     snap = ch(SNAP_SQL)[0]['d']
-    idx, nodes, urls = {}, [], {}
+    idx, nodes = {}, []
     for r in rows:
         idx[r['id']] = len(nodes)
         nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
-                      r['votes'], r['descr']])
-        urls[str(r['id'])] = r['url']
+                      r['votes']])
     best = {}
     for e in erows:
         a, b = idx.get(e['id']), idx.get(e['similar_id'])
@@ -357,21 +412,21 @@ def build_force():
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
             best[key] = (e['up'], e['down'])
     per_node = {}
     for (a, b), (up, down) in best.items():
         for x, y in ((a, b), (b, a)):
-            per_node.setdefault(x, []).append((up + down, y, up, down))
+            per_node.setdefault(x, []).append((up, down, y))
     edges, seen = [], set()
     for x in per_node:
-        for v, y, up, down in sorted(per_node[x], reverse=True)[:8]:
+        for up, down, y in sorted(per_node[x], key=lambda t: (-_wilson(t[0], t[1]), t[2]))[:8]:
             key = (min(x, y), max(x, y))
             if key in seen:
                 continue
             seen.add(key)
             edges.append([x, y, up, down])
-    return {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap,
+    return {'nodes': nodes, 'edges': edges, 'built': snap,
             'accordOrder': ACCORD_ORDER}
 
 
@@ -496,6 +551,8 @@ def search_clauses(p):
         op = '=' if (p.get('daypart_not') or ['0'])[0] == '1' else '>'
         w.append(f"daypart['{dp}'] {op} 0")
     ymin, ymax = (p.get('ymin') or [''])[0], (p.get('ymax') or [''])[0]
+    if _dig(ymin) and _dig(ymax) and int(ymin) > int(ymax):
+        ymin, ymax = ymax, ymin
     if _dig(ymin):
         w.append(f"year >= {int(ymin)}")
     if _dig(ymax):
@@ -560,6 +617,8 @@ def build_result_stats(p):
 def build_search(p):
     w = search_clauses(p)
     sort_key = (p.get('sort') or ['rating'])[0]
+    if sort_key == 'rating':
+        w.append(_TROLL_GATE)
     lim = (p.get('limit') or ['24'])[0]
     limit = min(int(lim), 60) if _dig(lim) else 24
     off = (p.get('offset') or [''])[0]
@@ -661,6 +720,19 @@ def build_opinion_phrases(kind, limit=16):
     return ch(f"SELECT text AS t, count() AS c, sum(up_votes) AS u, sum(down_votes) AS d"
               f" FROM perfume_opinions WHERE kind = '{kind}' GROUP BY text"
               f" ORDER BY c DESC, u DESC LIMIT {int(limit)}")
+
+
+def get_desc(pid):
+    """Full description + canonical URL for one perfume. The graph payload
+    ships neither (review P9); the details panel fetches this when a node is
+    opened — and it is the complete text, not the old 220-char stub."""
+    if not _dig(str(pid).strip()):
+        return None
+    rows = ch(f"SELECT url, ifNull(description,'') AS description"
+              f" FROM fragrances WHERE id = {int(pid)}")
+    if not rows:
+        return None
+    return {'url': rows[0]['url'], 'desc': rows[0]['description']}
 
 
 def build_perfumer(name):
@@ -780,6 +852,8 @@ def build_csv(p):
     """Same clauses/sort as /api/search, up to 10 000 rows, as CSV text."""
     w = search_clauses(p)
     sort_key = (p.get('sort') or ['rating'])[0]
+    if sort_key == 'rating':
+        w.append(_TROLL_GATE)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
     if sort_key == 'loved':
@@ -792,11 +866,16 @@ def build_csv(p):
     if rows:
         wr.writerow(list(rows[0].keys()))
         for r in rows:
-            # keep the export line-based: strip CR/LF inside free-text fields
-            wr.writerow(['' if v is None else
-                         (v.replace('\r', ' ').replace('\n', ' ')
-                          if isinstance(v, str) else v)
-                         for v in r.values()])
+            # keep the export line-based: strip CR/LF inside free-text fields;
+            # prefix formula-leading characters so spreadsheets treat them as text
+            def _cell(v):
+                if v is None:
+                    return ''
+                if isinstance(v, str):
+                    s = v.replace('\r', ' ').replace('\n', ' ')
+                    return "'" + s if s[:1] in ('=', '+', '-', '@') else s
+                return v
+            wr.writerow([_cell(v) for v in r.values()])
     return buf.getvalue()
 
 
@@ -852,13 +931,17 @@ def build_analytics():
     gems = ch("SELECT id, brand, name, round(" + _SHRUNK + ",2) AS bayes,"
               " round(rating_avg,2) AS rating, ifNull(rating_votes,0) AS votes"
               " FROM fragrances WHERE ifNull(rating_votes,0) BETWEEN 15 AND 400"
-              "  AND ifNull(rating_avg,0) >= 4.0"
+              "  AND ifNull(rating_avg,0) >= 4.0 AND " + _TROLL_GATE +
+              "  AND brand NOT IN (SELECT brand FROM (SELECT brand,"
+              "   sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v FROM fragrances"
+              "   GROUP BY brand ORDER BY v DESC LIMIT 25))"
               " ORDER BY bayes DESC, votes DESC LIMIT 20")
     beasts = ch("SELECT id, brand, name, round(longevity_avg,2) AS lng,"
                 " round(sillage_avg,2) AS sil, round(rating_avg,2) AS rating,"
                 " ifNull(rating_votes,0) AS votes"
                 " FROM fragrances WHERE longevity_avg >= 4.0 AND sillage_avg >= 3.2"
                 "  AND ifNull(rating_votes,0) >= 50 AND ifNull(rating_avg,0) >= 4.0"
+                "  AND " + _TROLL_GATE +
                 " ORDER BY (longevity_avg + sillage_avg) DESC, rating_votes DESC LIMIT 20")
     noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
                " round(avg(rating_avg),2) AS avg_rating, sum(ifNull(rating_votes,0)) AS votes"
@@ -899,17 +982,28 @@ def cached(key, fn):
     return val
 
 
+_force_cache = None  # (etag, html, tpl_mtime)
+
+
 def get_force_html():
+    global _force_cache
+    mtime = os.path.getmtime(TPL)
+    if _force_cache and _force_cache[2] == mtime:
+        return _force_cache[0], _force_cache[1]
     tpl = open(TPL, encoding='utf-8').read()
     payload = cached('force', build_force)
-    return tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
-                                               separators=(',', ':'))).encode('utf-8')
+    html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
+                                              separators=(',', ':'))).encode('utf-8')
+    etag = '"' + hashlib.sha1(html).hexdigest()[:20] + '"'
+    _force_cache = (etag, html, mtime)
+    return etag, html
 
 
 def get_cloud_gz():
     def _build():
-        return gzip.compress(json.dumps(build_cloud(), ensure_ascii=False,
-                                         separators=(',', ':')).encode('utf-8'), 6)
+        raw = gzip.compress(json.dumps(build_cloud(), ensure_ascii=False,
+                                        separators=(',', ':')).encode('utf-8'), 6)
+        return '"' + hashlib.md5(raw).hexdigest()[:20] + '"', raw
     return cached('cloud_gz', _build)
 
 
@@ -972,6 +1066,8 @@ def get_perfume(pid):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
     def _send(self, code, body, ctype='application/json', gzipped=False, headers=None):
         if isinstance(body, str):
             body = body.encode('utf-8')
@@ -980,12 +1076,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not gzipped and len(body) > 1024 and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
             body = gzip.compress(body, 6)
             gzipped = True
+        headers = dict(headers or {})
+        etag = headers.pop('ETag', None)
+        cache = headers.pop('Cache-Control', 'no-store')
+        if etag and (self.headers.get('If-None-Match') or '') == etag:
+            self.send_response(304)
+            self.send_header('ETag', etag)
+            self.end_headers()
+            return
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Cache-Control', 'no-store')
-        for k, v in (headers or {}).items():
+        self.send_header('Cache-Control', cache)
+        if etag:
+            self.send_header('ETag', etag)
+        for k, v in headers.items():
             self.send_header(k, v)
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
@@ -997,9 +1102,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         try:
             if path in ('/', '/index.html', '/base-graph.html'):
-                self._send(200, get_force_html(), 'text/html; charset=utf-8')
+                etag, html = get_force_html()
+                self._send(200, html, 'text/html; charset=utf-8',
+                           headers={'ETag': etag, 'Cache-Control': 'public, max-age=300'})
             elif path == '/api/cloud':
-                self._send(200, get_cloud_gz(), gzipped=True)
+                etag, body = get_cloud_gz()
+                self._send(200, body, gzipped=True,
+                           headers={'ETag': etag, 'Cache-Control': 'public, max-age=3600'})
             elif path == '/api/notes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 all_notes = (qs.get('all') or ['0'])[0] == '1'
@@ -1065,12 +1174,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/desc':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                d = get_desc((qs.get('id') or [''])[0])
+                if d is None:
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                else:
+                    self._send(200, json.dumps(d, ensure_ascii=False),
+                               headers={'Cache-Control': 'public, max-age=86400'})
             elif path == '/api/opinion_phrases':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 kind = (qs.get('kind') or ['pros'])[0]
-                self._send(200, json.dumps(
-                    _bounded('op:' + kind, TTL, lambda: build_opinion_phrases(kind)),
-                    ensure_ascii=False))
+                if kind not in ('pros', 'cons'):
+                    self._send(400, json.dumps({'error': "kind must be 'pros' or 'cons'"}))
+                else:
+                    self._send(200, json.dumps(
+                        _bounded('op:' + kind, TTL, lambda: build_opinion_phrases(kind)),
+                        ensure_ascii=False))
             elif path == '/api/perfumer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 name = (qs.get('name') or [''])[0].strip()[:60]
@@ -1118,6 +1238,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(
                         _bounded('pth:%d:%d' % (lo, hi), TTL,
                                  lambda: build_path(lo, hi)), ensure_ascii=False))
+            elif path == '/favicon.ico':
+                self._send(200, FAVICON_PNG, 'image/png',
+                           headers={'Cache-Control': 'public, max-age=86400'})
             elif path == '/api/health':
                 t0 = time.time()
                 try:
@@ -1129,8 +1252,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     'ok': ok, 'rows': n, 'db_ms': int((time.time() - t0) * 1000),
                     'uptime_s': int(time.time() - START_TS), 'error': err}))
             elif path == '/api/snapshot':
-                snap = cached('snap', lambda: ch(SNAP_SQL)[0]['d'])
-                self._send(200, json.dumps({'built': snap}))
+                sn = cached('snap', lambda: ch(SNAP_SQL)[0])
+                self._send(200, json.dumps({'built': sn['d'], 'rows': sn['n']}),
+                           headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
+                                    'Cache-Control': 'public, max-age=3600'})
             elif path == '/api/refresh':
                 with _cache_lock:
                     _cache.clear()

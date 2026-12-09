@@ -54,7 +54,22 @@ SELECT s.id, s.similar_id, s.up_votes AS up, s.down_votes AS down
 FROM fragrance_similar s
 WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
   AND s.kind = 'reminds' AND s.up_votes + s.down_votes >= 2
+ORDER BY s.id, s.similar_id
 """
+
+
+def _wilson(up, down):
+    """Wilson lower bound of up/(up+down) at z=1.96 — ranks 'smells like'
+    edges by confident agreement (review P1; mirrors graph_server.py)."""
+    import math
+    n = up + down
+    if n <= 0:
+        return 0.0
+    p = up / n
+    z = 1.96
+    return max(0.0, (p + z * z / (2 * n)
+                     - z * math.sqrt((p * (1 - p) + z * z / (4 * n)) / n))
+                    / (1 + z * z / n))
 
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
 
@@ -95,18 +110,18 @@ def main():
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or e['up'] + e['down'] > cur[0] + cur[1]:
+        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
             best[key] = (e['up'], e['down'])
     # top-8 per node by votes
     per_node = {}
     for (a, b), (up, down) in best.items():
         for x, y in ((a, b), (b, a)):
             lst = per_node.setdefault(x, [])
-            lst.append((up + down, y, up, down))
+            lst.append((up, down, y))
     edges = []
     seen = set()
     for x in per_node:
-        for v, y, up, down in sorted(per_node[x], reverse=True)[:8]:
+        for up, down, y in sorted(per_node[x], key=lambda t: (-_wilson(t[0], t[1]), t[2]))[:8]:
             key = (min(x, y), max(x, y))
             if key in seen:
                 continue
