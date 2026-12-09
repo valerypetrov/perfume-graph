@@ -181,6 +181,11 @@ WHERE s.id IN ({TOP_IDS_SQL}) AND s.similar_id IN ({TOP_IDS_SQL})
 ORDER BY s.id, s.similar_id
 """
 
+SPACE_SQL = f"""
+SELECT id, accords, arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS notes
+FROM fragrances WHERE id IN ({TOP_IDS_SQL})
+"""
+
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d, count() n FROM fragrances"
 
 # Top-24 dominant accords corpus-wide — must match build_base_graph.py's
@@ -407,8 +412,40 @@ def lookup_perfume(q):
     return {'nodes': [_node_row(r) for r in rows]}
 
 
+def cooc_edges(id2idx, rows, field, topk=6):
+    """Undirected co-occurrence edges among the top-4500 nodes — must match
+    build_base_graph.py's cooc_edges exactly (same idf + sort) so the served
+    page and the static artifact render identical Accords/Notes spaces."""
+    import math
+    n_nodes = len(id2idx)
+    inv, elems = {}, {}
+    for r in rows:
+        i = id2idx.get(r['id'])
+        if i is None:
+            continue
+        es = list(dict.fromkeys(e for e in (r[field] or []) if e))
+        elems[i] = es
+        for e in es:
+            inv.setdefault(e, []).append(i)
+    idf = {e: math.log(n_nodes / (1 + len(v))) for e, v in inv.items()}
+    best = {}
+    for i, es in elems.items():
+        cand = {}
+        for e in es:
+            w = idf[e]
+            for j in inv[e]:
+                if j != i:
+                    cand[j] = cand.get(j, 0.0) + w
+        for j, sc in sorted(cand.items(), key=lambda t: (-t[1], t[0]))[:topk]:
+            key = (min(i, j), max(i, j))
+            if sc > best.get(key, 0.0):
+                best[key] = sc
+    return [[a, b, round(sc, 2)] for (a, b), sc in
+            sorted(best.items(), key=lambda t: (-t[1], t[0][0], t[0][1]))]
+
+
 def build_force():
-    """Return the force-graph payload {nodes, edges, urls, built}."""
+    """Return the force-graph payload {nodes, edges, edgesAcc, edgesNote, built}."""
     rows = ch(TOP_SEL)
     erows = ch(EDGE_SQL)
     snap = ch(SNAP_SQL)[0]['d']
@@ -440,7 +477,11 @@ def build_force():
                 continue
             seen.add(key)
             edges.append([x, y, up, down])
-    return {'nodes': nodes, 'edges': edges, 'built': snap,
+    srows = ch(SPACE_SQL)
+    edges_acc = cooc_edges(idx, srows, 'accords')
+    edges_note = cooc_edges(idx, srows, 'notes')
+    return {'nodes': nodes, 'edges': edges, 'edgesAcc': edges_acc,
+            'edgesNote': edges_note, 'built': snap,
             'accordOrder': ACCORD_ORDER}
 
 

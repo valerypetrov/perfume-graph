@@ -2,7 +2,9 @@
 """ClickHouse (fragrantica) -> self-contained base-graph.html.
 
 Pulls the top-500 perfumes by community votes in each of the 9 directions,
-plus "smells like" edges (votes >= 2, top-8 per perfume), deposits them into
+plus "smells like" edges (votes >= 2, top-8 per perfume) and co-occurrence
+edge layers for the Accords / Notes graph spaces (IDF-weighted, top-6 per
+perfume), deposits them into
 base-graph-template.html (the __DATA__ placeholder), writes
 clickhouse/base-graph.html and a copy into perfume-graph-dist/.
 """
@@ -71,6 +73,11 @@ def _wilson(up, down):
                      - z * math.sqrt((p * (1 - p) + z * z / (4 * n)) / n))
                     / (1 + z * z / n))
 
+SPACE_SQL = f"""
+SELECT id, accords, arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS notes
+FROM fragrances WHERE id IN ({TOP_IDS_SQL})
+"""
+
 SNAP_SQL = "SELECT formatDateTime(max(scraped_at), '%Y-%m-%d') d FROM fragrances"
 
 # Top-24 dominant accords corpus-wide — shared with graph_server.py so the
@@ -80,6 +87,38 @@ SELECT arrayElement(accords,1) AS a, count() AS c
 FROM fragrances WHERE length(accords) > 0
 GROUP BY a ORDER BY c DESC, a ASC LIMIT 24
 """
+
+def cooc_edges(id2idx, rows, field, topk=6):
+    """Undirected co-occurrence edges among the selected nodes: per perfume the
+    top-k neighbours by IDF-weighted shared-element count (rare elements weigh
+    more). Deterministic: final sort by (-score, a, b)."""
+    import math
+    n_nodes = len(id2idx)
+    inv, elems = {}, {}
+    for r in rows:
+        i = id2idx.get(r['id'])
+        if i is None:
+            continue
+        es = list(dict.fromkeys(e for e in (r[field] or []) if e))
+        elems[i] = es
+        for e in es:
+            inv.setdefault(e, []).append(i)
+    idf = {e: math.log(n_nodes / (1 + len(v))) for e, v in inv.items()}
+    best = {}
+    for i, es in elems.items():
+        cand = {}
+        for e in es:
+            w = idf[e]
+            for j in inv[e]:
+                if j != i:
+                    cand[j] = cand.get(j, 0.0) + w
+        for j, sc in sorted(cand.items(), key=lambda t: (-t[1], t[0]))[:topk]:
+            key = (min(i, j), max(i, j))
+            if sc > best.get(key, 0.0):
+                best[key] = sc
+    return [[a, b, round(sc, 2)] for (a, b), sc in
+            sorted(best.items(), key=lambda t: (-t[1], t[0][0], t[0][1]))]
+
 
 def main():
     print('extracting nodes...')
@@ -128,8 +167,15 @@ def main():
             seen.add(key)
             edges.append([x, y, up, down])
 
+    print('extracting space edges (accords/notes)...')
+    srows = ch(SPACE_SQL)
+    edges_acc = cooc_edges(idx, srows, 'accords')
+    edges_note = cooc_edges(idx, srows, 'notes')
+    print('acc edges:', len(edges_acc), '| note edges:', len(edges_note))
+
     accord_order = [r['a'] for r in ch(ACCORD_TOP_SQL)]
-    payload = {'nodes': nodes, 'edges': edges, 'urls': urls, 'built': snap,
+    payload = {'nodes': nodes, 'edges': edges, 'edgesAcc': edges_acc,
+               'edgesNote': edges_note, 'urls': urls, 'built': snap,
                'accordOrder': accord_order}
     tpl = open(TPL).read()
     # inline the shared shell so the artifact stays self-contained (offline-openable)
@@ -146,7 +192,7 @@ def main():
 
     dc = Counter(r['dir'] for r in rows)
     top5 = sorted(rows, key=lambda r: -r['votes'])[:5]
-    print(f'OK: {len(nodes)} nodes, {len(edges)} edges, snapshot {snap}')
+    print(f'OK: {len(nodes)} nodes, {len(edges)} sim + {len(edges_acc)} acc + {len(edges_note)} note edges, snapshot {snap}')
     print('per direction:', dict(dc.most_common()))
     print('top-5 by votes:', [(r['brand'], r['name'], r['votes']) for r in top5])
     print(f'html size: {len(html)//1024} KB')

@@ -129,6 +129,8 @@ tr.sel td{background:var(--row-sel)}
       <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
+      <div class="lbl">Graph space</div>
+      <div class="chips" id="spaceChips" title="Edge layer: community votes, shared accords, or shared notes"></div>
       <div class="lbl">Direction</div>
       <div class="chips" id="dirChips"></div>
       <div class="lbl">Gender</div>
@@ -249,10 +251,19 @@ const PERF = DATA.nodes.map(n => ({
 }));
 const EDGES = DATA.edges.map(e => ({a:DATA.nodes[e[0]][0], b:DATA.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0)}));
 const byId = {}; PERF.forEach(p => byId[p.id] = p);
-const adj = {}; EDGES.forEach(e => {
-  (adj[e.a]=adj[e.a]||[]).push(e); (adj[e.b]=adj[e.b]||[]).push(e);
-});
-function srcAdj(){ return state.dyn ? state.dyn.adj : adj; }
+// Graph spaces: sim = community "smells like" votes; acc/note = co-occurrence
+// edges computed at build time (IDF-weighted shared elements, top-6 per perfume).
+const mapSpaceEdges = arr => (arr||[]).map(e => ({a:DATA.nodes[e[0]][0], b:DATA.nodes[e[1]][0], up:0, down:0, v:e[2]}));
+const EDGES_ACC = mapSpaceEdges(DATA.edgesAcc);
+const EDGES_NOTE = mapSpaceEdges(DATA.edgesNote);
+const buildAdjMap = list => { const m = {}; list.forEach(e => { (m[e.a]=m[e.a]||[]).push(e); (m[e.b]=m[e.b]||[]).push(e); }); return m; };
+const adj = buildAdjMap(EDGES);
+const ADJ_ACC = buildAdjMap(EDGES_ACC);
+const ADJ_NOTE = buildAdjMap(EDGES_NOTE);
+// The note filter (dyn) is reminds-based, so it always renders the sim space.
+function effSpace(){ return state.dyn ? 'sim' : state.space; }
+function baseAdj(){ const sp = effSpace(); return sp === 'acc' ? ADJ_ACC : sp === 'note' ? ADJ_NOTE : adj; }
+function srcAdj(){ return state.dyn ? state.dyn.adj : baseAdj(); }
 // dominant-accord palette (B6): top-24 accords corpus-wide, golden-angle hues.
 // accordOrder comes from the build; the cloud payload maps accords to indices.
 const ACCORD_ORDER = DATA.accordOrder || [];
@@ -267,7 +278,7 @@ const GENDERS = ['female','male','unisex'].filter(g => PERF.some(p => p.gender =
 let SNAP_ROWS = 0;                         // corpus size from /api/snapshot (0 until loaded)
 const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
-  minV:2, colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
+  minV:2, space:'sim', colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
   sortKey:'votes', sortDir:-1,
   noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null
 };
@@ -322,7 +333,10 @@ function visiblePerfumes(){
 }
 function visibleEdges(visIds){
   const s = new Set(visIds);
-  return (state.dyn ? state.dyn.edges : EDGES).filter(e => s.has(e.a) && s.has(e.b) && e.v >= state.minV);
+  const sp = effSpace();
+  const list = state.dyn ? state.dyn.edges : (sp === 'acc' ? EDGES_ACC : sp === 'note' ? EDGES_NOTE : EDGES);
+  // minV is a vote threshold — only meaningful for the vote-based sim space.
+  return list.filter(e => s.has(e.a) && s.has(e.b) && (sp === 'sim' ? e.v >= state.minV : true));
 }
 function nodeR(p){ return Math.max(3, Math.min(15, 2.2 + Math.sqrt(p.votes)*0.085)); }
 function brandColor(b){
@@ -382,9 +396,12 @@ function buildSidebar(){
   eraRender._title = e2 => e2 === '—' ? 'unknown year' : '';
   buildChips('eras', ERAS, state.eras, eraRender);
   const corpus = (SNAP_ROWS || 140228).toLocaleString('en-US');
+  const spEdge = effSpace() === 'acc' ? 'Edges: shared accords (IDF-weighted, top-6 per perfume).'
+    : effSpace() === 'note' ? 'Edges: shared notes across all four pyramid tiers (IDF-weighted, top-6 per perfume).'
+    : 'Edges: "smells like" with ≥2 votes, top-8 per perfume.';
   document.getElementById('subnote').textContent = state.view === 'cloud'
     ? `All ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
-    : `Base of ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. Edges: "smells like" with ≥2 votes, top-8 per perfume.`;
+    : `Base of ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. ${spEdge}`;
 }
 function gradRow(m){
   let stops, pos, lo, mid, hi;
@@ -673,7 +690,7 @@ function draw(){
   if(focus){
     neigh.add(focus);
     // only neighbours joined by a *visible* edge (min-votes slider respected)
-    (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && e.v >= state.minV){ neigh.add(e.a); neigh.add(e.b); } });
+    (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && (effSpace() === 'sim' ? e.v >= state.minV : true)){ neigh.add(e.a); neigh.add(e.b); } });
   }
   // isolation mode: a clicked node shows ONLY its neighborhood — direct neighbors,
   // or center+hop1+hop2 with "Show 1–2 hops"; cluster hulls/labels stay as context
@@ -1591,12 +1608,50 @@ function renderPathBar(d){
 }
 
 // ---------- details ----------
+// Graph spaces: which edge layer the force graph renders. Switching rebuilds
+// the visible edge list + adjacency; the selection stays and re-isolates.
+const SPACES = [['sim','Smells like'],['acc','Accords'],['note','Notes']];
+const SPACE_TITLE = {sim:'Smells like (by votes)', acc:'Shared accords', note:'Shared notes'};
+function renderSpaceChips(){
+  const el = document.getElementById('spaceChips'); if(!el) return;
+  el.innerHTML = SPACES.map(([k,t]) => `<span class="chip" data-sp="${k}">${t}</span>`).join('');
+  el.querySelectorAll('.chip').forEach(c => {
+    c.onclick = () => { if(!(state.dyn && c.dataset.sp !== 'sim')) setSpace(c.dataset.sp); };
+  });
+  syncSpaceLock();
+}
+function syncSpaceLock(){
+  const el = document.getElementById('spaceChips'); if(!el) return;
+  const sp = effSpace(), locked = !!state.dyn;
+  el.querySelectorAll('.chip').forEach(c => {
+    const off = locked && c.dataset.sp !== 'sim';
+    c.classList.toggle('on', c.dataset.sp === sp);
+    c.style.opacity = off ? '.4' : '';
+    c.style.cursor = off ? 'not-allowed' : '';
+    if(off) c.title = 'note filter is on — reminds edges only'; else c.removeAttribute('title');
+  });
+  const mw = document.getElementById('minVWrap'); if(mw) mw.style.display = sp === 'sim' ? '' : 'none';
+}
+function setSpace(s){
+  if(state.dyn && s !== 'sim') return;
+  if(state.space === s) return;
+  state.space = s;
+  if(state.hoodHl){ state.hoodHl = null; hoodHops = 0;
+    const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
+  state.expandFit = null;
+  buildSidebar();
+  applyFilters();
+  if(state.selected != null) selectPerfume(state.selected);
+}
 function simsHtml(id){
+  const sp = effSpace();
   return (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
+      if(sp !== 'sim')
+        return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
 }
 function bindSimRows(){
@@ -1636,9 +1691,9 @@ function selectPerfume(id){
   const detUrl = (DATA.urls && DATA.urls[p.id]) || '';
   const detHref = !detUrl ? '' : (detUrl.startsWith('http') ? detUrl : 'https://www.fragrantica.com' + detUrl);
   document.getElementById('detBody').innerHTML = `
-    <div class="sec"><h3>Smells like (by votes)</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
+    <div class="sec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
-    <div class="sec"><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
+    <div class="sec"${effSpace() === 'sim' ? '' : ' style="display:none"'}><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
     <div class="sec"><button id="detHops" style="width:100%">👁 Show 1–2 hops</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
@@ -2193,7 +2248,7 @@ async function expandNode(id, btn){
     if(state.selected === id){                          // refresh "smells like" with the new edges
       const sec = document.querySelector('#detBody .sec');
       if(sec){
-        sec.innerHTML = `<h3>Smells like (by votes)</h3>${simsHtml(id)||'<p style="color:var(--muted)">—</p>'}`;
+        sec.innerHTML = `<h3>${SPACE_TITLE[effSpace()]}</h3>${simsHtml(id)||'<p style="color:var(--muted)">—</p>'}`;
         bindSimRows();
       }
     }
@@ -2344,6 +2399,7 @@ function updateEmptyHint(){
   el.style.display = 'block';
 }
 function applyFilters(){
+  syncSpaceLock();
   pokeDrift();
   if(state.view === 'cloud'){
     if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
@@ -2612,6 +2668,7 @@ document.getElementById('shareBtn').onclick = function(){
 // ---------- init ----------
 const _fromUrl = readGraphHash();          // URL state (review #1) wins over defaults
 buildSidebar();
+renderSpaceChips();
 resize();
 applyFilters();
 if(_fromUrl) applyGraphHashToUI();
