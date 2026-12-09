@@ -100,7 +100,7 @@ tr.sel td{background:var(--row-sel)}
 .tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
 .tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
 .tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;white-space:nowrap}
+  border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
 .tn-btn:hover{border-color:var(--accent)}
 </style>
 </head>
@@ -195,7 +195,7 @@ const DATA = __DATA__;
 // English labels at the display layer (data stays canonical).
 const DIR_ORDER = ['восточный','цветочный','фужерный','древесный','гурманский','кожаный','шипр','свежий','другое'];
 const DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
-const DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#a58a6f', гурманский:'#e08d6d', кожаный:'#9b5a44', шипр:'#5f8a8b', свежий:'#56b7d6', другое:'#6b7280'};
+const DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#5f8a8b', свежий:'#56b7d6', другое:'#6b7280'};
 const dirColor = d => DIR_COLOR[d] || '#6b7280';
 // continuous color scales (rating / year / community votes)
 const C_NA = '#454c57';
