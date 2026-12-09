@@ -569,7 +569,7 @@ function tick(){
   if(state.view !== 'graph'){ simRunning = false; return; }
   if(alpha < 0.015){
     simRunning = false;
-    if(state.expandFit && state.selected === state.expandFit.id) fitViewToIds(state.expandFit.ids);
+    if(state.expandFit && state.selected === state.expandFit.id) fitViewToIds(state.expandFit.ids, state.expandFit.maxK);
     state.expandFit = null;
     draw(); return;
   }
@@ -676,13 +676,13 @@ function draw(){
     (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b] && e.v >= state.minV){ neigh.add(e.a); neigh.add(e.b); } });
   }
   // isolation mode: a clicked node shows ONLY its neighborhood — direct neighbors,
-  // or center+hop1+hop2 with "Show 1–2 hops" on; Show Path keeps full context
+  // or center+hop1+hop2 with "Show 1–2 hops"; cluster hulls/labels stay as context
   const isolating = state.selected != null && !state.pathHl;
   const hoodKeep = id => { const h = state.hoodHl; return !!h && (id === h.center || h.hop1.has(id) || h.hop2.has(id)); };
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
-  // cluster hulls
-  for(const d in (isolating ? {} : byDir)){
+  // cluster hulls — drawn even while isolating: the groups are the direction context
+  for(const d in byDir){
     const arr = byDir[d];
     if(arr.length < 2) continue;
     const cx = arr.reduce((s,n) => s+n.x,0)/arr.length, cy = arr.reduce((s,n) => s+n.y,0)/arr.length;
@@ -794,7 +794,7 @@ function draw(){
   const overlaps = r => placed.some(q => !(r.x2<q.x1 || r.x1>q.x2 || r.y2<q.y1 || r.y1>q.y2));
   const cfs = Math.min(180, Math.max(17, 17/transform.k));
   ctx.font = `600 ${cfs}px -apple-system,sans-serif`;
-  for(const d in (isolating ? {} : byDir)){
+  for(const d in byDir){
     const arr = byDir[d];
     const cx = arr.reduce((s,n) => s+n.x,0)/arr.length, cy = arr.reduce((s,n) => s+n.y,0)/arr.length;
     const t = `${DIR_EN[d]||d} · ${arr.length}`;
@@ -1533,7 +1533,7 @@ function panelOffX(){
   const d = document.getElementById('details');
   return (d && d.classList.contains('open')) ? -(d.offsetWidth || 0)/2 : 0;
 }
-function fitViewToIds(ids){
+function fitViewToIds(ids, maxK){
   if(state.view !== 'graph') setView('graph');
   const ns = ids.map(i => nodeById[i]).filter(Boolean);
   if(!ns.length) return;
@@ -1542,7 +1542,7 @@ function fitViewToIds(ids){
     minX=Math.min(minX,n.x-n.r-70); maxX=Math.max(maxX,n.x+n.r+70);
     minY=Math.min(minY,n.y-n.r-70); maxY=Math.max(maxY,n.y+n.r+70);
   }
-  const k = Math.min(2.2, Math.max(0.08, Math.min(W/(maxX-minX), H/(maxY-minY))));
+  const k = Math.min(maxK || 2.2, Math.max(0.08, Math.min(W/(maxX-minX), H/(maxY-minY))));
   setCam(-((minX+maxX)/2)*k + panelOffX(), -((minY+maxY)/2)*k, k, false);
 }
 function setPathHL(d){
@@ -2187,8 +2187,8 @@ async function expandNode(id, btn){
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
     if(addedIds.length){
-      fitViewToIds([id].concat(addedIds));  // frame the new neighbors — at global zoom they are sub-pixel dots
-      state.expandFit = {id, ids: [id].concat(addedIds)};  // sim drift scatters them; re-frame when it cools
+      fitViewToIds([id].concat(addedIds), 0.85);  // frame the new neighbors; capped — a dense hood would otherwise slam to 2.2x
+      state.expandFit = {id, ids: [id].concat(addedIds), maxK: 0.85};  // sim drift scatters them; re-frame when it cools
     }
     if(state.selected === id){                          // refresh "smells like" with the new edges
       const sec = document.querySelector('#detBody .sec');
