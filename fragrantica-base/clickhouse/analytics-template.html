@@ -134,6 +134,11 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
       </div>
     </div>
   </div>
+  <div class="card" id="diffCard">
+    <h2>📈 Snapshot diff</h2>
+    <div class="hint" id="diffHint">comparing catalogue snapshots…</div>
+    <div id="diffBody"></div>
+  </div>
 </main>
 <script>
 'use strict';
@@ -291,6 +296,31 @@ fetch('/api/analytics').then(r => {
   $('err').style.display = 'block';
   $('err').textContent = 'failed to load analytics: ' + (e.message || e);
 });
+
+// review #9: snapshot diff — new releases / rising want / rating movers
+fetch('/api/snapshot_diff').then(r => r.json()).then(d => {
+  if(!d.ready){
+    const sn = (d.snapshots || []);
+    $('diffHint').textContent = sn.length
+      ? 'Catalogue holds ' + sn.length + ' snapshot' + (sn.length > 1 ? 's' : '') +
+        ' (latest ' + sn[sn.length - 1][0] + ', ' + fmt(sn[sn.length - 1][1]) + ' perfumes).' +
+        ' The diff machinery is ready — run capture_snapshot.sql after the next scrape to compare.'
+      : 'No snapshots captured yet — run capture_snapshot.sql.';
+    return;
+  }
+  $('diffHint').textContent = d.a + ' → ' + d.b + ': ' + fmt(d.new_n) + ' new releases · ' +
+    fmt(d.risers_n) + ' rising want · ' + fmt(d.gone_n) + ' gone (scrape gaps possible)';
+  const col = (title, rows) => rows.length
+    ? '<div style="flex:1;min-width:220px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">' + title + '</div>' +
+      rows.map(x => '<div style="padding:3px 0;font-size:12.5px"><a href="/search#/p/' + x.id + '">' +
+        esc(x.brand + ' — ' + x.name) + '</a>' + (x.meta ? ' <span style="color:var(--muted)">' + x.meta + '</span>' : '') + '</div>').join('') + '</div>'
+    : '';
+  $('diffBody').innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:18px">' +
+    col('New releases (top 20)', (d.new || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: x.year ? '(' + x.year + ')' : '' }))) +
+    col('Want risers (top 20)', (d.want_risers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: '+' + fmt(x.dw) }))) +
+    col('Rating movers (top 20)', (d.rating_movers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: x.r0 + ' → ' + x.r1 + ' (' + (x.dr > 0 ? '+' : '') + x.dr + ')' }))) +
+    '</div>';
+}).catch(() => { $('diffHint').textContent = 'snapshot diff unavailable'; });
 
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');

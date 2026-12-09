@@ -954,6 +954,58 @@ def build_brand(name):
             'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
 
 
+# ---- snapshot diffs (review #9) ----
+def build_snapshot_diff():
+    """Compare the two most recent catalogue snapshots (fragrance_snapshots):
+    new releases, rising 'want' counts, rating movers. Reports ready=False
+    until a second scrape has been captured via capture_snapshot.sql."""
+    try:
+        snaps = ch("SELECT toString(snapshot_date) AS d, count() AS n FROM fragrance_snapshots"
+                   " GROUP BY d ORDER BY d DESC LIMIT 2")
+    except Exception:
+        return {'ready': False, 'snapshots': [], 'reason': 'snapshot table not created yet'}
+    out = {'ready': False, 'snapshots': [[s['d'], s['n']] for s in reversed(snaps)]}
+    if len(snaps) < 2:
+        out['reason'] = 'need at least two captured snapshots'
+        return out
+    db, da = snaps[0]['d'], snaps[1]['d']      # newer, older
+    B = f"snapshot_date = toDate('{db}')"
+    A = f"snapshot_date = toDate('{da}')"
+    new_n = ch(f"SELECT count() AS c FROM fragrance_snapshots"
+               f" WHERE {B} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})")[0]['c']
+    new = ch(f"SELECT id, brand, name, year, rating_votes AS rv FROM fragrance_snapshots"
+             f" WHERE {B} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})"
+             f" ORDER BY rv DESC, id ASC LIMIT 20")
+    risers_n = ch(f"SELECT count() AS c FROM fragrance_snapshots AS b"
+                  f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
+                  f" WHERE b.{B} AND ifNull(b.want,0) > ifNull(a.want,0)")[0]['c']
+    risers = ch(f"SELECT b.id, b.brand, b.name, ifNull(a.want,0) AS w0, ifNull(b.want,0) AS w1,"
+                f" ifNull(b.want,0) - ifNull(a.want,0) AS dw FROM fragrance_snapshots AS b"
+                f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
+                f" WHERE b.{B} AND ifNull(b.want,0) > ifNull(a.want,0)"
+                f" ORDER BY dw DESC, b.id ASC LIMIT 20")
+    movers = ch(f"SELECT b.id, b.brand, b.name, a.rating_avg AS r0, b.rating_avg AS r1,"
+                f" b.rating_avg - a.rating_avg AS dr, b.rating_votes AS rv"
+                f" FROM fragrance_snapshots AS b"
+                f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
+                f" WHERE b.{B} AND a.rating_avg IS NOT NULL AND b.rating_avg IS NOT NULL"
+                f" AND a.rating_votes >= 50 AND b.rating_votes >= 100"
+                f" AND abs(b.rating_avg - a.rating_avg) >= 0.1"
+                f" ORDER BY abs(b.rating_avg - a.rating_avg) DESC, b.id ASC LIMIT 20")
+    gone_n = ch(f"SELECT count() AS c FROM fragrance_snapshots"
+                f" WHERE {A} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {B})")[0]['c']
+    out.update({'ready': True, 'a': da, 'b': db, 'new_n': new_n, 'risers_n': risers_n,
+                'gone_n': gone_n,
+                'new': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                         'year': r['year'], 'rv': r['rv']} for r in new],
+                'want_risers': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                                 'w0': r['w0'], 'w1': r['w1'], 'dw': r['dw']} for r in risers],
+                'rating_movers': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                                   'r0': round(r['r0'], 2), 'r1': round(r['r1'], 2),
+                                   'dr': round(r['dr'], 2), 'rv': r['rv']} for r in movers]})
+    return out
+
+
 # ---- community graph pathfinder (E5) ----
 # BFS over fragrance_similar in both directions (reminds + also_liked edges).
 # The graph is small-world (avg degree ~18, hubs in the thousands), so most
@@ -1464,9 +1516,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps({'built': sn['d'], 'rows': sn['n']}),
                            headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
                                     'Cache-Control': 'public, max-age=3600'})
+            elif path == '/api/snapshot_diff':
+                self._send(200, json.dumps(
+                    _bounded('snapdiff', TTL, build_snapshot_diff), ensure_ascii=False))
             elif path == '/api/refresh':
                 with _cache_lock:
                     _cache.clear()
+                    _note_cache.clear()
                 self._send(200, json.dumps({'ok': True}))
             else:
                 self._send(404, json.dumps({'error': 'not found'}))
