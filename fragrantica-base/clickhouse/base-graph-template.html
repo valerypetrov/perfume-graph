@@ -127,6 +127,7 @@ tr.sel td{background:var(--row-sel)}
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
     <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+    <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view">🔗 Share</button>
   </div>
 </nav>
 <button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
@@ -2161,11 +2162,160 @@ document.getElementById('navBack').onclick = function(){
   if(history.length > 1) history.back(); else location.href = '/';
 };
 
+/* ---------- URL state (review #1) ----------
+   Filters + selection live in the hash (#/?q=…&sel=…) so any view is shareable.
+   A 600ms signature poll picks up every mutation site (chips, sliders, tabs,
+   selection, compare, notes) without threading write calls through the code. */
+function graphHashString(){
+  const p = new URLSearchParams();
+  if(state.q) p.set('q', state.q);
+  if(state.dirs.size < DIR_ORDER.length) p.set('dirs', DIR_ORDER.filter(d => state.dirs.has(d)).join(','));
+  if(state.genders.size < GENDERS.length) p.set('genders', GENDERS.filter(g => state.genders.has(g)).join(','));
+  if(state.eras.size < ERAS.length) p.set('eras', ERAS.filter(e => state.eras.has(e)).join(','));
+  if(state.minV != 2) p.set('minv', state.minV);
+  if(state.colorMode != 'dir') p.set('color', state.colorMode);
+  if(state.view != 'graph') p.set('view', state.view);
+  if(state.selected != null) p.set('sel', state.selected);
+  if(state.compare.length) p.set('cmp', state.compare.join(','));
+  if(state.bridges) p.set('bridges', '1');
+  if(state.noteQ) p.set('nq', state.noteQ);
+  if(state.noteSel.length) p.set('ns', state.noteSel.join(','));
+  const s = p.toString();
+  return s ? '#/?' + s : '#/?';
+}
+function stateSig(){
+  return JSON.stringify([state.q, [...state.dirs].sort().join('|'), [...state.genders].sort().join('|'),
+    [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
+    state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|')]);
+}
+let _sig = null, _hash = null, _prevSel = null, _applying = false;
+function syncHash(){
+  const sig = stateSig();
+  if(sig === _sig) return;
+  _sig = sig;
+  const h = graphHashString();
+  const selOpened = state.selected != null && _prevSel == null;
+  _prevSel = state.selected;
+  if(h === _hash) return;
+  _hash = h;
+  if(_applying) return;
+  if(h === '#/?' && !location.hash) return;      // keep a pristine URL pristine
+  try{
+    if(selOpened) history.pushState(null, '', h);  // Back walks selection history
+    else history.replaceState(null, '', h);
+  }catch(e){}
+}
+function writeHashNow(){
+  _sig = stateSig(); _prevSel = state.selected;
+  _hash = graphHashString();
+  try{ history.replaceState(null, '', _hash); }catch(e){}
+}
+function readGraphHash(){
+  const m = location.hash.match(/^#\/\?(.*)$/);
+  if(!m) return false;
+  const p = new URLSearchParams(m[1]);
+  const get = k => (p.get(k) || '').trim();
+  _applying = true;
+  try{
+    // an absent param means "default": reset everything first so Back/Forward
+    // to a sparser hash really clears state instead of overlaying it
+    state.q = ''; state.selected = null; state.compare = []; state.bridges = false;
+    state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0;
+    state.noteLoading = false; state.dyn = null;
+    state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
+    state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
+    const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
+    const mi0 = document.getElementById('minV'); if(mi0) mi0.value = 2;
+    const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
+    const cm0 = document.getElementById('colorMode'); if(cm0) cm0.value = 'dir';
+    const nq0 = document.getElementById('noteQ'); if(nq0) nq0.value = '';
+    if(p.has('q')){
+      state.q = get('q').toLowerCase().slice(0, 60);
+      const qi = document.getElementById('q'); if(qi) qi.value = state.q;
+    }
+    if(p.has('dirs')){ const s = new Set(get('dirs').split(',').map(x => x.trim()).filter(d => DIR_ORDER.indexOf(d) >= 0)); if(s.size) state.dirs = s; }
+    if(p.has('genders')){ const s = new Set(get('genders').split(',').map(x => x.trim()).filter(g => GENDERS.indexOf(g) >= 0)); if(s.size) state.genders = s; }
+    if(p.has('eras')){ const s = new Set(get('eras').split(',').map(x => x.trim()).filter(e2 => ERAS.indexOf(e2) >= 0)); if(s.size) state.eras = s; }
+    if(p.has('minv')){
+      const v = Math.max(0, Math.min(50, parseInt(get('minv'), 10) || 2));
+      state.minV = v;
+      const mi = document.getElementById('minV'); if(mi) mi.value = v;
+      const mv = document.getElementById('minVVal'); if(mv) mv.textContent = String(v);
+    }
+    if(p.has('color') && ['dir','gender','brand','accord','rating','year','votes'].indexOf(get('color')) >= 0){
+      state.colorMode = get('color');
+      const cm = document.getElementById('colorMode'); if(cm) cm.value = state.colorMode;
+    }
+    if(p.has('view') && ['graph','cloud','table'].indexOf(get('view')) >= 0) state.view = get('view');
+    if(p.has('sel')){ const s = parseInt(get('sel'), 10); if(s > 0) state.selected = s; }
+    if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 2);
+    if(p.has('bridges')) state.bridges = get('bridges') === '1';
+    if(p.has('nq')){
+      state.noteQ = get('nq').slice(0, 80);
+      const nq = document.getElementById('noteQ'); if(nq) nq.value = state.noteQ;
+    }
+    if(p.has('ns')) state.noteSel = get('ns').split(',').map(x => x.trim()).filter(Boolean).slice(0, 8);
+  } finally { _applying = false; }
+  return true;
+}
+function applyGraphHashToUI(){
+  setView(state.view);
+  renderCmpTray();
+  const bb = document.getElementById('bridgeBtn');
+  if(bb){
+    bb.textContent = state.bridges ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
+    bb.style.borderColor = state.bridges ? '#e8c15a' : '';
+    bb.style.color = state.bridges ? '#e8c15a' : '';
+  }
+  paintNoteSel();
+  if(state.noteQ || state.noteSel.length) applyNoteFilter();
+  updateNoteStatus(); recomputeClusterCounts();
+  const det = document.getElementById('details');
+  det.classList.remove('open');           // reset; selectPerfume reopens when the id is valid
+  applyFilters();
+  if(state.selected != null) selectPerfume(state.selected);
+  // unknown id (dyn-only or typo) -> panel never opened; drop it from state+hash
+  if(state.selected != null && !document.getElementById('details').classList.contains('open')) state.selected = null;
+  writeHashNow();   // force the URL to match the applied state (drops a cleared/unknown sel)
+}
+window.addEventListener('hashchange', () => {
+  if(_applying) return;
+  if(readGraphHash()){ applyGraphHashToUI(); return; }
+  // Back/Forward landed on an entry without a #/? hash -> restore full defaults
+  document.getElementById('resetAll').click();
+  state.colorMode = 'dir';
+  const cm = document.getElementById('colorMode'); if(cm) cm.value = 'dir';
+  setView('graph');
+  _sig = stateSig(); _prevSel = null;
+});
+document.getElementById('shareBtn').onclick = function(){
+  writeHashNow();
+  const btn = this;
+  const done = ok => {
+    btn.textContent = ok ? '✓ Copied' : 'Copy failed';
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔗 Share'; }, 1600);
+  };
+  const fallback = () => {
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = location.href; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); done(ok);
+    }catch(e){ done(false); }
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(location.href).then(() => done(true), fallback);
+  else fallback();
+};
+
 // ---------- init ----------
+const _fromUrl = readGraphHash();          // URL state (review #1) wins over defaults
 buildSidebar();
 resize();
 applyFilters();
+if(_fromUrl) applyGraphHashToUI();
 driftLoop();
+setInterval(() => { if(!_applying) syncHash(); }, 600);
 let savedTheme = 'dark';
 try{ savedTheme = localStorage.getItem('pgTheme') || 'dark'; }catch(e){}
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
