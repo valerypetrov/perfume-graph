@@ -640,8 +640,9 @@ function draw(){
     n.ry = n.y + Math.cos(_now*0.00043 + n.ph*1.7)*_dAmp;
   }
   const hov = state.hover;
+  const focus = hov || state.selected;   // hover wins; else keep the selected node's neighborhood lit after the mouse leaves
   const neigh = new Set();
-  if(hov){ neigh.add(hov); (srcAdj()[hov]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
+  if(focus){ neigh.add(focus); (srcAdj()[focus]||[]).forEach(e => { if(nodeById[e.a] && nodeById[e.b]) { neigh.add(e.a); neigh.add(e.b); } }); }
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
   // cluster hulls
@@ -670,16 +671,16 @@ function draw(){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
     const v = Math.min(e.v,40);
-    const hi = !!(hov && (e.a===hov || e.b===hov));
+    const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
     const cross = state.bridges && a.dir !== b.dir;  // bridge mode: only cross-dir edges matter
-    const key = (hov ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + v;
+    const key = (focus ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + v;
     let bt = eb.get(key);
     if(!bt){ bt = {v, hi, dis, cross, segs: []}; eb.set(key, bt); }
     bt.segs.push(a.rx, a.ry, b.rx, b.ry);
   }
   for(const bt of eb.values()){
-    let alphaE = hov ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
+    let alphaE = focus ? (bt.hi ? 0.9 : 0.02) : (0.05 + bt.v/40*0.3) * zoomFade;
     if(bt.dis) alphaE *= 0.4;
     if(state.bridges && !bt.cross) alphaE *= 0.1;
     ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
@@ -694,7 +695,7 @@ function draw(){
   for(const n of nodes){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
-    let na = hov ? (neigh.has(n.id)?1:0.18) : 1;
+    let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
     let cv = 0;
     if(bdBridges){
       cv = bdBridges.votes.get(n.id) || 0;
