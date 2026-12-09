@@ -1226,7 +1226,8 @@ function selectCloudPoint(i){
   cloudSelected = i;
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
   document.getElementById('details').classList.add('open');
-  document.getElementById('detBrand').textContent = CLOUD.brands[i];
+  document.getElementById('detBrand').innerHTML =
+    `<a href="/brand/${encodeURIComponent(CLOUD.brands[i])}" title="Open brand dossier">${cEsc(CLOUD.brands[i])}</a>`;
   document.getElementById('detName').textContent = CLOUD.names[i];
   document.getElementById('detBadges').innerHTML =
     `${CLOUD.years[i] ? `<span class="badge">${CLOUD.years[i]}</span>` : ''}
@@ -1594,7 +1595,8 @@ function selectPerfume(id){
   const p = byId[id] || (nodeById[id] && nodeById[id].p);   // fallback: node-carried perfume (dyn/expand sources)
   if(!p) return;
   document.getElementById('details').classList.add('open');
-  document.getElementById('detBrand').textContent = p.brand;
+  document.getElementById('detBrand').innerHTML =
+    `<a href="/brand/${encodeURIComponent(p.brand)}" title="Open brand dossier">${cEsc(p.brand)}</a>`;
   document.getElementById('detName').textContent = p.name;
   document.getElementById('detBadges').innerHTML =
     `${p.year?`<span class="badge">${p.year}</span>`:''}

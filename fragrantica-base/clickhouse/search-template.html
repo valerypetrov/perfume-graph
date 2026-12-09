@@ -976,7 +976,8 @@ function openPerfumer(name){
     $('pfBox').innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
       '<h2 style="font-size:17px">Perfumer: ' + esc(d.name) + '</h2>' +
-      '<button id="pfClose">✕ close</button></div>' +
+      '<span><a href="/perfumer/' + encodeURIComponent(d.name) + '" style="margin-right:10px;font-size:13px">Full page ↗</a>' +
+      '<button id="pfClose">✕ close</button></span></div>' +
       '<div style="color:var(--muted);font-size:12.5px;margin-bottom:14px">' +
         fmt(s.n) + ' perfumes · avg ★ ' + (s.avg_r != null ? s.avg_r : '—') +
         (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') + '</div>' +
@@ -1026,7 +1027,8 @@ function openBrand(name){
     $('brBox').innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
       '<h2 style="font-size:17px">House: ' + esc(d.name) + '</h2>' +
-      '<button id="brClose">✕ close</button></div>' +
+      '<span><a href="/brand/' + encodeURIComponent(d.name) + '" style="margin-right:10px;font-size:13px">Full page ↗</a>' +
+      '<button id="brClose">✕ close</button></span></div>' +
       '<div style="color:var(--muted);font-size:12.5px;margin-bottom:14px">' +
         fmt(s.n) + ' perfumes · avg ★ ' + (s.avg_r != null ? s.avg_r : '—') +
         (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') +

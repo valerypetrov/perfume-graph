@@ -57,6 +57,7 @@ TPL = os.path.join(BASE, 'base-graph-template.html')
 SEARCH_TPL = os.path.join(BASE, 'search-template.html')
 TIMELINE_TPL = os.path.join(BASE, 'timeline-template.html')
 ANALYTICS_TPL = os.path.join(BASE, 'analytics-template.html')
+BRAND_TPL = os.path.join(BASE, 'brand-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
 
@@ -866,20 +867,52 @@ def build_layer_ideas(pid):
     return out[:5]
 
 
+def _catalog_note_counts():
+    """note -> occurrence count over the whole catalogue, same counting rule as
+    the per-slice note queries (occurrences across top/middle/base/flat)."""
+    rows = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+              " ARRAY JOIN ns AS x WHERE x != '' GROUP BY x")
+    return {r['n']: r['c'] for r in rows}
+
+
+def _signature(notes, cat):
+    """Signature notes measured against the whole catalogue (review #10):
+    lift = slice's share of note occurrences / catalogue's share — not raw
+    counts. Guard: >= 3 occurrences in the slice so tiny slices don't top it."""
+    tot = sum(x['c'] for x in notes) or 1
+    cat_tot = sum(cat.values()) or 1
+    out = []
+    for x in notes:
+        cc = cat.get(x['n'], 0)
+        if x['c'] < 3 or not cc:
+            continue
+        out.append({'n': x['n'], 'c': x['c'],
+                    'lift': round((x['c'] / tot) / (cc / cat_tot), 1)})
+    out.sort(key=lambda r: (-r['lift'], -r['c']))
+    return out[:10]
+
+
 def build_perfumer(name):
     """Perfumer profile: stats, signature notes, top-30 perfumes by rating votes."""
     h = _hl(name[:60])
     rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS rvotes,"
+              f" toString(direction) AS dir,"
               f" ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS votes, family, url"
               f" FROM fragrances WHERE has(perfumers, {h})"
               f" ORDER BY rating_votes DESC, id ASC LIMIT 30")
     stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
                f" min(year) AS y0, max(year) AS y1"
                f" FROM fragrances WHERE has(perfumers, {h}) AND rating_avg IS NOT NULL")[0]
-    notes = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-               f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
-               f" GROUP BY x ORDER BY c DESC LIMIT 10")
-    return {'name': name, 'stats': stats, 'notes': notes, 'perfumes': rows}
+    notes40 = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+                 f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
+                 f" GROUP BY x ORDER BY c DESC LIMIT 40")
+    timeline = ch(f"SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+                  f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
+                  " GROUP BY d ORDER BY d")
+    cat = _bounded('cat_notes', TTL * 20, _catalog_note_counts)
+    return {'name': name, 'stats': stats, 'notes': notes40[:10],
+            'signature': _signature(notes40, cat),
+            'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
 
 
 def build_brand(name):
@@ -902,17 +935,23 @@ def build_brand(name):
     perfumers = ch(f"SELECT x AS n, count() AS c FROM (SELECT perfumers AS ps FROM fragrances"
                    f" WHERE {w}) ARRAY JOIN ps AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC LIMIT 8")
-    notes = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-               f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
-               f" GROUP BY x ORDER BY c DESC LIMIT 12")
+    notes40 = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+                 f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
+                 f" GROUP BY x ORDER BY c DESC LIMIT 40")
     accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
                  f" WHERE {w}) ARRAY JOIN a AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 12")
     rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating,"
-              f" ifNull(rating_votes,0) AS rvotes, url FROM fragrances"
+              f" ifNull(rating_votes,0) AS rvotes, toString(direction) AS dir, url FROM fragrances"
               f" WHERE {w} ORDER BY rating_votes DESC, id ASC LIMIT 30")
+    timeline = ch(f"SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+                  f" WHERE {w} AND year IS NOT NULL AND year >= 1900"
+                  " GROUP BY d ORDER BY d")
+    cat = _bounded('cat_notes', TTL * 20, _catalog_note_counts)
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
-            'perfumers': perfumers, 'notes': notes, 'accords': accords, 'perfumes': rows}
+            'perfumers': perfumers, 'notes': notes40[:12], 'accords': accords,
+            'signature': _signature(notes40, cat),
+            'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
 
 
 # ---- community graph pathfinder (E5) ----
@@ -1299,6 +1338,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0].strip()[:40]
                 self._send(200, json.dumps(lookup_perfume(q), ensure_ascii=False))
+            elif path.startswith('/brand/') or path.startswith('/perfumer/'):
+                kind, _, rest = path.lstrip('/').partition('/')
+                name = urllib.parse.unquote(rest).strip()[:60]
+                if kind not in ('brand', 'perfumer') or not name or '/' in name:
+                    self._send(404, 'not found')
+                else:
+                    self._send(200, open(BRAND_TPL, encoding='utf-8').read(),
+                               'text/html; charset=utf-8')
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
             elif path == '/api/facets':

@@ -244,7 +244,7 @@ function renderNoses(){
     const pct = (r.n / max * 100).toFixed(1);
     s += `<div class="row">` +
          `<span class="rk">${i + 1}</span>` +
-         `<span class="nm"><b>${esc(r.p)}</b></span>` +
+         `<span class="nm"><a href="/perfumer/${encodeURIComponent(r.p)}" style="color:inherit" title="Open perfumer page">${esc(r.p)}</a></span>` +
          `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
          `<span class="vl">${fmt(r.n)} works</span>` +
          `${gb(r.avg_rating)}</div>`;
