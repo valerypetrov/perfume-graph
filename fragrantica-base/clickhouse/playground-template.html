@@ -33,6 +33,12 @@ h1{font-size:16px}
 .tk-kw{color:var(--tk-kw)}.tk-op{color:var(--tk-op)}.tk-str{color:var(--tk-str)}.tk-num{color:var(--tk-num)}
 .tk-fn{color:var(--tk-fn)}.tk-type{color:var(--tk-type)}.tk-com{color:var(--tk-com)}.tk-id{color:var(--tk-id)}
 .tk-param{color:var(--tk-param)}.tk-punct{color:var(--tk-punct)}.tk-inv{color:var(--tk-inv);text-decoration:underline}
+#acBox{position:absolute;z-index:60;min-width:230px;max-width:360px;max-height:230px;overflow:auto;
+  background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.4);
+  font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.ac-it{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 10px;cursor:pointer}
+.ac-it:hover,.ac-it.sel{background:var(--row-hov)}
+.ac-k{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
 .row{display:flex;align-items:center;gap:10px}
 #runBtn{background:var(--accent);color:var(--on-accent);border:none;border-radius:8px;
   padding:7px 18px;font-size:13px;font-weight:600;cursor:pointer}
@@ -96,7 +102,7 @@ td.num{text-align:right}
     </div>
     <div class="row">
       <button id="runBtn">▶ Run</button>
-      <span id="status">⌘/Ctrl + Enter</span>
+      <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
     </div>
     <div id="errBox" hidden></div>
     <div id="schemaBox" hidden>
@@ -199,14 +205,14 @@ td.num{text-align:right}
 
   // theme toggle (same pgTheme key as the rest of the site)
   var tb = $('themeBtn');
-  function applyTheme(t){
+  function applyTheme(t, save){
     if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
     else document.documentElement.removeAttribute('data-theme');
-    try{ localStorage.setItem('pgTheme', t); }catch(e){}
+    if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
     tb.textContent = t === 'light' ? '☾' : '☀';
   }
   tb.onclick = function(){
-    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light', true);
   };
   applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 })();
@@ -248,18 +254,124 @@ function renderHl(){
   syncScroll();
 }
 function syncScroll(){ pre.scrollTop = sqlEl.scrollTop; pre.scrollLeft = sqlEl.scrollLeft; }
+function paintPlain(){ pre.innerHTML = esc(sqlEl.value) + '\n'; syncScroll(); }
 var hlTimer = null;
+// highlight() costs <1ms per keystroke (measured: 0.4-0.6ms up to 3KB), so color synchronously —
+// typed characters are visible instantly. Only giant pastes (>20KB) fall back to plain + debounce.
 sqlEl.addEventListener('input', function(){
-  if (hlTimer) clearTimeout(hlTimer);
-  hlTimer = setTimeout(renderHl, 100);
+  if (sqlEl.value.length > 20000){
+    paintPlain();
+    if (hlTimer) clearTimeout(hlTimer);
+    hlTimer = setTimeout(renderHl, 120);
+  } else renderHl();
+  acUpdate();
 });
-sqlEl.addEventListener('scroll', syncScroll);
+sqlEl.addEventListener('scroll', function(){ syncScroll(); acClose(); });
 renderHl();
+
+// ---- SQL autocomplete: keywords, functions, tables and schema columns ----
+var SCHEMA = null;
+var AC_KW = ('SELECT FROM WHERE GROUP ORDER LIMIT JOIN ON USING AS AND OR NOT IN LIKE HAVING DISTINCT ' +
+  'UNION ALL EXISTS CASE WHEN THEN ELSE END ASC DESC NULL WITH PREWHERE SETTINGS FORMAT ARRAY FINAL ' +
+  'SAMPLE ANY SEMI ANTI GLOBAL LEFT INNER FULL OUTER CROSS NATURAL BETWEEN IS NULLS FIRST LAST ' +
+  'ESCAPE SIMILAR TO ONLY').split(' ');
+var AC_FN = ('count sum avg min max round floor ceil abs sqrt pow log exp length lower upper substring ' +
+  'replace trim ltrim rtrim concat reverse position positionCaseInsensitive arrayJoin arrayCount ' +
+  'arrayMap arrayFilter arraySort groupArray arrayStringConcat has hasAll hasAny uniq uniqExact ' +
+  'quantile median stddev varPop if multiIf coalesce nullIf empty notEmpty toString toFloat64 toInt64 ' +
+  'assumeNotNull tuple array flatten range numbers modulo intDiv').split(' ');
+var AC_TBL = ['fragrances', 'fragrance_similar', 'fragrance_snapshots', 'perfume_opinions'];
+var acBox = document.createElement('div');
+acBox.id = 'acBox'; acBox.hidden = true;
+document.getElementById('editorWrap').appendChild(acBox);
+var acItems = [], acIdx = -1, acPrefix = '';
+function acWord(){
+  var m = sqlEl.value.slice(0, sqlEl.selectionStart).match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  return m ? m[0] : '';
+}
+function acCandidates(prefix){
+  var p = prefix.toLowerCase(), out = [], seen = {};
+  function add(name, kind, rank){
+    var k = kind + name.toLowerCase();
+    if (seen[k] || name.toLowerCase().indexOf(p) !== 0) return;
+    seen[k] = 1; out.push({ n: name, k: kind, r: rank });
+  }
+  var tbls = SCHEMA ? SCHEMA.map(function(t){ return t.name; }) : AC_TBL;
+  tbls.forEach(function(t){ add(t, 'table', 0); });
+  if (SCHEMA) SCHEMA.forEach(function(t){
+    (t.columns || []).forEach(function(c){ add(c.name, 'col', 1); });
+  });
+  AC_KW.forEach(function(w){ add(w, 'kw', 2); });
+  AC_FN.forEach(function(w){ add(w, 'fn', 3); });
+  out.sort(function(a, b){ return a.r - b.r || a.n.localeCompare(b.n); });
+  return out.slice(0, 60);
+}
+var acCharW = 0;
+function acCaretXY(){
+  var before = sqlEl.value.slice(0, sqlEl.selectionStart);
+  var lines = before.split('\n'), line = lines.length - 1, col = lines[line].length;
+  var cs = getComputedStyle(sqlEl);
+  var lh = parseFloat(cs.lineHeight) || 19;
+  var px = parseFloat(cs.paddingLeft) || 12, py = parseFloat(cs.paddingTop) || 12;
+  if (!acCharW){
+    var c2 = document.createElement('canvas').getContext('2d');
+    c2.font = cs.fontSize + ' ' + cs.fontFamily;
+    acCharW = c2.measureText('MMMMMMMMMM').width / 10;
+  }
+  return { x: px + col * acCharW - sqlEl.scrollLeft, y: py + (line + 1) * lh - sqlEl.scrollTop };
+}
+function acRender(){
+  if (!acItems.length){ acClose(); return; }
+  acBox.innerHTML = acItems.map(function(it, i){
+    return '<div class="ac-it' + (i === acIdx ? ' sel' : '') + '" data-i="' + i + '">' +
+      '<span>' + esc(it.n) + '</span><span class="ac-k">' + it.k + '</span></div>';
+  }).join('');
+  acBox.hidden = false;
+  var xy = acCaretXY(), wrap = document.getElementById('editorWrap');
+  acBox.style.left = Math.max(4, Math.min(xy.x, wrap.clientWidth - acBox.offsetWidth - 8)) + 'px';
+  acBox.style.top = (xy.y + 2) + 'px';
+  var sel = acBox.children[acIdx];
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+}
+function acUpdate(){
+  acPrefix = acWord();
+  if (!acPrefix){ acClose(); return; }
+  acItems = acCandidates(acPrefix);
+  acIdx = -1;
+  acRender();
+}
+function acClose(){ acBox.hidden = true; acItems = []; acIdx = -1; }
+function acComplete(i){
+  var it = acItems[i === undefined ? Math.max(acIdx, 0) : i];
+  if (!it){ acClose(); return; }
+  var s = sqlEl.selectionStart;
+  var start = s - acPrefix.length;
+  sqlEl.value = sqlEl.value.slice(0, start) + it.n + sqlEl.value.slice(sqlEl.selectionEnd);
+  var cp = start + it.n.length;
+  sqlEl.selectionStart = sqlEl.selectionEnd = cp;
+  acClose();
+  renderHl();
+  sqlEl.focus();
+}
+sqlEl.addEventListener('keydown', function(e){
+  if (acBox.hidden || (e.metaKey || e.ctrlKey)) return;
+  if (e.key === 'ArrowDown'){ e.preventDefault(); acIdx = (acIdx + 1) % acItems.length; acRender(); }
+  else if (e.key === 'ArrowUp'){ e.preventDefault(); acIdx = (acIdx - 1 + acItems.length) % acItems.length; acRender(); }
+  else if (e.key === 'Tab'){ e.preventDefault(); acComplete(); }
+  else if (e.key === 'Enter'){ if (acIdx >= 0){ e.preventDefault(); acComplete(); } }
+  else if (e.key === 'Escape'){ e.preventDefault(); acClose(); }
+});
+sqlEl.addEventListener('blur', function(){ setTimeout(acClose, 150); });
+acBox.addEventListener('mousedown', function(e){
+  var it = e.target.closest('.ac-it');
+  if (it){ e.preventDefault(); acComplete(+it.dataset.i); }
+});
 
 // Tables available for SELECT + their structure (from /api/playground/schema).
 fetch('/api/playground/schema').then(function(r){ return r.json(); }).then(function(d){
   var box = document.getElementById('schemaBox'), list = document.getElementById('schemaList');
   if (!d.tables || !d.tables.length) return;
+  SCHEMA = d.tables;
   list.innerHTML = d.tables.map(function(t){
     var rows = t.columns.map(function(c){
       return '<tr><td>' + esc(c.name) + '</td><td class="sc-type">' + esc(c.type) + '</td></tr>';
