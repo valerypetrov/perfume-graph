@@ -62,6 +62,13 @@ h1{font-size:16px}
 .sc-scroll td:first-child{width:34%}
 .sc-scroll td.sc-type{color:var(--muted)}
 #meta{color:var(--muted);font-size:12px;min-height:16px}
+#chart{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:4px}
+.bar-row{display:flex;align-items:center;gap:8px;font-size:12px}
+.bar-l{flex:0 0 34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-t{flex:1;height:10px;border-radius:5px;background:var(--panel2);overflow:hidden}
+.bar-f{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar-v{flex:0 0 64px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 #tableWrap{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:70vh}
 table{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 th{position:sticky;top:0;background:var(--panel2);color:var(--text);text-align:left;
@@ -93,7 +100,7 @@ td.num{text-align:right}
   <section id="editorCol">
     <div>
       <h1>SQL Playground</h1>
-      <p class="sub">SELECT queries over the Fragrantica snapshot (2026-09-19, 140 228 perfumes).</p>
+      <p class="sub" id="pgSub">SELECT queries over the Fragrantica snapshot (2026-09-19, 140 228 perfumes).</p>
     </div>
     <div class="chips" id="presets"></div>
     <div id="editorWrap">
@@ -102,6 +109,7 @@ td.num{text-align:right}
     </div>
     <div class="row">
       <button id="runBtn">▶ Run</button>
+      <button id="csvBtn" class="chip" hidden title="Download the result as CSV">⬇ CSV</button>
       <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
     </div>
     <div id="errBox" hidden></div>
@@ -112,6 +120,7 @@ td.num{text-align:right}
   </section>
   <section id="resultCol">
     <div id="meta"></div>
+    <div id="chart" hidden></div>
     <div id="tableWrap" hidden><table id="res"><thead></thead><tbody></tbody></table></div>
     <div class="note" id="hint">Results appear here. Try a preset above.</div>
   </section>
@@ -130,7 +139,40 @@ td.num{text-align:right}
   var MAX_ROWS_UI = 500;
   var $ = function(id){ return document.getElementById(id); };
   var sqlEl = $('sql'), runBtn = $('runBtn'), statusEl = $('status'), errBox = $('errBox'),
-      metaEl = $('meta'), wrapEl = $('tableWrap'), tableEl = $('res'), hintEl = $('hint');
+      metaEl = $('meta'), wrapEl = $('tableWrap'), tableEl = $('res'), hintEl = $('hint'),
+      csvBtn = $('csvBtn');
+  var lastRes = null;
+
+  // Review-2: ?q= deep link prefills the editor (the highlight module paints it).
+  try{
+    var _q = new URLSearchParams(location.search).get('q');
+    if(_q) sqlEl.value = _q;
+  }catch(e){}
+  // Review-2: the subtitle counts come from the server, not a hardcoded number.
+  fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
+    if(s && s.built) $('pgSub').textContent =
+      'SELECT queries over the Fragrantica snapshot (' + s.built + ', ' +
+      (s.rows || 0).toLocaleString('en-US') + ' perfumes).';
+  }).catch(function(){});
+
+  // Review-2 feature: CSV download of the current result (BOM so Excel opens
+  // Cyrillic/emoji text correctly).
+  csvBtn.onclick = function(){
+    if(!lastRes) return;
+    function cell(v){
+      if(v === null || v === undefined) return '';
+      var s = String(v);
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    var lines = [(lastRes.columns || []).map(cell).join(',')];
+    (lastRes.rows || []).forEach(function(r){ lines.push(r.map(cell).join(',')); });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'perfume-graph-query.csv';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  };
 
   var pc = $('presets');
   PRESETS.forEach(function(p){
@@ -143,6 +185,7 @@ td.num{text-align:right}
   function showErr(msg){
     errBox.textContent = msg; errBox.hidden = false;
     wrapEl.hidden = true; hintEl.hidden = true; metaEl.textContent = '';
+    lastRes = null; csvBtn.hidden = true; $('chart').hidden = true;
   }
   function clearErr(){ errBox.hidden = true; errBox.textContent = ''; }
 
@@ -173,7 +216,31 @@ td.num{text-align:right}
     if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
     if (res.truncated) bits.push('result hit the 2000-row cap — add LIMIT/aggregate');
     metaEl.textContent = bits.join(' · ');
+    lastRes = res; csvBtn.hidden = !rows.length;
+    // Review-2 feature: two-column numeric results get an instant bar chart —
+    // rank comparison a table of numbers can't give.
+    var chartEl = $('chart');
+    chartEl.innerHTML = ''; chartEl.hidden = true;
+    if ((res.columns || []).length === 2 && rows.length >= 2 && rows.length <= 40){
+      var allNum = rows.every(function(r){ return typeof r[1] === 'number' && isFinite(r[1]); });
+      var max = 0;
+      rows.forEach(function(r){ if (typeof r[1] === 'number' && r[1] > max) max = r[1]; });
+      if (allNum && max > 0){
+        chartEl.hidden = false;
+        chartEl.innerHTML = rows.map(function(r){
+          var w = Math.max(1, Math.round(100 * (r[1] || 0) / max));
+          return '<div class="bar-row"><span class="bar-l" title="' + escAttr(String(r[0])) + '">' + escAttr(String(r[0])) + '</span>' +
+            '<span class="bar-t"><span class="bar-f" style="width:' + w + '%"></span></span>' +
+            '<span class="bar-v">' + Number(r[1]).toLocaleString('en-US') + '</span></div>';
+        }).join('');
+      }
+    }
     wrapEl.hidden = false; hintEl.hidden = true;
+  }
+
+  function escAttr(s){
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function run(){
@@ -186,12 +253,20 @@ td.num{text-align:right}
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({sql: sql})
     }).then(function(resp){
-      return resp.json().then(function(j){ return {ok: resp.ok, j: j}; });
+      // Review-2: a server error without an `error` field rendered as
+      // "HTTP [object Object]", and a non-JSON 5xx died in resp.json() with a
+      // bare SyntaxError — parse the text first, fall back to the status code.
+      return resp.text().then(function(t){
+        var j = null; try{ j = JSON.parse(t); }catch(e){}
+        return {ok: resp.ok, j: j, status: resp.status};
+      });
     }).then(function(r){
       runBtn.disabled = false;
-      if (!r.ok){ statusEl.textContent = ''; showErr(r.j.error || ('HTTP ' + r.j)); return; }
+      if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
+      // Review-2 feature: shareable query URL — ?q= prefills the editor on load.
+      try{ history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql)); }catch(e){}
     }).catch(function(e){
       runBtn.disabled = false; statusEl.textContent = '';
       showErr('Network error: ' + e);
