@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watchlist — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
+a{color:var(--accent)}
+header{max-width:1060px;margin:0 auto;padding:22px 20px 6px}
+header h1{font-size:21px;margin:0}
+header .sub{color:var(--muted);font-size:13px;margin-top:4px}
+main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-top:14px}
+.card h2{font-size:14px;margin:0 0 4px}
+.card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+#addRow{display:flex;gap:8px;flex-wrap:wrap}
+#addRow input{flex:1;min-width:200px;background:var(--panel2);border:1px solid var(--border);
+color:var(--text);border-radius:9px;padding:8px 11px;font-size:13.5px}
+#addRow button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;
+padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
+#addRow button:hover{filter:brightness(1.08)}
+#addMsg{font-size:12.5px;color:var(--muted);margin-top:8px;min-height:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;
+padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pname{font-weight:600}
+.pbrand{color:var(--muted);font-size:12px}
+.stars{display:inline-flex;gap:2px;cursor:pointer;user-select:none}
+.stars span{color:var(--muted);font-size:16px;line-height:1}
+.stars span.on{color:var(--star)}
+.wchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
+border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none;margin:0 6px 6px 0}
+.wchip .x{color:var(--muted);cursor:pointer;font-weight:700}
+.wchip .x:hover{color:#c0564a}
+.rm{background:none;border:1px solid var(--border);color:var(--muted);border-radius:7px;
+padding:2px 8px;cursor:pointer;font-size:12px}
+.rm:hover{border-color:#c0564a;color:#c0564a}
+.empty{color:var(--muted);padding:26px;text-align:center}
+#loading{padding:40px;text-align:center;color:var(--muted)}
+/* ── unified top nav ── */
+</style>
+<link rel="stylesheet" href="/shared/pg.css">
+<script src="/shared/pg.js"></script>
+</head>
+<body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/playground">Playground</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+  </div>
+</nav>
+<header>
+  <h1>⭐ Watchlist</h1>
+  <div class="sub">your private shortlist — stars, ratings and wants live in this browser only (localStorage); nothing is uploaded</div>
+</header>
+<main>
+  <div class="card">
+    <h2>Add a perfume</h2>
+    <div class="hint">search by name — the top match is added</div>
+    <div id="addRow">
+      <input id="addQ" type="text" placeholder="e.g. Khamrah, Angels' Share, Ombre Nomade…" maxlength="80">
+      <button id="addBtn">Add to watchlist</button>
+    </div>
+    <div id="addMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Watchlist <span class="hint" id="wlCount"></span></h2>
+    <div style="overflow-x:auto"><table id="wlTable" style="display:none">
+      <thead><tr><th>Perfume</th><th class="num">Year</th><th class="num">Rating</th>
+      <th>My stars</th><th>Want to try</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty" id="wlEmpty">nothing here yet — add your first perfume above</div>
+  </div>
+
+  <div class="card" id="wantCard" style="display:none">
+    <h2>Want to try</h2>
+    <div class="hint">tick "want to try" on a watchlist item and it shows up here</div>
+    <div id="wantChips"></div>
+  </div>
+
+  <div class="card" id="feedCard" style="display:none">
+    <h2>Smells-like feed</h2>
+    <div class="hint">cross-brand dupes and close relations of your watchlist items — new flankers show up here as the community links them</div>
+    <div id="feedChips"></div>
+  </div>
+</main>
+<script>
+(function(){
+  var KEY = '***';
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
+  function save(list){ try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
+  function searchUrl(p){ return '/search?q=' + encodeURIComponent(p); }
+
+  function starsHtml(it){
+    var out = '<span class="stars" data-id="' + it.id + '">';
+    for(var i = 1; i <= 5; i++)
+      out += '<span class="' + (i <= (it.stars || 0) ? 'on' : '') + '" data-v="' + i + '">★</span>';
+    return out + '</span>';
+  }
+
+  function render(){
+    var list = load();
+    $('wlCount').textContent = list.length ? '(' + list.length + ')' : '';
+    $('wlTable').style.display = list.length ? 'table' : 'none';
+    $('wlEmpty').style.display = list.length ? 'none' : 'block';
+    $('wlTable').querySelector('tbody').innerHTML = list.map(function(it){
+      return '<tr data-row="' + it.id + '">' +
+        '<td><span class="pname"><a href="' + searchUrl(it.brand + ' ' + it.name) + '">' +
+        esc(it.name) + '</a></span><br><span class="pbrand">' + esc(it.brand) +
+        (it.rating != null ? ' · ' + Number(it.rating).toFixed(2) : '') + '</span></td>' +
+        '<td class="num">' + (it.year || '–') + '</td>' +
+        '<td class="num">' + (it.rating != null ? Number(it.rating).toFixed(2) : '–') + '</td>' +
+        '<td>' + starsHtml(it) + '</td>' +
+        '<td><input type="checkbox" class="wantCk" data-id="' + it.id + '"' +
+        (it.want ? ' checked' : '') + ' style="accent-color:var(--accent)"></td>' +
+        '<td><button class="rm" data-id="' + it.id + '">remove</button></td></tr>';
+    }).join('');
+    // want-to-try chips
+    var wants = list.filter(function(it){ return it.want; });
+    $('wantCard').style.display = wants.length ? 'block' : 'none';
+    $('wantChips').innerHTML = wants.map(function(it){
+      return '<span class="wchip"><a href="' + searchUrl(it.brand + ' ' + it.name) + '">' +
+             esc(it.name) + '</a><span class="x" data-id="' + it.id + '" title="unwant">×</span></span>';
+    }).join('');
+    // feed: cross-brand smells-like of the first 10 items
+    buildFeed(list.slice(0, 10));
+  }
+
+  function buildFeed(items){
+    var seen = {};
+    load().forEach(function(it){ seen[it.id] = 1; });
+    if(!items.length){ $('feedCard').style.display = 'none'; return; }
+    $('feedCard').style.display = 'block';
+    $('feedChips').innerHTML = '<span class="hint">loading…</span>';
+    var out = [], done = 0;
+    items.forEach(function(it){
+      fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
+        var rows = (d.dupes || []).concat((d.reminds || []).slice(0, 4));
+        rows.forEach(function(p){
+          if(!p || seen[p.id] || p.id === it.id || out.length >= 24) return;
+          seen[p.id] = 1;
+          out.push({id: p.id, brand: p.brand, name: p.name, via: it.name});
+        });
+      }).catch(function(){}).then(function(){
+        if(++done === items.length){
+          $('feedChips').innerHTML = out.length ? out.map(function(p){
+            return '<span class="wchip"><a href="' + searchUrl(p.brand + ' ' + p.name) + '">' +
+                   esc(p.name) + '</a><span class="cnt" style="color:var(--muted);font-size:11px">via ' +
+                   esc(p.via) + '</span></span>';
+          }).join('') : '<span class="hint">no cross-brand relations found yet</span>';
+        }
+      });
+    });
+  }
+
+  function mutate(id, fn){
+    var list = load(), hit = false;
+    list.forEach(function(it){ if(it.id === id){ fn(it); hit = true; } });
+    if(hit) save(list);
+    render();
+  }
+
+  document.addEventListener('click', function(ev){
+    var t = ev.target;
+    if(t.classList.contains('stars') || t.parentElement && t.parentElement.classList.contains('stars')){
+      var box = t.classList.contains('stars') ? t : t.parentElement;
+      var id = parseInt(box.getAttribute('data-id'), 10);
+      if(t.dataset.v) mutate(id, function(it){ it.stars = parseInt(t.dataset.v, 10); });
+      return;
+    }
+    if(t.classList.contains('rm')){
+      var idRm = parseInt(t.dataset.id, 10);
+      save(load().filter(function(it){ return it.id !== idRm; }));
+      render(); return; }
+    if(t.classList.contains('x') && t.dataset.id){
+      var id2 = parseInt(t.dataset.id, 10);
+      mutate(id2, function(it){ it.want = false; }); return; }
+  });
+  document.addEventListener('change', function(ev){
+    if(ev.target.classList && ev.target.classList.contains('wantCk')){
+      var id = parseInt(ev.target.dataset.id, 10), on = ev.target.checked;
+      mutate(id, function(it){ it.want = on; });
+    }
+  });
+
+  function add(){
+    var q = $('addQ').value.trim();
+    if(!q) return;
+    $('addMsg').textContent = 'searching…';
+    fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=1').then(function(r){ return r.json(); })
+      .then(function(d){
+        var rows = d.rows || [];
+        if(!rows.length){ $('addMsg').textContent = 'no match for "' + q + '"'; return; }
+        var p = rows[0], list = load();
+        if(list.some(function(it){ return it.id === p.id; })){
+          $('addMsg').textContent = p.brand + ' ' + p.name + ' is already on the list'; return;
+        }
+        list.unshift({id: p.id, brand: p.brand, name: p.name, year: p.year,
+                      rating: p.rating, stars: 0, want: false, added: Date.now()});
+        save(list);
+        $('addQ').value = '';
+        $('addMsg').textContent = 'added: ' + p.brand + ' ' + p.name;
+        render();
+      }).catch(function(e){ $('addMsg').textContent = 'Network error: ' + e.message; });
+  }
+  $('addBtn').onclick = add;
+  $('addQ').addEventListener('keydown', function(e){ if(e.key === 'Enter') add(); });
+
+  render();
+})();
+</script>
+</body>
+</html>

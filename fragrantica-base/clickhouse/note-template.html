@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
+a{color:var(--accent)}
+header{max-width:1060px;margin:0 auto;padding:22px 20px 6px}
+header h1{font-size:21px;margin:0}
+header .sub{color:var(--muted);font-size:13px;margin-top:4px}
+main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-top:14px}
+.card h2{font-size:14px;margin:0 0 4px}
+.card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+#statsRow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:110px}
+.stat .v{font-size:16px;font-weight:700}
+.stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){#grid{grid-template-columns:1fr}}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
+border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none}
+.chip .cnt{color:var(--muted);font-size:11px}
+.chip .lift{background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 7px;font-size:10.5px;font-weight:700}
+a.chip:hover{border-color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;
+padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:7px 8px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pname{font-weight:600}
+.pbrand{color:var(--muted);font-size:12px}
+#loading{padding:40px;text-align:center;color:var(--muted)}
+#err{color:#c0564a;padding:20px;display:none}
+svg text{fill:var(--muted);font-size:11px}
+.bar{fill:var(--accent)}
+/* ── unified top nav ── */
+</style>
+<link rel="stylesheet" href="/shared/pg.css">
+<script src="/shared/pg.js"></script>
+</head>
+<body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/playground">Playground</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+  </div>
+</nav>
+<header>
+  <h1 id="nTitle">…</h1>
+  <div class="sub" id="nSub">loading…</div>
+</header>
+<main>
+  <div id="err"></div>
+  <div id="loading">loading note dossier…</div>
+  <div id="statsRow" style="display:none"></div>
+  <div id="grid" style="display:none">
+    <div class="card" id="decCard">
+      <h2>Share of launches per decade</h2>
+      <div class="hint">what % of that decade's launches carry the note — share, not raw counts, so growing decades don't flatter it</div>
+      <div id="decChart"></div>
+    </div>
+    <div class="card" id="pairCard">
+      <h2>Common companions</h2>
+      <div class="hint">lift = how much more often the note appears together with it vs. by chance</div>
+      <div class="chips" id="pairChips"></div>
+    </div>
+    <div class="card" id="topCard" style="grid-column:1/-1">
+      <h2>Top perfumes carrying it</h2>
+      <div class="hint">by rating votes</div>
+      <div style="overflow-x:auto"><table id="topTable">
+        <thead><tr><th>Perfume</th><th class="num">Year</th><th class="num">Rating</th><th class="num">Votes</th><th class="num">Want</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+    <div class="card" id="overCard" style="grid-column:1/-1;display:none">
+      <h2>Brands over-using it</h2>
+      <div class="hint">houses where the note shows up far more often than in their catalogue overall</div>
+      <div class="chips" id="overChips"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var parts = location.pathname.split('/');           // /note/<name>
+  var noteName = decodeURIComponent(parts[parts.length - 1] || '');
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function fail(msg){ $('loading').style.display = 'none'; $('err').style.display = 'block';
+    $('err').textContent = msg; }
+  function searchUrl(p){ return '/search?q=' + encodeURIComponent(p); }
+
+  fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
+    return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
+  }).then(function(r){
+    if(!r.ok){
+      fail(r.d && r.d.error ? r.d.error : 'HTTP ' + r.status);
+      document.title = 'Note not found — Fragrantica Graph';
+      return;
+    }
+    var d = r.d;
+    document.title = d.name + ' note — Fragrantica Graph';
+    $('nTitle').textContent = d.name;
+    $('nSub').textContent = d.total.toLocaleString() + ' perfumes carry this note';
+    $('loading').style.display = 'none';
+    $('statsRow').style.display = 'flex';
+    $('grid').style.display = 'grid';
+    // stats
+    var peak = d.decades.reduce(function(a, b){ return b.pct > (a ? a.pct : -1) ? b : a; }, null);
+    var stats = [['Perfumes', d.total.toLocaleString()]];
+    if(peak && peak.tot) stats.push(['Peak decade', peak.d + 's (' + peak.pct + '%)']);
+    if(d.pairs.length) stats.push(['Top companion', d.pairs[0].n]);
+    if(d.overuse.length) stats.push(['Over-using brands', String(d.overuse.length)]);
+    $('statsRow').innerHTML = stats.map(function(s){
+      return '<div class="stat"><div class="v">' + esc(s[1]) + '</div><div class="k">' + esc(s[0]) + '</div></div>';
+    }).join('');
+    // decade share chart (SVG bars, % of decade launches)
+    var W = 460, H = 170, pad = 26, ds = d.decades.filter(function(x){ return x.tot > 0; });
+    if(ds.length){
+      var maxP = Math.max.apply(null, ds.map(function(x){ return x.pct; })) || 1;
+      var bw = (W - pad * 2) / ds.length;
+      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img">';
+      ds.forEach(function(x, i){
+        var h = Math.max(1, (H - 44) * x.pct / maxP);
+        var bx = pad + i * bw, by = H - 24 - h;
+        svg += '<rect class="bar" x="' + (bx + 2).toFixed(1) + '" y="' + by.toFixed(1) +
+               '" width="' + (bw - 4).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2"><title>' +
+               esc(x.d + 's: ' + x.pct + '% of ' + x.tot + ' launches (' + x.n + ')') + '</title></rect>';
+        svg += '<text x="' + (bx + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' +
+               String(x.d).slice(2) + '</text>';
+        if(i === ds.length - 1 || bw > 34)
+          svg += '<text x="' + (bx + bw / 2).toFixed(1) + '" y="' + (by - 4).toFixed(1) +
+                 '" text-anchor="middle">' + x.pct + '</text>';
+      });
+      svg += '</svg>';
+      $('decChart').innerHTML = svg;
+    } else $('decChart').innerHTML = '<div class="hint">not enough dated launches</div>';
+    // companion chips -> /note/<companion>
+    $('pairChips').innerHTML = d.pairs.map(function(p){
+      return '<a class="chip" href="/note/' + encodeURIComponent(p.n) + '">' + esc(p.n) +
+             '<span class="cnt">' + p.c + '</span>' +
+             (p.lift >= 1.15 ? '<span class="lift">×' + p.lift + '</span>' : '') + '</a>';
+    }).join('') || '<span class="hint">no companions found</span>';
+    // top perfumes table
+    $('topTable').querySelector('tbody').innerHTML = d.top.map(function(p){
+      return '<tr><td><span class="pname"><a href="' + searchUrl(p.brand + ' ' + p.name) + '">' +
+             esc(p.name) + '</a></span><br><span class="pbrand">' + esc(p.brand) + '</span></td>' +
+             '<td class="num">' + (p.year || '–') + '</td>' +
+             '<td class="num">' + (p.rating != null ? p.rating.toFixed(2) : '–') + '</td>' +
+             '<td class="num">' + p.votes.toLocaleString() + '</td>' +
+             '<td class="num">' + (p.want ? p.want.toLocaleString() : '–') + '</td></tr>';
+    }).join('');
+    // over-use chips
+    if(d.overuse.length){
+      $('overCard').style.display = 'block';
+      $('overChips').innerHTML = d.overuse.map(function(b){
+        return '<a class="chip" href="/brand/' + encodeURIComponent(b.brand) + '">' + esc(b.brand) +
+               '<span class="cnt">' + b.c + '/' + b.n + '</span><span class="lift">×' + b.lift + '</span></a>';
+      }).join('');
+    }
+  }).catch(function(e){ fail('Network error: ' + e.message); });
+})();
+</script>
+</body>
+</html>
