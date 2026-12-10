@@ -493,6 +493,7 @@ function doSearch(reset){
     rows = reset ? d.rows : rows.concat(d.rows);
     $('grid').classList.remove('loading');
     $('grid').setAttribute('aria-busy', 'false');
+    if(reset) kbIdx = -1;   // review: j/k must not remember a position from the old result set
     renderHead(); renderGrid(reset);
     if(reset) loadStats();
   }).catch(e => {
@@ -810,6 +811,9 @@ function voteBars(title, obj, order){
     ((+(obj && obj[k]) || 0) / max * 100).toFixed(0) + '%"></div></div><span class="ct">' + fmt(+(obj && obj[k]) || 0) + '</span></div>').join('');
   return '<div class="hbox"><div class="ht"><span>' + title + '</span></div>' + rowsHtml + '</div>';
 }
+// Review feature: price tiers from the community price-value score (the DB has
+// no absolute prices) — quartile-ish cuts: luxury < 3.0 · mid 3.0–4.0 · budget > 4.0.
+function pvTier(pv){ return pv == null ? '' : (pv > 4.0 ? 'budget' : (pv >= 3.0 ? 'mid' : 'luxury')); }
 function simCard(s, base){
   const hasR = s.rating != null;
   const dlt = (hasR && base != null) ? (s.rating - base) : null;
@@ -819,14 +823,22 @@ function simCard(s, base){
   return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
     '<img src="' + thumbUrl(s.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
-    '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two"' : '') + '>' +
+    '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two' +
+      (s.up != null ? ' (▲' + fmt(s.up) + ' up · ▼' + fmt(s.down) + ' down)' : '') + '"' : '') + '>' +
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
-    (s.v != null ? '<span style="color:var(--muted)">· ' + fmt(s.v) + '</span>' : '') +
-    (s.pv != null ? '<span style="color:var(--muted)" title="price-value score">· 💰 ' + (+s.pv).toFixed(2) + '</span>' : '') + '</div>' +
+    (s.v != null ? '<span style="color:var(--muted)">· ' +
+      (s.up != null ? '▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') : fmt(s.v)) + '</span>' : '') +
+    (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' + pvTier(s.pv) + '</span>' : '') + '</div>' +
     (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') + '</div>';
 }
 let curDetailId = null;
 const detailStack = [];
+// Review FIX6: the search filters live in the hash (#/?q=…); opening a detail
+// replaces it with #/p/<id>, so remember the filter hash and restore it on ✕.
+let prevFilterHash = '';
+// Review FIX6: count of #/p/<id> history entries WE pushed — closeDetail walks
+// back over exactly that many instead of pushState-ing a restore entry on top.
+let pushedDetail = 0;
 function openDetail(id, isBack){
   const ov = $('overlay');
   const nav = hashNav; hashNav = false;
@@ -836,7 +848,10 @@ function openDetail(id, isBack){
     if(detailStack.length > 20) detailStack.shift();
   }
   curDetailId = id;
-  if(!isBack && !nav){ try{ history.pushState({pgD:id}, '', '#/p/' + id); }catch(e){} }
+  if(!isBack && !nav){
+    if(location.hash.indexOf('#/p/') !== 0) prevFilterHash = location.hash;
+    try{ history.pushState({pgD:id}, '', '#/p/' + id); pushedDetail++; }catch(e){}
+  }
   $('detail').innerHTML = '<div id="dLoading">loading…</div>';
   ov.classList.add('open'); ov.scrollTop = 0;
   fetch('/api/perfume?id=' + id).then(r => {
@@ -879,6 +894,7 @@ function renderDetail(d){
     : '';
   $('detail').innerHTML =
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
+    '<button id="dWatch" title="Add / remove from watchlist">☆</button>' +
     '<button id="dCmp" title="Add to compare">⚖</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
@@ -892,14 +908,28 @@ function renderDetail(d){
       (p.family && p.family.toLowerCase() !== String(DIR_EN[p.dir] || '').toLowerCase() ? '<span class="badge">' + esc(p.family) + '</span>' : '') +
     '</div>' +
     '<div class="drate">' + (p.rating != null ? '<span class="big">' + (+p.rating).toFixed(2) + '</span>' : '') +
-      '<span style="color:var(--muted);font-size:12.5px">' + fmt(p.rating_votes) + ' rating votes · ' + fmt(p.people || 0) + ' voters · have ' + fmt(p.have || 0) + ' · had ' + fmt(p.had || 0) + ' · want ' + fmt(p.want || 0) + '</span></div>' +
+      '<span style="color:var(--muted);font-size:12.5px">' + fmt(p.rating_votes) + ' rating votes' +
+      ((p.people && p.people !== p.rating_votes) ? ' · ' + fmt(p.people) + ' voters' : '') +
+      ' · have ' + fmt(p.have || 0) + ' · had ' + fmt(p.had || 0) + ' · want ' + fmt(p.want || 0) + '</span></div>' +
     '</div></div>' +
     '<div class="dsec"><h3>Ratings</h3><div class="dgrid">' +
       histBox('Rating', p.rating, p.rating_hist, 5) +
       histBox('Longevity', p.longevity_avg, p.longevity_hist, 5) +
       histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
       histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
-    '</div></div>' + opSec +
+    '</div></div>' +
+    ((p.risk ? '<div class="dsec"><h3>🎲 Blind-buy risk</h3>' +
+      '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;flex-wrap:wrap">' +
+      (p.risk.safe
+        ? '<span style="background:#2e6e4e;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">✓ safe blind buy</span>'
+        : '<span style="background:#8a6d1a;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">⚠ sample first</span>') +
+      '<span style="color:var(--muted);font-size:12.5px">rating σ ' + p.risk.rstd + ' · ' +
+      Math.round(p.risk.low_share * 100) + '% gave 1–2★ (of ' + fmt(p.risk.votes) + ' histogram votes)</span></div>' +
+      ((p.risk.cons && p.risk.cons.length)
+        ? '<div style="font-size:12.5px;color:var(--muted)">most-upvoted complaints: ' +
+          p.risk.cons.map(esc).join(' · ') + '</div>'
+        : '') +
+      '</div>' : '')) + opSec +
     ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
     '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
       voteBars('Seasons', p.seasons, SEASONS) +
@@ -912,7 +942,9 @@ function renderDetail(d){
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
     ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
-    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Voters agree these smell like it, rate within 0.2, and score better on price-value.</div><div class="dsim">' + d.dupes.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on price-value.' +
+      (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
+      ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0.</div><div class="dsim">' + d.dupes.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
@@ -923,6 +955,33 @@ function renderDetail(d){
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   syncCmpMarks();
   $('dBack').onclick = () => { if(detailStack.length) openDetail(detailStack.pop(), true); };
+  // Review feature #9: watchlist star — same localStorage shape as /watchlist.
+  (function(){
+    const dw = $('dWatch');
+    if(!dw) return;
+    const KEY = '***';
+    const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
+    const paint = () => {
+      const on = read().some(it => it.id === p.id);
+      dw.textContent = on ? '★' : '☆';
+      dw.style.color = on ? 'var(--star)' : '';
+      dw.title = on ? 'Remove from watchlist' : 'Add to watchlist';
+    };
+    dw.onclick = () => {
+      let list = read();
+      if(list.some(it => it.id === p.id)){
+        list = list.filter(it => it.id !== p.id);
+        toast('Removed from watchlist');
+      } else {
+        list.unshift({id: p.id, brand: p.brand, name: p.name, year: p.year || 0,
+                      rating: p.rating, stars: 0, want: false, added: Date.now()});
+        toast('Added to watchlist — see /watchlist');
+      }
+      try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){}
+      paint();
+    };
+    paint();
+  })();
   $('detail').querySelectorAll('.dsim .sc').forEach(el =>
     el.addEventListener('click', () => openDetail(+el.dataset.id)));
   $('detail').querySelectorAll('[data-pf]').forEach(el =>
@@ -933,15 +992,27 @@ function renderDetail(d){
 function closeDetail(){
   const nav = hashNav; hashNav = false;
   $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null;
-  if(!nav && location.hash.indexOf('#/p/') === 0){ try{ history.pushState({}, '', location.pathname + location.search); }catch(e){} }
+  if(nav) return;
+  if(pushedDetail){
+    // Review FIX6: walk back over exactly the #/p/<id> entries we pushed. The
+    // old pushState(restore) stranded those entries mid-stack, so Back reopened
+    // the perfume instead of returning to the filter hash.
+    const n = pushedDetail; pushedDetail = 0; prevFilterHash = '';
+    try{ history.go(-n); }catch(e){}
+  }else if(location.hash.indexOf('#/p/') === 0){
+    // Deep link with nothing of ours to pop: swap the entry in place.
+    const restore = prevFilterHash || (location.pathname + location.search);
+    prevFilterHash = '';
+    try{ history.replaceState({}, '', restore); }catch(e){}
+  }
 }
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
 /* detail deep links: #/p/<id> is shareable; Back/Forward navigate it */
 let hashNav = false;
 window.addEventListener('hashchange', () => {
   const m = location.hash.match(/^#\/p\/(\d+)/);
-  if(m){ hashNav = true; openDetail(+m[1], true); }
-  else if(curDetailId != null){ hashNav = true; closeDetail(); }
+  if(m){ hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(+m[1], true); }
+  else if(curDetailId != null){ hashNav = true; pushedDetail = 0; closeDetail(); }
 });
 (function(){ const m = location.hash.match(/^#\/p\/(\d+)/); if(m) openDetail(+m[1], true); })();
 /* Escape closes only the topmost open overlay — the Path overlay included */
@@ -1275,15 +1346,38 @@ function wearSeasonNow(){
 }
 function wearDayNow(){ const h = new Date().getHours(); return (h >= 20 || h < 6) ? 'night' : 'day'; }
 function closeWear(){ const ov = $('wearOv'); if(ov) ov.style.display = 'none'; }
-function openWear(){
+// Review feature: occasion picker — the Wear-today overlay grows tabs
+// (Wear today / Office / Date night / Gym); each tab is one cached fetch.
+const WEAR_TABS = [['today', '☀ Wear today'], ['office', '💼 Office'], ['date', '💕 Date night'], ['gym', '🏃 Gym']];
+function openWear(mode){
+  mode = mode || 'today';
   let ov = $('wearOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'wearOv';
     ov.innerHTML = '<div id="wearBox"></div>'; document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closeWear(); });
   }
-  $('wearBox').innerHTML = '<div id="dLoading">loading…</div>';
   ov.style.display = 'block';
+  $('wearBox').innerHTML =
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+    WEAR_TABS.map(([m, label]) =>
+      '<button class="chip' + (m === mode ? ' on' : '') + '" data-wear-mode="' + m + '" aria-pressed="' + (m === mode) + '">' + label + '</button>').join('') +
+    '<button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div>' +
+    '<div id="wBody"><div id="dLoading">loading…</div></div>';
+  $('wearBox').querySelectorAll('[data-wear-mode]').forEach(b =>
+    b.addEventListener('click', () => openWear(b.dataset.wearMode)));
+  $('wearBox').querySelector('.wClose').addEventListener('click', closeWear);
+  if(mode === 'today') wearTodayBody();
+  else wearOccasionBody(mode);
+}
+function wearBindRows(){
+  $('wBody').querySelectorAll('.wRow').forEach(row => {
+    const go = () => { closeWear(); openDetail(+row.dataset.id); };
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', e => { if(e.key === 'Enter') go(); });
+  });
+}
+function wearTodayBody(){
   const cp = new URLSearchParams();
   cp.set('season', $('wearSeason').value);
   cp.set('daypart', $('wearDay').value);
@@ -1295,8 +1389,8 @@ function openWear(){
   }).then(rows => {
     const s = $('wearSeason').value, d = $('wearDay').value;
     const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
-    $('wearBox').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
-      esc(s) + ' · ' + esc(d) + filt + '</span><button class="wClose" aria-label="Close">✕</button></div>' +
+    $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
+      esc(s) + ' · ' + esc(d) + filt + '</span></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
@@ -1305,15 +1399,33 @@ function openWear(){
             '<span class="v">' + esc(s) + ' ▲' + fmt(p.sv) + ' · ' + esc(d) + ' ▲' + fmt(p.dv) + '</span></div>' +
         '</div>').join('')
         : '<div style="color:var(--muted);padding:12px 4px">No fragrances with enough ' + esc(s) + ' votes.</div>');
-    const cls = $('wearBox').querySelector('.wClose');
-    if(cls) cls.addEventListener('click', closeWear);
-    $('wearBox').querySelectorAll('.wRow').forEach(row => {
-      const go = () => { closeWear(); openDetail(+row.dataset.id); };
-      row.addEventListener('click', go);
-      row.addEventListener('keydown', e => { if(e.key === 'Enter') go(); });
-    });
+    wearBindRows();
   }).catch(() => {
-    $('wearBox').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
+    $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
+  });
+}
+function wearOccasionBody(mode){
+  fetch('/api/occasion?name=' + encodeURIComponent(mode)).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(rows => {
+    const tab = WEAR_TABS.find(t => t[0] === mode) || [mode, mode];
+    $('wBody').innerHTML = '<div class="wHead"><b>' + esc(tab[1]) + '</b>' +
+      '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text</span></div>' +
+      (rows.length ? rows.map((p, i) =>
+        '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
+          '<span class="wRank">' + (i + 1) + '</span>' +
+          '<div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) +
+            (p.year ? ' · ' + p.year : '') + '</div>' +
+            (p.why ? '<div class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">“' + esc(p.why) + '”</div>' : '') +
+          '</div>' +
+          '<div class="wMeta">★ ' + (p.rating != null ? (+p.rating).toFixed(2) : '—') +
+            '<span class="v">net ▲' + fmt(p.net) + '</span></div>' +
+        '</div>').join('')
+        : '<div style="color:var(--muted);padding:12px 4px">No strong review consensus for this occasion yet.</div>');
+    wearBindRows();
+  }).catch(() => {
+    $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
   });
 }
 function toggleKbHelp(force){
@@ -1332,21 +1444,37 @@ function kbMove(d){
 }
 $('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
 $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
-$('wearGo').addEventListener('click', openWear);
+$('wearGo').addEventListener('click', () => openWear('today'));
 
 document.addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
   const card = document.activeElement && document.activeElement.classList &&
                document.activeElement.classList.contains('card') ? document.activeElement : null;
-  const quiet = !typing && !$('overlay').classList.contains('open');
+  // Review: shortcuts must stand down while ANY dialog is open, not just the
+  // detail overlay (j/k/c used to fire behind Compare / Wear today / Path).
+  const anyOv = ['overlay', 'cmpOv', 'wearOv', 'pathOv', 'brOverlay', 'pfOverlay'].some(id => {
+    const el = $(id);
+    return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex');
+  });
+  const quiet = !typing && !anyOv;
   if(e.key === '/' && !typing){ e.preventDefault(); $('q').focus(); }
   else if((e.key === 'r' || e.key === 'R') && quiet){ openRandom(); }
   else if(e.key === '?' && !typing){ e.preventDefault(); toggleKbHelp(); }
   else if(quiet && (e.key === 'j' || e.key === 'k')){ e.preventDefault(); kbMove(e.key === 'j' ? 1 : -1); }
   else if(quiet && card && e.key === 'Enter'){ e.preventDefault(); openDetail(+card.dataset.id); }
   else if(quiet && card && (e.key === 'c' || e.key === 'C')){ e.preventDefault(); const b = card.querySelector('.cmpAdd'); if(b) b.click(); }
-  else if(quiet && card && (e.key === 's' || e.key === 'S')){ e.preventDefault(); openDetail(+card.dataset.id); }
+  else if(quiet && card && (e.key === 's' || e.key === 'S')){
+    // Review: 's' used to duplicate Enter — now it opens the detail and jumps
+    // straight to the "Smells like" list.
+    e.preventDefault(); openDetail(+card.dataset.id);
+    let tries = 0;
+    const t = setInterval(() => {
+      const sec = $('detail') && $('detail').querySelector('.dsim');
+      if(sec){ sec.scrollIntoView({block: 'center'}); clearInterval(t); }
+      else if(++tries > 15) clearInterval(t);
+    }, 100);
+  }
 });
 
 /* ---------- init ---------- */
