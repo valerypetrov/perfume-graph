@@ -18,6 +18,10 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      gzip, small bounded cache.
   GET /api/note_perfumes?q=...&notes=...
                      force-graph payload (nodes+edges) for note matches <= 5000.
+  GET /api/families   scent families: communities over up-voted "reminds" edges
+                     (offline build_families.py), size + most-voted member.
+  GET /api/family_perfumes?name=...
+                     force-graph payload (nodes+edges) for one family's members.
   GET /search        perfume search page (browse UI: search + facets + detail).
   GET /api/facets    global facet lists (brands/notes/accords/perfumers/genders/dirs).
   GET /api/suggest?type=&q=
@@ -83,7 +87,8 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
                 '/api/random', '/api/lookup', '/api/notes', '/api/note',
-                '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff'}
+                '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff',
+                '/api/families', '/api/family_perfumes'}
 
 
 def ch(sql):
@@ -489,6 +494,7 @@ def build_note_filter(q, sel=None):
 
 
 DYN_MAX = 5000   # above this the force graph stays on the static top-500 subset
+FAM_LIST_LIMIT = 300  # overlay lists the largest families; totalFamilies stays honest
 
 
 def note_match_sql(q):
@@ -513,15 +519,8 @@ def note_match_notes(sel):
         % (n.encode('utf-8').hex(), _NOTE_ARR) for n in notes)
 
 
-def build_note_perfumes(q, sel=None):
-    """Force-format payload (nodes/edges/urls) for note matches, top DYN_MAX by votes."""
-    where = note_match_notes(sel) if sel else note_match_sql(q)
-    if not where:
-        return {'nodes': [], 'edges': [], 'total': 0, 'capped': False}
-    total = ch(f"SELECT count() AS c FROM fragrances WHERE {where}")[0]['c']
-    ids = [r['id'] for r in ch(
-        f"SELECT id FROM fragrances WHERE {where}"
-        f" ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id LIMIT {DYN_MAX}")]
+def _force_payload(ids, total):
+    """Shared force payload: node rows + intra-set reminds edges (up+down>=2)."""
     if not ids:
         return {'nodes': [], 'edges': [], 'total': total, 'capped': total > DYN_MAX}
     idlist = ','.join(str(i) for i in ids)
@@ -546,6 +545,58 @@ def build_note_perfumes(q, sel=None):
             best[key] = (e['up'], e['down'])
     return {'nodes': nodes, 'edges': [[a, b, up, down] for (a, b), (up, down) in best.items()],
             'total': total, 'capped': total > DYN_MAX}
+
+
+def build_note_perfumes(q, sel=None):
+    """Force-format payload (nodes/edges/urls) for note matches, top DYN_MAX by votes."""
+    where = note_match_notes(sel) if sel else note_match_sql(q)
+    if not where:
+        return {'nodes': [], 'edges': [], 'total': 0, 'capped': False}
+    total = ch(f"SELECT count() AS c FROM fragrances WHERE {where}")[0]['c']
+    ids = [r['id'] for r in ch(
+        f"SELECT id FROM fragrances WHERE {where}"
+        f" ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC, id LIMIT {DYN_MAX}")]
+    return _force_payload(ids, total)
+
+
+def build_family_perfumes(name):
+    """Force payload for one scent family's members; None when the family is unknown."""
+    fam = _hl(name)
+    total = ch(f"SELECT count() AS c FROM scent_families WHERE family = {fam}")[0]['c']
+    if not total:
+        return None
+    ids = [r['perfume_id'] for r in ch(
+        f"SELECT f.perfume_id FROM scent_families f"
+        f" INNER JOIN (SELECT id, ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS v"
+        f" FROM fragrances) g ON f.perfume_id = g.id"
+        f" WHERE f.family = {fam}"
+        f" ORDER BY g.v DESC, f.perfume_id LIMIT {DYN_MAX}")]
+    return _force_payload(ids, total)
+
+
+def build_family_list():
+    """Overlay list: families by size, each with its most-voted member (ties -> lowest id)."""
+    rows = ch("SELECT family, count() AS n FROM scent_families"
+              " GROUP BY family ORDER BY n DESC, family LIMIT %d" % FAM_LIST_LIMIT)
+    agg = ch("SELECT count() AS c, uniqExact(family) AS f FROM scent_families")[0]
+    out = {'families': [], 'totalFamilies': agg['f'], 'totalPerfumes': agg['c']}
+    if not rows:
+        return out
+    tops = {r['family']: r for r in ch(
+        "SELECT family, argMax(perfume_id, k) AS top_id, argMax(brand, k) AS top_brand,"
+        " argMax(name, k) AS top_name, max(v) AS top_votes FROM ("
+        " SELECT f.family AS family, f.perfume_id AS perfume_id, g.brand AS brand, g.name AS name,"
+        " ifNull(g.have,0)+ifNull(g.had,0)+ifNull(g.want,0) AS v,"
+        " (ifNull(g.have,0)+ifNull(g.had,0)+ifNull(g.want,0), -toInt64(f.perfume_id)) AS k"
+        " FROM scent_families f"
+        " INNER JOIN (SELECT id, brand, name, have, had, want FROM fragrances) g"
+        " ON f.perfume_id = g.id) GROUP BY family")}
+    for r in rows:
+        t = tops.get(r['family']) or {}
+        out['families'].append({'name': r['family'], 'size': r['n'], 'top': {
+            'id': t.get('top_id', 0), 'brand': t.get('top_brand', ''),
+            'name': t.get('top_name', ''), 'votes': t.get('top_votes', 0)}})
+    return out
 
 
 def get_neighbors(pid):
@@ -714,9 +765,21 @@ def build_force():
     srows = ch(SPACE_SQL)
     edges_acc = cooc_edges(idx, srows, 'accords')
     edges_note = cooc_edges(idx, srows, 'notes')
+    # scent-family badges (offline build_families.py); missing table -> no badges
+    fams = {}
+    try:
+        idlist = ','.join(str(r['id']) for r in rows)
+        sizes = {r['family']: r['n'] for r in ch(
+            f"SELECT family, count() AS n FROM scent_families"
+            f" WHERE family IN (SELECT family FROM scent_families WHERE perfume_id IN ({idlist}))"
+            " GROUP BY family")}
+        for r in ch(f"SELECT perfume_id, family FROM scent_families WHERE perfume_id IN ({idlist})"):
+            fams[str(r['perfume_id'])] = [r['family'], sizes.get(r['family'], 1)]
+    except Exception as e:
+        print('scent_families unavailable (run build_families.py):', e, flush=True)
     return {'nodes': nodes, 'edges': edges, 'edgesAcc': edges_acc,
             'edgesNote': edges_note, 'built': snap,
-            'accordOrder': ACCORD_ORDER}
+            'accordOrder': ACCORD_ORDER, 'fams': fams}
 
 
 def build_cloud():
@@ -1916,6 +1979,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 q = (qs.get('q') or [''])[0][:200]
                 sel = [s for s in (qs.get('notes') or []) if s.strip()][:8]
                 self._send(200, get_note_perfumes_gz(q, sel or None), gzipped=True)
+            elif path == '/api/families':
+                d = _bounded('families', TTL * 20, build_family_list)
+                self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/family_perfumes':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                name = (qs.get('name') or [''])[0].strip()[:160]
+                if not name:
+                    self._send(400, json.dumps({'error': 'bad name'}))
+                    return
+                d = _bounded('fam:' + name, TTL, lambda: build_family_perfumes(name))
+                if d is None:
+                    self._send(404, json.dumps({'error': 'family not found'}))
+                else:
+                    self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/neighbors':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]

@@ -174,9 +174,21 @@ def main():
     print('acc edges:', len(edges_acc), '| note edges:', len(edges_note))
 
     accord_order = [r['a'] for r in ch(ACCORD_TOP_SQL)]
+    # scent-family badges (offline build_families.py); missing table -> no badges
+    fams = {}
+    try:
+        idlist = ','.join(str(r['id']) for r in rows)
+        sizes = {r['family']: r['n'] for r in ch(
+            f"SELECT family, count() AS n FROM scent_families"
+            f" WHERE family IN (SELECT family FROM scent_families WHERE perfume_id IN ({idlist}))"
+            " GROUP BY family")}
+        for r in ch(f"SELECT perfume_id, family FROM scent_families WHERE perfume_id IN ({idlist})"):
+            fams[str(r['perfume_id'])] = [r['family'], sizes.get(r['family'], 1)]
+    except Exception as e:
+        print('scent_families unavailable (run build_families.py):', e)
     payload = {'nodes': nodes, 'edges': edges, 'edgesAcc': edges_acc,
                'edgesNote': edges_note, 'urls': urls, 'built': snap,
-               'accordOrder': accord_order}
+               'accordOrder': accord_order, 'fams': fams}
     tpl = open(TPL).read()
     # inline the shared shell so the artifact stays self-contained (offline-openable)
     _sh = os.path.join(BASE, 'shared')

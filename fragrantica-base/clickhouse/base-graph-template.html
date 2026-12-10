@@ -25,8 +25,8 @@ input[type=text],select{width:100%;background:var(--panel2);border:1px solid var
 input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
-#luckyBtn,#bridgeBtn,#detExpand,#detCompare,#detHops{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
-#luckyBtn:hover,#bridgeBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover{border-color:var(--accent)}
+#luckyBtn,#bridgeBtn,#famBtn,#famClearBtn,#detExpand,#detCompare,#detHops{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
+#luckyBtn:hover,#bridgeBtn:hover,#famBtn:hover,#famClearBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover{border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
 .chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
@@ -85,6 +85,17 @@ tr.sel td{background:var(--row-sel)}
 #cmpBox{max-width:880px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
 #cmpBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpBox button:hover{border-color:var(--accent)}
+#famOverlay{position:fixed;inset:0;z-index:87;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#famBox{max-width:760px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+#famBox .famHead{display:flex;align-items:center;gap:12px}
+#famBox h2{font-size:17px;margin:0}
+#famBox .famSub{color:var(--muted);font-size:12px}
+#famBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
+#famBox button:hover{border-color:var(--accent)}
+.famRow{display:flex;gap:10px;align-items:baseline;padding:7px 9px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px}
+.famRow:hover{background:var(--panel2)}
+.famRow b{white-space:nowrap}
+.famRow .famMeta{color:var(--muted);font-size:12px;margin-left:auto;text-align:right}
 .cmpTable{width:100%;border-collapse:collapse;font-size:12.5px}
 .cmpTable th,.cmpTable td{padding:6px 9px;border-bottom:1px solid var(--border);vertical-align:top;text-align:left}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
@@ -130,6 +141,8 @@ tr.sel td{background:var(--row-sel)}
       <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
+      <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
+      <button id="famClearBtn" style="display:none;margin-top:6px;width:100%;color:var(--accent)" title="Leave the family view">✕ Clear family view</button>
       <div class="lbl">Graph space</div>
       <div class="chips" id="spaceChips" title="Edge layer: community votes, shared accords, or shared notes"></div>
       <div class="lbl">Direction</div>
@@ -291,7 +304,8 @@ const state = {
   q:'', dirs:new Set(DIR_ORDER), genders:new Set(GENDERS), eras:new Set(ERAS),
   minV:2, space:'sim', colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
   sortKey:'votes', sortDir:-1,
-  noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null
+  noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null,
+  familyQ:'', familyCount:0, familyLoading:false
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -1258,7 +1272,11 @@ function selectCloudPoint(i){
   document.getElementById('detBadges').innerHTML =
     `${CLOUD.years[i] ? `<span class="badge">${CLOUD.years[i]}</span>` : ''}
      <span class="badge" style="border-color:${GENDER_COLOR[g]};color:${GENDER_COLOR[g]}">${GENDER_EN[g] || g}</span>
-     <span class="badge" style="border-color:${dirColor(d)};color:${dirColor(d)}">${DIR_EN[d] || d}</span>`;
+     <span class="badge" style="border-color:${dirColor(d)};color:${dirColor(d)}">${DIR_EN[d] || d}</span>
+     ${famBadge({id:CLOUD.ids[i]})}`;
+  const famInfo = (DATA.fams && DATA.fams[CLOUD.ids[i]]) || null;
+  const famEl = document.getElementById('detFam');
+  if(famEl && famInfo) famEl.onclick = () => openFamily(famInfo[0]);
   const inGraph = byId[CLOUD.ids[i]];
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>Community</h3><p>★ ${CLOUD.ratings[i] || '—'} · ${CLOUD.votes[i].toLocaleString('en-US')} votes</p></div>
@@ -1739,7 +1757,11 @@ function selectPerfume(id){
     `${p.year?`<span class="badge">${p.year}</span>`:''}
      ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
      <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</span>
-     ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}`;
+     ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}
+     ${famBadge(p)}`;
+  const famInfo = (DATA.fams && DATA.fams[p.id]) || null;
+  const famEl = document.getElementById('detFam');
+  if(famEl && famInfo) famEl.onclick = () => openFamily(famInfo[0]);
   const sims = simsHtml(id);
   const notes = p.flat
     ? `<p>${cEsc(p.flat)}</p>`
@@ -2112,6 +2134,8 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   // survive a highlight-clearing press (Path sits above Compare)
   const pov = document.getElementById('pathOv');
   if(pov && pov.style.display === 'block'){ pov.style.display = 'none'; return; }
+  const fov = document.getElementById('famOverlay');
+  if(fov && fov.style.display === 'block'){ closeFamOv(); return; }
   const cov = document.getElementById('cmpOverlay');
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   if(state.pathHl || state.hoodHl){ clearHL(); return; }
@@ -2179,6 +2203,14 @@ function renderTable(){
 function updateNoteStatus(){
   const el = document.getElementById('noteStatus');
   if(state.noteLoading){ el.style.display = ''; el.textContent = 'searching notes…'; return; }
+  if(!state.noteQ && state.familyQ){
+    el.style.display = '';
+    el.textContent = 'Family: ' + state.familyQ + (state.familyLoading ? ' — loading…'
+      : state.dynCapped
+        ? ` — showing the top ${state.dyn.perf.length.toLocaleString('en-US')} of ${state.familyCount.toLocaleString('en-US')} by votes`
+        : ` — ${state.familyCount.toLocaleString('en-US')} members in the graph`);
+    return;
+  }
   if(!state.noteQ){ el.style.display = 'none'; return; }
   el.style.display = '';
   let suf = '';
@@ -2193,6 +2225,7 @@ function updateNoteStatus(){
 function applyNoteFilter(){
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
+  state.familyQ = ''; state.familyCount = 0; syncFamilyUi();  // one dynamic source at a time
   const sel = state.noteSel;
   if(!q && !sel.length){
     state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
@@ -2279,6 +2312,8 @@ document.getElementById('bridgeBtn').addEventListener('click', () => {
   buildLegend(visiblePerfumes());
   if(state.view === 'graph') draw();
 });
+document.getElementById('famBtn').addEventListener('click', openFamOv);
+document.getElementById('famClearBtn').addEventListener('click', clearFamily);
 
 // ---------- on-demand expansion (satellites beyond the static subset) ----------
 // Click "Explore neighbors in the full corpus" in a perfume's detail panel:
@@ -2414,35 +2449,109 @@ function toggleNotesAll(){
   }).catch(() => { btn.textContent = 'Show all notes'; });
 }
 const DYN_MAX = 5000;
+function mapDynPayload(d){
+  const perf = d.nodes.map(n => ({
+    id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
+    perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
+    rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
+  }));
+  perf.forEach(p => { byId[p.id] = p; });           // dyn nodes must be in byId: selectPerfume reads byId[id] and bails otherwise
+  // decades missing from the static chip row get a chip (selected); decades
+  // that already have one keep the user's on/off choice (ranked fix #10)
+  const missing = [...new Set(perf.map(p => eraOf(p)))].filter(e2 => !ERAS.includes(e2));
+  if(missing.length){
+    ERAS.push(...missing);
+    missing.forEach(e2 => state.eras.add(e2));   // review: Set.add takes one value — the spread only ever added the first
+    buildSidebar();
+  }
+  const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0), w:wilsonUp(e[2], e[3]||0)}));
+  const jad = {};
+  edges.forEach(e => {
+    (jad[e.a]=jad[e.a]||[]).push(e); (jad[e.b]=jad[e.b]||[]).push(e);
+  });
+  return { perf, edges, jad };
+}
 function loadDynRows(q, qs, total, done){
   state.dyn = null; state.dynCapped = false;
   if(!total || total > DYN_MAX){ done(); return; }
   fetch('/api/note_perfumes?' + qs).then(r => r.json()).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
-    const perf = d.nodes.map(n => ({
-      id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
-      perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
-      rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
-    }));
-    perf.forEach(p => { byId[p.id] = p; });           // dyn nodes must be in byId: selectPerfume reads byId[id] and bails otherwise
-    // decades missing from the static chip row get a chip (selected); decades
-    // that already have one keep the user's on/off choice (ranked fix #10)
-    const missing = [...new Set(perf.map(p => eraOf(p)))].filter(e2 => !ERAS.includes(e2));
-    if(missing.length){
-      ERAS.push(...missing);
-      missing.forEach(e2 => state.eras.add(e2));   // review: Set.add takes one value — the spread only ever added the first
-      buildSidebar();
-    }
-    const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0), w:wilsonUp(e[2], e[3]||0)}));
-    const jad = {};
-    edges.forEach(e => {
-      (jad[e.a]=jad[e.a]||[]).push(e); (jad[e.b]=jad[e.b]||[]).push(e);
-    });
+    const { perf, edges, jad } = mapDynPayload(d);
     state.dyn = { perf, edges, adj: jad };
     state.dynCapped = total > perf.length;   // server trimmed to its cap
     applyFilters(); updateNoteStatus();
     done();
   }).catch(() => done());
+}
+
+// ---------- scent families (offline community detection over up-voted reminds edges) ----------
+function famBadge(p){
+  const f = DATA.fams && DATA.fams[p.id];
+  if(!f) return '';
+  return `<span class="badge" id="detFam" style="border-color:var(--accent);color:var(--accent);cursor:pointer" title="Scent family — community of up-voted &quot;smells like&quot; links, ${f[1]} members. Click to show the family in the graph.">👪 ${cEsc(f[0])}</span>`;
+}
+function syncFamilyUi(){
+  const b = document.getElementById('famClearBtn');
+  if(b) b.style.display = state.familyQ ? '' : 'none';
+}
+function openFamily(name){
+  if(!name) return;
+  // one dynamic source at a time: the family view replaces an active note filter
+  if(state.noteQ || state.noteSel.length){
+    document.getElementById('noteQ').value = '';
+    state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+  }
+  state.familyQ = name; state.familyLoading = true;
+  syncFamilyUi(); updateNoteStatus();
+  fetch('/api/family_perfumes?name=' + encodeURIComponent(name)).then(r => {
+    if(!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }).then(d => {
+    if(state.familyQ !== name) return;               // a newer family won the race
+    state.familyLoading = false; state.familyCount = d.total || 0;
+    const { perf, edges, jad } = mapDynPayload(d);
+    state.dyn = { perf, edges, adj: jad };
+    state.dynCapped = !!(d.capped || d.total > perf.length);
+    applyFilters(); updateNoteStatus();
+    if(perf.length) fitViewToIds(perf.map(p => p.id));
+  }).catch(() => {
+    if(state.familyQ !== name) return;
+    state.familyLoading = false; state.familyQ = ''; state.familyCount = 0; state.dyn = null;
+    syncFamilyUi(); updateNoteStatus(); applyFilters();
+  });
+}
+function clearFamily(){
+  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
+  state.dyn = null; state.dynCapped = false;
+  syncFamilyUi(); updateNoteStatus(); applyFilters();
+}
+function buildFamOv(){
+  const ov = document.createElement('div'); ov.id = 'famOverlay';
+  ov.innerHTML = `<div id="famBox">
+    <div class="famHead"><h2>👪 Scent families</h2><button type="button" id="famClose" style="margin-left:auto">✕ close</button></div>
+    <div class="famSub" id="famSub" style="margin-bottom:8px">communities of up-voted &quot;smells like&quot; links, named after the most-voted member</div>
+    <div id="famList"><div class="sub" style="padding:14px">loading…</div></div>
+  </div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if(e.target === ov) closeFamOv(); });
+  document.getElementById('famClose').addEventListener('click', closeFamOv);
+}
+function closeFamOv(){ const ov = document.getElementById('famOverlay'); if(ov) ov.style.display = 'none'; }
+function openFamOv(){
+  const ov = document.getElementById('famOverlay') || (buildFamOv(), document.getElementById('famOverlay'));
+  ov.style.display = 'block';
+  const list = document.getElementById('famList');
+  list.innerHTML = '<div class="sub" style="padding:14px">loading…</div>';
+  fetch('/api/families').then(r => r.json()).then(d => {
+    const rows = d.families || [];
+    document.getElementById('famSub').textContent =
+      `top ${rows.length} of ${d.totalFamilies.toLocaleString('en-US')} families by size · ${d.totalPerfumes.toLocaleString('en-US')} perfumes assigned`;
+    list.innerHTML = rows.map((f, i) =>
+      `<div class="famRow" data-fami="${i}"><b>👪 ${cEsc(f.name)}</b><span class="famMeta">${f.size.toLocaleString('en-US')} members · top: ${cEsc(f.top.brand)} — ${cEsc(f.top.name)} (${f.top.votes.toLocaleString('en-US')} votes)</span></div>`).join('');
+    list.querySelectorAll('.famRow').forEach(el => {
+      el.addEventListener('click', () => { closeFamOv(); openFamily(rows[+el.dataset.fami].name); });
+    });
+  }).catch(() => { list.innerHTML = '<div class="sub" style="padding:14px">failed to load families</div>'; });
 }
 function buildNoteChips(){
   fetch('/api/notes').then(r => r.json()).then(list => {
