@@ -5,11 +5,45 @@ var DIR_ORDER = ['восточный','цветочный','фужерный','�
 // Direction values are stored in Russian in ClickHouse; DIR_EN maps them to
 // English labels at the display layer (data stays canonical).
 var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
-var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#5f8a8b', свежий:'#56b7d6', другое:'#6b7280'};
-function dirColor(d){ return DIR_COLOR[d] || '#6b7280'; }
+// Review-2 C3: the palette is defined ONCE as CSS vars in shared/pg.css (dark +
+// light themes). The values below are only fallbacks for reads before the DOM
+// exists; syncPalette() replaces them with the CSS var values on DOMContentLoaded
+// and on every theme toggle, so canvas colors and CSS legends never diverge.
+var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#3d7a7c', свежий:'#56b7d6', другое:'#646d7d'};
+function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
+var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
+var _GEN_VAR = {'--fem':'female','--male':'male','--unisex':'unisex'};
+function syncPalette(){
+  var cs;
+  try{ cs = getComputedStyle(document.body || document.documentElement); }catch(e){ return; }
+  var k, x;
+  for(k in _DIR_VAR){ x = cs.getPropertyValue(k); if(x && x.trim()) DIR_COLOR[_DIR_VAR[k]] = x.trim(); }
+  for(k in _GEN_VAR){ x = cs.getPropertyValue(k); if(x && x.trim()) GENDER_COLOR[_GEN_VAR[k]] = x.trim(); }
+}
 document.addEventListener('DOMContentLoaded', function(){
+  syncPalette();
+  // Theme toggles differ per page: playground/graph set data-theme on <html>,
+  // timeline/analytics toggle body.light — watch both so the maps stay in sync.
+  try{
+    new MutationObserver(syncPalette).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    if(document.body) new MutationObserver(syncPalette).observe(document.body, {attributes:true, attributeFilter:['class']});
+  }catch(e){}
+  // Review-2 FIX10: publish the nav's real height so pages can place fixed
+  // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
+  var navEl = document.querySelector('.topnav');
+  function syncNavH(){ if(navEl) document.documentElement.style.setProperty('--nav-h', navEl.offsetHeight + 'px'); }
+  syncNavH();
+  window.addEventListener('resize', syncNavH);
   var nb = document.getElementById('navBack');
-  if(nb) nb.onclick = function(){ if(history.length > 1) history.back(); else location.href = '/'; };
+  if(nb) nb.onclick = function(){
+    // Review server-misc: history.length counts other sites too — only trust
+    // it when we actually arrived from within this app.
+    var ref = document.referrer;
+    var sameSite = false;
+    try{ sameSite = ref && new URL(ref).host === location.host; }catch(e){}
+    if(sameSite && history.length > 1) history.back();
+    else location.href = '/';
+  };
 });

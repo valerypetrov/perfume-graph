@@ -8,14 +8,11 @@
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252;
---good:#6fae6f;--bad:#c0564a;--fem:#e07a9b;--male:#5b8dd6;--uni:#9b7fd4;--grid:#3d4a61;
---dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#6b4423;
---dir-gourmand:#e08d6d;--dir-leather:#b0402a;--dir-chypre:#2e7d5f;--dir-fresh:#56b7d6;--dir-other:#6b7280}
+--good:#6fae6f;--bad:#c0564a;--grid:#3d4a61}
+/* direction + gender palette lives in shared/pg.css — single source, review-2 C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
 --muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714;
---good:#3f7d3f;--bad:#a03a30;--fem:#c0567f;--male:#3a6bb0;--uni:#6f4fc4;--grid:#b9c2cf;
---dir-oriental:#8f6a14;--dir-floral:#b04a6e;--dir-fougere:#47784a;--dir-woody:#4a2e15;
---dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070}
+--good:#3f7d3f;--bad:#a03a30;--grid:#b9c2cf}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1080px;margin:0 auto;padding:22px 20px 10px}
@@ -102,7 +99,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
       <div class="legend">
         <span><i style="background:var(--fem)"></i>female</span>
         <span><i style="background:var(--male)"></i>male</span>
-        <span><i style="background:var(--uni)"></i>unisex</span>
+        <span><i style="background:var(--unisex)"></i>unisex</span>
       </div>
       <div id="trendChart"></div>
     </div>
@@ -135,7 +132,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
       </div>
     </div>
   </div>
-  <div class="card" id="diffCard">
+  <div class="card" id="diffCard" style="display:none">
     <h2>📈 Snapshot diff</h2>
     <div class="hint" id="diffHint">comparing catalogue snapshots…</div>
     <div id="diffBody"></div>
@@ -150,10 +147,10 @@ const $ = id => document.getElementById(id);
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('en-US'));
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function applyTheme(t){
+function applyTheme(t, save){
   document.body.classList.toggle('light', t === 'light');
   $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
-  try{ localStorage.setItem('pgTheme', t); }catch(e){}
+  if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
 let DATA = null;
 const searchUrl = p => p.id ? '/search#/p/' + p.id : '/search?q=' + encodeURIComponent((p.brand + ' ' + p.name).trim());
@@ -193,7 +190,7 @@ function renderTrends(){
     const hf = tot * d.f / d.n, hm = tot * d.m / d.n, hu = tot - hf - hm;
     let y = H - 26;
     const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${d.d}s · ${fmt(d.n)} launches — female ${fmt(d.f)} · male ${fmt(d.m)} · unisex ${fmt(d.u)}</title></rect>`; };
-    s += seg(hf, 'var(--fem)') + seg(hm, 'var(--male)') + seg(hu, 'var(--uni)');
+    s += seg(hf, 'var(--fem)') + seg(hm, 'var(--male)') + seg(hu, 'var(--unisex)');
     s += `<text x="${x + w/2}" y="${H - 11}" text-anchor="middle" style="font-size:10px">${d.d}s</text>`;
   });
   s += '</svg>';
@@ -210,9 +207,19 @@ function renderWanted(){
          `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
          `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
          `<span class="vl">♥ ${fmt(r.want)}</span>` +
-         `${gb(r.rating)}</a>`;
+         `${fiveFlag(r)}${gb(r.rating)}</a>`;
   });
   $('wantList').innerHTML = s;
+}
+
+// Review FIX7: a leaderboard entry with >80% five-star votes on fewer than
+// 1000 votes is a thin sample (gamed or niche-cult) — flag it, don't hide it.
+function fiveFlag(r){
+  return (r && r.five != null && r.five > 0.8 && (r.votes || 0) < 1000)
+    ? '<span class="badge" style="background:#8a6d1a;color:#fff" title="' +
+      Math.round(r.five * 100) + '% of only ' + fmt(r.votes) +
+      ' votes are 5★ — thin sample">⚠ thin 5★</span>'
+    : '';
 }
 
 function renderBeasts(){
@@ -224,7 +231,7 @@ function renderBeasts(){
          `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
          `<span class="badge teal">⏱ ${Number(r.lng).toFixed(1)}</span>` +
          `<span class="badge teal">💨 ${Number(r.sil).toFixed(1)}</span>` +
-         `${gb(r.rating)}</a>`;
+         `${fiveFlag(r)}${gb(r.rating)}</a>`;
   });
   $('beastList').innerHTML = s;
 }
@@ -236,7 +243,7 @@ function renderGems(){
     s += `<a class="row" href="${esc(searchUrl(r))}">` +
          `<span class="rk">${i + 1}</span>` +
          `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
-         `${gb(r.rating)}` +
+         `${fiveFlag(r)}${gb(r.rating)}` +
          `<span class="badge">bayes ${Number(r.bayes).toFixed(2)}</span>` +
          `<span class="vl">${fmt(r.votes)} votes</span></a>`;
   });
@@ -298,17 +305,11 @@ fetch('/api/analytics').then(r => {
   $('err').textContent = 'failed to load analytics: ' + (e.message || e);
 });
 
-// review #9: snapshot diff — new releases / rising want / rating movers
+// review #9: snapshot diff — new releases / rising want / rating movers.
+// The card stays hidden until two snapshots exist (review: no empty shells).
 fetch('/api/snapshot_diff').then(r => r.json()).then(d => {
-  if(!d.ready){
-    const sn = (d.snapshots || []);
-    $('diffHint').textContent = sn.length
-      ? 'Catalogue holds ' + sn.length + ' snapshot' + (sn.length > 1 ? 's' : '') +
-        ' (latest ' + sn[sn.length - 1][0] + ', ' + fmt(sn[sn.length - 1][1]) + ' perfumes).' +
-        ' The diff machinery is ready — run capture_snapshot.sql after the next scrape to compare.'
-      : 'No snapshots captured yet — run capture_snapshot.sql.';
-    return;
-  }
+  if(!d.ready) return;
+  $('diffCard').style.display = '';
   $('diffHint').textContent = d.a + ' → ' + d.b + ': ' + fmt(d.new_n) + ' new releases · ' +
     fmt(d.risers_n) + ' rising want · ' + fmt(d.gone_n) + ' gone (scrape gaps possible)';
   const col = (title, rows) => rows.length
@@ -324,7 +325,7 @@ fetch('/api/snapshot_diff').then(r => r.json()).then(d => {
 }).catch(() => { $('diffHint').textContent = 'snapshot diff unavailable'; });
 
 $('themeBtn').onclick = () =>
-  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
+  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
 applyTheme((() => { try{
   var t = localStorage.getItem('pgTheme');
   if(t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';

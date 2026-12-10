@@ -7,13 +7,10 @@
 <link rel="icon" href="/favicon.ico">
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
---muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252;
---dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#6b4423;
---dir-gourmand:#e08d6d;--dir-leather:#b0402a;--dir-chypre:#2e7d5f;--dir-fresh:#56b7d6;--dir-other:#6b7280}
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
+/* --dir-* palette lives in shared/pg.css — single source, review-2 C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
---muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a;
---dir-oriental:#8f6a14;--dir-floral:#b04a6e;--dir-fougere:#47784a;--dir-woody:#4a2e15;
---dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070}
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1000px;margin:0 auto;padding:22px 20px 10px}
@@ -97,7 +94,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
   </div>
   <div class="card" id="ntCard" style="display:none">
     <h2>Note trends</h2>
-    <div class="hint">launches per decade for the selected notes — pick up to 8</div>
+    <div class="hint">share of each decade's launches for the selected notes — pick up to 8</div>
     <div id="ntChips" style="margin:8px 0 10px"></div>
     <div id="ntChart"></div>
     <div class="legend" id="ntLegend"></div>
@@ -124,10 +121,10 @@ const $ = id => document.getElementById(id);
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('en-US'));
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function applyTheme(t){
+function applyTheme(t, save){
   document.body.classList.toggle('light', t === 'light');
   $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
-  try{ localStorage.setItem('pgTheme', t); }catch(e){}
+  if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
 let DATA = null, SEL = null;
 
@@ -251,7 +248,7 @@ function ntRenderChips(){
   const chip = (n, on, disabled) =>
     `<button class="ntChip" data-n="${esc(n.toLowerCase())}"${disabled ? ' disabled' : ''}` +
     ` style="cursor:${disabled ? 'not-allowed' : 'pointer'};border:1px solid var(--border);` +
-    `background:${on ? 'var(--accent)' : 'transparent'};color:${on ? '#fff' : 'var(--text)'};` +
+    `background:${on ? 'var(--accent)' : 'transparent'};color:${on ? 'var(--on-accent)' : 'var(--text)'};` +
     `border-radius:999px;padding:3px 11px;font-size:12px;margin:2px;opacity:${disabled && !on ? 0.45 : 1}">${esc(n)}</button>`;
   $('ntChips').innerHTML =
     NT_NOTABLE.concat(extra).map(n => chip(n, NT_SEL.includes(n.toLowerCase()),
@@ -284,24 +281,30 @@ function ntRender(){
   const W = 940, H = 260, PAD = 52;
   const decs = DATA.decades.map(x => x.decade);
   const x0 = Math.min.apply(null, decs), x1 = Math.max.apply(null, decs);
+  // Review FIX2: raw launch counts grow with the catalogue, so an old note
+  // always looks like it is dying. Plot the share of each decade's launches
+  // instead — the metric that actually answers "is this note still around?".
+  const decN = {};
+  DATA.decades.forEach(x => { decN[x.decade] = x.n || 0; });
+  const pct = (dec, v) => decN[dec] ? 100 * v / decN[dec] : 0;
   let ymax = 1;
-  Object.keys(d.series).forEach(k => d.series[k].forEach(p => { if(p[1] > ymax) ymax = p[1]; }));
+  Object.keys(d.series).forEach(k => d.series[k].forEach(p => { const q = pct(p[0], p[1]); if(q > ymax) ymax = q; }));
   const X = y => PAD + (W - PAD * 2) * (y - x0) / (x1 - x0 || 1);
   const Y = v => H - 30 - (H - 56) * v / (ymax * 1.08);
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   for(let i = 0; i <= 4; i++){
     const v = ymax * 1.08 * i / 4, y = Y(v);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
-    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(v))}</text>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${v.toFixed(1)}%</text>`;
   }
   d.notes.forEach((n, si) => {
     const se = d.series[n] || [];
     const byD = {};
     se.forEach(p => byD[p[0]] = p[1]);
     const c = NT_COLORS[si % NT_COLORS.length];
-    s += `<polyline points="${decs.map(dc => X(dc).toFixed(1) + ',' + Y(byD[dc] || 0).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`;
+    s += `<polyline points="${decs.map(dc => X(dc).toFixed(1) + ',' + Y(pct(dc, byD[dc] || 0)).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`;
     se.forEach(p => {
-      s += `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3" fill="${c}"><title>${esc(d.display[n] || n)} · ${p[0]}s: ${fmt(p[1])} launches</title></circle>`;
+      s += `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(pct(p[0], p[1])).toFixed(1)}" r="3" fill="${c}"><title>${esc(d.display[n] || n)} · ${p[0]}s: ${pct(p[0], p[1]).toFixed(1)}% of ${fmt(decN[p[0]] || 0)} launches</title></circle>`;
     });
   });
   decs.forEach(dc => { if(dc % 20 === 0) s += `<text x="${X(dc).toFixed(1)}" y="${H - 10}" text-anchor="middle">${dc}s</text>`; });
@@ -338,7 +341,7 @@ fetch('/api/timeline').then(r => {
 });
 
 $('themeBtn').onclick = () =>
-  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
+  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
 applyTheme((() => { try{
   var t = localStorage.getItem('pgTheme');
   if(t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';

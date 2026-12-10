@@ -13,3 +13,24 @@
 .tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
   border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
 .tn-btn:hover{border-color:var(--accent)}
+
+/* Shared palette — review-2 C3: direction + gender colors are defined ONCE here
+   (dark + light); pg.js reads them via getComputedStyle, so canvas dots, SVG fills
+   and CSS legends always agree. Pages must not keep private --dir-* copies. */
+:root{--dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#9a8f7e;
+  --dir-gourmand:#e08d6d;--dir-leather:#a04f38;--dir-chypre:#3d7a7c;--dir-fresh:#56b7d6;--dir-other:#646d7d;
+  --fem:#e07a9b;--male:#5b8dd9;--unisex:#9b7fd4}
+body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a6e;--dir-fougere:#47784a;
+  --dir-woody:#4a2e15;--dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070;
+  --fem:#c0567f;--male:#3a6bb0;--unisex:#7a5cc0}
+
+/* Review-2 FIX10 (phone nav): the nav used to wrap into a ~153px block on phones and
+   the graph page's fixed ☰ landed on top of the links. Below 760px it becomes one
+   horizontally scrollable row; pg.js publishes the real height as --nav-h so fixed
+   elements below it position from the measurement instead of guessing 51/58px. */
+@media(max-width:760px){
+  .topnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .topnav::-webkit-scrollbar{display:none}
+  .tn-links{flex-wrap:nowrap}
+  .tn-link,.tn-brand{flex:0 0 auto}
+}
