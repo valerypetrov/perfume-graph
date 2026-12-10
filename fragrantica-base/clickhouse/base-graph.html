@@ -1404,49 +1404,6 @@ function pickNode(mx, my){
   }
   return best;
 }
-// Review feature: "why linked?" — edge hover. Hit-test in world units like
-// pickNode (6px screen tolerance); shows the vote split (sim) or co-occurrence
-// weight (acc/note) plus the shared notes/accords behind the connection.
-function pickEdge(mx, my){
-  const k = transform.k;
-  const px = (mx - W/2 - transform.x)/k, py = (my - H/2 - transform.y)/k;
-  const tol = 6/k;
-  let best = null, bestD = tol;
-  for(const e of edges){
-    if(effSpace() === 'sim' && e.v < state.minV) continue;   // hidden by the slider
-    const a = nodeById[e.a], b = nodeById[e.b];
-    if(!a || !b) continue;
-    const dx = b.x-a.x, dy = b.y-a.y, L2 = dx*dx+dy*dy;
-    if(!L2) continue;
-    let t = ((px-a.x)*dx + (py-a.y)*dy)/L2;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const d = Math.hypot(px-(a.x+t*dx), py-(a.y+t*dy));
-    if(d < bestD){ best = e; bestD = d; }
-  }
-  return best;
-}
-const _noteSet = p => new Set(((p.top||'')+','+(p.mid||'')+','+(p.base||'')+','+(p.flat||'')).split(',').map(s => s.trim()).filter(Boolean));
-const _accSet = p => new Set((p.acc||'').split(',').map(s => s.trim()).filter(Boolean));
-function showEdgeTooltip(mx, my, e){
-  const A = byId[e.a], B = byId[e.b];
-  if(!A || !B) return;
-  const nA = _noteSet(A), nB = _noteSet(B);
-  const sharedNotes = [...nA].filter(x => nB.has(x)).slice(0, 5);
-  const aA = _accSet(A), aB = _accSet(B);
-  const sharedAcc = [...aA].filter(x => aB.has(x)).slice(0, 3);
-  const sp = effSpace();
-  const meta = sp === 'sim'
-    ? '▲' + (e.up||0) + ' ▼' + (e.down||0) + ' · Wilson agreement ' + Math.round(wilsonUp(e.up, e.down)*100) + '%'
-    : 'co-occurrence ×' + (Math.round(e.v*10)/10) + ' (' + (sp === 'acc' ? 'shared accords' : 'shared notes') + ', IDF-weighted)';
-  tooltip.style.display = 'block';
-  tooltip.style.left = Math.min(mx+14, W-310)+'px';
-  tooltip.style.top = Math.min(my+12, H-120)+'px';
-  tooltip.innerHTML = `<b>Why linked?</b> ${cEsc(A.brand)} — ${cEsc(A.name)} ↔ ${cEsc(B.brand)} — ${cEsc(B.name)}
-    <div class="tm">${meta}</div>` +
-    (sharedNotes.length ? `<div class="tm">shared notes: ${sharedNotes.map(cEsc).join(', ')}</div>` : '') +
-    (sharedAcc.length ? `<div class="tm">shared accords: ${sharedAcc.map(cEsc).join(', ')}</div>` : '') +
-    (!sharedNotes.length && !sharedAcc.length ? '<div class="tm">no shared notes/accords in the payload — the link comes from community votes</div>' : '');
-}
 canvas.style.touchAction = 'none';               // we handle every gesture ourselves
 const activePtrs = new Map();
 let pinchD0 = 0, pinchK0 = 1;
@@ -1522,26 +1479,15 @@ window.addEventListener('pointermove', e => {
     }
     return;
   }
-  // hover
+  // hover: ring highlight only — no tooltip; hovering an unselected node or
+  // edge must not pop up its description
   const n = pickNode(mx, my);
   const hid = n ? n.id : null;
   if(hid !== state.hover){
     state.hover = hid;
     draw();
   }
-  if(n){
-    const p = n.p;
-    tooltip.style.display = 'block';
-    tooltip.style.left = Math.min(mx+14, W-310)+'px';
-    tooltip.style.top = Math.min(my+12, H-90)+'px';
-    tooltip.innerHTML = `<b>${cEsc(p.brand)} — ${cEsc(p.name)}</b>
-      <div class="tm">${p.year||'—'} · ${GENDER_EN[p.gender]||p.gender} · ${DIR_EN[p.dir]||p.dir} · ${p.votes.toLocaleString('en-US')} votes${p.rating?` · ★${p.rating}`:''}</div>`;
-  } else {
-    // Review feature: with no node under the cursor, an edge explains itself.
-    const eh = pickEdge(mx, my);
-    if(eh) showEdgeTooltip(mx, my, eh);
-    else tooltip.style.display = 'none';
-  }
+  tooltip.style.display = 'none';
 });
 window.addEventListener('pointerup', e => {
   activePtrs.delete(e.pointerId);
