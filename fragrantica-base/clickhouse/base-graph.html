@@ -2716,6 +2716,8 @@ function graphHashString(){
   if(state.view != 'graph') p.set('view', state.view);
   if(state.selected != null) p.set('sel', state.selected);
   if(state.compare.length) p.set('cmp', state.compare.join(','));
+  if(state.space !== 'sim') p.set('sp', state.space);             // review-2: the graph space is shareable…
+  if(state.selected != null && hoodHops) p.set('hops', hoodHops); // …and so is the 1–2-hop mode
   if(state.bridges) p.set('bridges', '1');
   if(state.noteQ) p.set('nq', state.noteQ);
   if(state.noteSel.length) p.set('ns', state.noteSel.join(','));
@@ -2725,9 +2727,10 @@ function graphHashString(){
 function stateSig(){
   return JSON.stringify([state.q, [...state.dirs].sort().join('|'), [...state.genders].sort().join('|'),
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
-    state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|')]);
+    state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
+    state.space, hoodHops]);
 }
-let _sig = null, _hash = null, _prevSel = null, _applying = false;
+let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0;
 function syncHash(){
   const sig = stateSig();
   if(sig === _sig) return;
@@ -2763,6 +2766,7 @@ function readGraphHash(){
     state.noteLoading = false; state.dyn = null;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
+    state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
     const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
     const mi0 = document.getElementById('minV'); if(mi0) mi0.value = 2;
     const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
@@ -2788,6 +2792,8 @@ function readGraphHash(){
     if(p.has('view') && ['graph','cloud','table'].indexOf(get('view')) >= 0) state.view = get('view');
     if(p.has('sel')){ const s = parseInt(get('sel'), 10); if(s > 0) state.selected = s; }
     if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
+    if(p.has('sp') && SPACES.some(x => x[0] === get('sp'))) state.space = get('sp');
+    if(p.has('hops')){ const h = parseInt(get('hops'), 10); if(h === 1 || h === 2) _hashHops = h; }
     if(p.has('bridges')) state.bridges = get('bridges') === '1';
     if(p.has('nq')){
       state.noteQ = get('nq').slice(0, 80);
@@ -2808,6 +2814,8 @@ function applyGraphHashToUI(){
   }
   paintNoteSel();
   if(state.noteQ || state.noteSel.length) applyNoteFilter();
+  if(state.dyn && state.space !== 'sim') state.space = 'sim';  // dyn lock mirrors setSpace
+  renderSpaceChips();
   updateNoteStatus(); recomputeClusterCounts();
   const det = document.getElementById('details');
   det.classList.remove('open');           // reset; selectPerfume reopens when the id is valid
@@ -2815,6 +2823,14 @@ function applyGraphHashToUI(){
   if(state.selected != null) selectPerfume(state.selected);
   // unknown id (dyn-only or typo) -> panel never opened; drop it from state+hash
   if(state.selected != null && !document.getElementById('details').classList.contains('open')) state.selected = null;
+  if(_hashHops && state.selected != null){        // restore the 1–2-hop mode from the link
+    hoodHops = _hashHops;
+    state.hoodHl = computeHoodHL(state.selected, hoodHops);
+    const hb = document.getElementById('detHops');
+    if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
+    draw();
+  }
+  _hashHops = 0;
   writeHashNow();   // force the URL to match the applied state (drops a cleared/unknown sel)
 }
 window.addEventListener('hashchange', () => {
