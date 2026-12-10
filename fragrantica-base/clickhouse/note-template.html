@@ -102,6 +102,13 @@ svg text{fill:var(--muted);font-size:11px}
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
+  function applyTheme(t, save){
+    document.body.classList.toggle('light', t === 'light');
+    $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+    if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
+  }
+  applyTheme(document.body.classList.contains('light') ? 'light' : 'dark');
+  $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
   var parts = location.pathname.split('/');           // /note/<name>
   var noteName = decodeURIComponent(parts[parts.length - 1] || '');
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){

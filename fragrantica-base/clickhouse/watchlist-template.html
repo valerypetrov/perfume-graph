@@ -109,6 +109,13 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 (function(){
   var KEY = '***';
   var $ = function(id){ return document.getElementById(id); };
+  function applyTheme(t, save){
+    document.body.classList.toggle('light', t === 'light');
+    $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+    if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
+  }
+  applyTheme(document.body.classList.contains('light') ? 'light' : 'dark');
+  $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }

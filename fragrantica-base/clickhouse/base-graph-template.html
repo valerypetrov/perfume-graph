@@ -734,7 +734,7 @@ function draw(){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
     const isoE = isolating && !(state.hoodHl ? (hoodKeep(e.a) && hoodKeep(e.b)) : (e.a === state.selected || e.b === state.selected));
-    const v = Math.min(e.up != null ? e.up : e.v, 40);   // review FIX1: up-votes are the edge weight
+    const v = Math.min((e.up || e.down) ? e.up : e.v, 40);   // FIX1: up-votes weight sim edges; vote-less acc/note edges keep their IDF weight
     const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
     const cross = state.bridges && a.dir !== b.dir;  // bridge mode: only cross-dir edges matter
