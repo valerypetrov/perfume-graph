@@ -29,7 +29,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #luckyBtn:hover,#bridgeBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover{border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
-.chip.on{color:var(--on-accent);font-weight:600}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .radios{display:flex;gap:10px;flex-wrap:wrap}
 .radios label{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:12px;color:var(--muted)}
 #resetAll{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;cursor:pointer;font-size:12px}
@@ -90,10 +90,10 @@ tr.sel td{background:var(--row-sel)}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
 .cmpTable th[scope=row]{font-weight:500;width:110px}
 .cmpTable td{white-space:normal}
-#menuBtn{display:none;position:fixed;left:10px;top:58px;z-index:101;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);border-radius:8px;width:38px;height:38px;font-size:17px;cursor:pointer;line-height:1}
+#menuBtn{display:none;position:fixed;left:10px;top:calc(var(--nav-h,50px) + 8px);z-index:101;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);border-radius:8px;width:38px;height:38px;font-size:17px;cursor:pointer;line-height:1}
 @media (max-width:760px){
   #menuBtn{display:block}
-  #sidebar{position:fixed;left:0;top:51px;bottom:0;z-index:100;transform:translateX(-103%);transition:transform .25s;box-shadow:4px 0 24px rgba(0,0,0,.4);width:290px;min-width:290px}
+  #sidebar{position:fixed;left:0;top:var(--nav-h,50px);bottom:0;z-index:100;transform:translateX(-103%);transition:transform .25s;box-shadow:4px 0 24px rgba(0,0,0,.4);width:290px;min-width:290px}
   #sidebar.open{transform:none}
   #details{width:100%;max-width:100vw}
   main:has(#details.open) #zoomctl{right:12px}
@@ -116,7 +116,28 @@ tr.sel td{background:var(--row-sel)}
 .tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
 .tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
   border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
-.tn-btn:hover{border-color:var(--accent)}</style>
+.tn-btn:hover{border-color:var(--accent)}
+
+/* Shared palette — review-2 C3: direction + gender colors are defined ONCE here
+   (dark + light); pg.js reads them via getComputedStyle, so canvas dots, SVG fills
+   and CSS legends always agree. Pages must not keep private --dir-* copies. */
+:root{--dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#9a8f7e;
+  --dir-gourmand:#e08d6d;--dir-leather:#a04f38;--dir-chypre:#3d7a7c;--dir-fresh:#56b7d6;--dir-other:#646d7d;
+  --fem:#e07a9b;--male:#5b8dd9;--unisex:#9b7fd4}
+body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a6e;--dir-fougere:#47784a;
+  --dir-woody:#4a2e15;--dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070;
+  --fem:#c0567f;--male:#3a6bb0;--unisex:#7a5cc0}
+
+/* Review-2 FIX10 (phone nav): the nav used to wrap into a ~153px block on phones and
+   the graph page's fixed ☰ landed on top of the links. Below 760px it becomes one
+   horizontally scrollable row; pg.js publishes the real height as --nav-h so fixed
+   elements below it position from the measurement instead of guessing 51/58px. */
+@media(max-width:760px){
+  .topnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .topnav::-webkit-scrollbar{display:none}
+  .tn-links{flex-wrap:nowrap}
+  .tn-link,.tn-brand{flex:0 0 auto}
+}</style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
    Served at /shared/pg.js to the three live pages; inlined into the
    self-contained graph artifact by build_base_graph.py. */
@@ -124,13 +145,47 @@ var DIR_ORDER = ['восточный','цветочный','фужерный','�
 // Direction values are stored in Russian in ClickHouse; DIR_EN maps them to
 // English labels at the display layer (data stays canonical).
 var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
-var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#5f8a8b', свежий:'#56b7d6', другое:'#6b7280'};
-function dirColor(d){ return DIR_COLOR[d] || '#6b7280'; }
+// Review-2 C3: the palette is defined ONCE as CSS vars in shared/pg.css (dark +
+// light themes). The values below are only fallbacks for reads before the DOM
+// exists; syncPalette() replaces them with the CSS var values on DOMContentLoaded
+// and on every theme toggle, so canvas colors and CSS legends never diverge.
+var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#3d7a7c', свежий:'#56b7d6', другое:'#646d7d'};
+function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
+var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
+var _GEN_VAR = {'--fem':'female','--male':'male','--unisex':'unisex'};
+function syncPalette(){
+  var cs;
+  try{ cs = getComputedStyle(document.body || document.documentElement); }catch(e){ return; }
+  var k, x;
+  for(k in _DIR_VAR){ x = cs.getPropertyValue(k); if(x && x.trim()) DIR_COLOR[_DIR_VAR[k]] = x.trim(); }
+  for(k in _GEN_VAR){ x = cs.getPropertyValue(k); if(x && x.trim()) GENDER_COLOR[_GEN_VAR[k]] = x.trim(); }
+}
 document.addEventListener('DOMContentLoaded', function(){
+  syncPalette();
+  // Theme toggles differ per page: playground/graph set data-theme on <html>,
+  // timeline/analytics toggle body.light — watch both so the maps stay in sync.
+  try{
+    new MutationObserver(syncPalette).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    if(document.body) new MutationObserver(syncPalette).observe(document.body, {attributes:true, attributeFilter:['class']});
+  }catch(e){}
+  // Review-2 FIX10: publish the nav's real height so pages can place fixed
+  // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
+  var navEl = document.querySelector('.topnav');
+  function syncNavH(){ if(navEl) document.documentElement.style.setProperty('--nav-h', navEl.offsetHeight + 'px'); }
+  syncNavH();
+  window.addEventListener('resize', syncNavH);
   var nb = document.getElementById('navBack');
-  if(nb) nb.onclick = function(){ if(history.length > 1) history.back(); else location.href = '/'; };
+  if(nb) nb.onclick = function(){
+    // Review server-misc: history.length counts other sites too — only trust
+    // it when we actually arrived from within this app.
+    var ref = document.referrer;
+    var sameSite = false;
+    try{ sameSite = ref && new URL(ref).host === location.host; }catch(e){}
+    if(sameSite && history.length > 1) history.back();
+    else location.href = '/';
+  };
 });</script>
 </head>
 <body>
@@ -278,7 +333,17 @@ const PERF = DATA.nodes.map(n => ({
   perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
   rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]
 }));
-const EDGES = DATA.edges.map(e => ({a:DATA.nodes[e[0]][0], b:DATA.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0)}));
+// Review FIX1: one similarity metric everywhere — the Wilson lower bound of
+// up/(up+down). Raw volume ranks hostile pairs (▲1.3k ▼2.4k) at the top; the
+// lower bound makes down-votes drag the score instead of adding to it.
+function wilsonUp(up, down){
+  up = up || 0; down = down || 0;
+  const n = up + down;
+  if(!n) return 0;
+  const z = 1.96, p = up / n;
+  return (p + z*z/(2*n) - z*Math.sqrt((p*(1-p) + z*z/(4*n))/n)) / (1 + z*z/n);
+}
+const EDGES = DATA.edges.map(e => ({a:DATA.nodes[e[0]][0], b:DATA.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0), w:wilsonUp(e[2], e[3]||0)}));
 const byId = {}; PERF.forEach(p => byId[p.id] = p);
 // Graph spaces: sim = community "smells like" votes; acc/note = co-occurrence
 // edges computed at build time (IDF-weighted shared elements, top-6 per perfume).
@@ -549,14 +614,13 @@ function stopCam(){ if(camRAF){ cancelAnimationFrame(camRAF); camRAF = null; } c
 let firstResize = true;
 function resize(){
   const r = canvas.parentElement.getBoundingClientRect();
-  const ow = W, oh = H;
   dpr = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
   canvas.width = W*dpr; canvas.height = H*dpr;
   if(firstResize){ firstResize = false; fitView(); return; }   // fit once on load
-  // Later resizes (e.g. a phone address bar sliding in) keep the same centre
-  // and zoom instead of throwing the user's view away.
-  transform.x += (W-ow)/2; transform.y += (H-oh)/2;
+  // Later resizes (e.g. a phone address bar sliding in) keep the user's view:
+  // the transform is already centred on W/2+tx, so tx must NOT shift with the
+  // size — the old += (W-ow)/2 jumped the graph by half the delta (review FIX9).
   target.x = transform.x; target.y = transform.y;
   renderNow();
 }
@@ -580,7 +644,7 @@ function initGraph(vis, edg){
     return n;
   });
   nodeById = {}; nodes.forEach(n => nodeById[n.id] = n);
-  edges = edg.map(e => ({a:e.a, b:e.b, v:e.v, up:e.up||0, down:e.down||0}));
+  edges = edg.map(e => ({a:e.a, b:e.b, v:e.v, w:e.w||0, up:e.up||0, down:e.down||0}));
   bridgeCacheKey = null;
   const deg = {}; edges.forEach(e => { deg[e.a]=(deg[e.a]||0)+1; deg[e.b]=(deg[e.b]||0)+1; });
   nodes.forEach(n => n.deg = deg[n.id]||0);
@@ -752,8 +816,8 @@ function draw(){
   for(const e of edges){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b) continue;
-    if(isolating && !(state.hoodHl ? (hoodKeep(e.a) && hoodKeep(e.b)) : (e.a === state.selected || e.b === state.selected))) continue;
-    const v = Math.min(e.v,40);
+    const isoE = isolating && !(state.hoodHl ? (hoodKeep(e.a) && hoodKeep(e.b)) : (e.a === state.selected || e.b === state.selected));
+    const v = Math.min(e.up != null ? e.up : e.v, 40);   // review FIX1: up-votes are the edge weight
     const hi = !!(focus && (e.a===focus || e.b===focus));
     const dis = e.down > e.up;                       // contested: more down- than up-votes
     const cross = state.bridges && a.dir !== b.dir;  // bridge mode: only cross-dir edges matter
@@ -765,9 +829,9 @@ function draw(){
       const in2 = h.hop2.has(e.a) || h.hop2.has(e.b);
       hl = (c1 && in1) ? 'A' : (in1 || in2) ? 'B' : 'C';
     } else if(state.pathHl) hl = 'P';
-    const key = (focus ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + hl + v;
+    const key = (focus ? (hi ? 'H' : 'L') : 'N') + (dis ? 'D' : '') + (state.bridges ? (cross ? 'X' : 'S') : '') + hl + (isoE ? 'I' : '') + v;
     let bt = eb.get(key);
-    if(!bt){ bt = {v, hi, dis, cross, hl, segs: []}; eb.set(key, bt); }
+    if(!bt){ bt = {v, hi, dis, cross, hl, iso: isoE, segs: []}; eb.set(key, bt); }
     bt.segs.push(a.rx, a.ry, b.rx, b.ry);
   }
   for(const bt of eb.values()){
@@ -777,6 +841,7 @@ function draw(){
     if(bt.hl === 'A') alphaE = 0.55;
     else if(bt.hl === 'B') alphaE = 0.16;
     else if(bt.hl === 'C' || bt.hl === 'P') alphaE = 0.02;
+    if(bt.iso) alphaE = Math.min(alphaE, 0.02);   // review: isolation dims, never hides
     ctx.strokeStyle = `rgba(${CT.forceEdge},${alphaE})`;
     ctx.lineWidth = (0.4 + bt.v/40*1.6) * (bt.dis ? 0.75 : 1) * (bt.hi ? 1/transform.k : 1);
     ctx.beginPath();
@@ -802,10 +867,12 @@ function draw(){
   for(const n of nodes){
     const sx = n.rx*transform.k + W/2 + transform.x, sy = n.ry*transform.k + H/2 + transform.y;
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
-    if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) continue;
     let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
     if(state.pathHl) na = state.pathHl.nodeIds.has(n.id) ? 1 : 0.10;
     else if(state.hoodHl) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
+    // review: isolation dims instead of hiding — 0.08 keeps the whole graph's
+    // shape visible; connected nodes stay at full alpha
+    if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) na = 0.08;
     let cv = 0;
     if(bdBridges){
       cv = bdBridges.votes.get(n.id) || 0;
@@ -1269,7 +1336,7 @@ function selectCloudPoint(i){
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').innerHTML =
-    `<a href="/brand/${encodeURIComponent(CLOUD.brands[i])}" title="Open brand dossier">${cEsc(CLOUD.brands[i])}</a>`;
+    `<a href="/brand/${encodeURIComponent(CLOUD.brands[i])}" title="Open brand dossier" style="color:var(--accent)">${cEsc(CLOUD.brands[i])}</a>`;
   document.getElementById('detName').textContent = CLOUD.names[i];
   document.getElementById('detBadges').innerHTML =
     `${CLOUD.years[i] ? `<span class="badge">${CLOUD.years[i]}</span>` : ''}
@@ -1318,6 +1385,49 @@ function pickNode(mx, my){
     if(d < n.r + 4/transform.k && d < bestD){ best = n; bestD = d; }
   }
   return best;
+}
+// Review feature: "why linked?" — edge hover. Hit-test in world units like
+// pickNode (6px screen tolerance); shows the vote split (sim) or co-occurrence
+// weight (acc/note) plus the shared notes/accords behind the connection.
+function pickEdge(mx, my){
+  const k = transform.k;
+  const px = (mx - W/2 - transform.x)/k, py = (my - H/2 - transform.y)/k;
+  const tol = 6/k;
+  let best = null, bestD = tol;
+  for(const e of edges){
+    if(effSpace() === 'sim' && e.v < state.minV) continue;   // hidden by the slider
+    const a = nodeById[e.a], b = nodeById[e.b];
+    if(!a || !b) continue;
+    const dx = b.x-a.x, dy = b.y-a.y, L2 = dx*dx+dy*dy;
+    if(!L2) continue;
+    let t = ((px-a.x)*dx + (py-a.y)*dy)/L2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(px-(a.x+t*dx), py-(a.y+t*dy));
+    if(d < bestD){ best = e; bestD = d; }
+  }
+  return best;
+}
+const _noteSet = p => new Set(((p.top||'')+','+(p.mid||'')+','+(p.base||'')+','+(p.flat||'')).split(',').map(s => s.trim()).filter(Boolean));
+const _accSet = p => new Set((p.acc||'').split(',').map(s => s.trim()).filter(Boolean));
+function showEdgeTooltip(mx, my, e){
+  const A = byId[e.a], B = byId[e.b];
+  if(!A || !B) return;
+  const nA = _noteSet(A), nB = _noteSet(B);
+  const sharedNotes = [...nA].filter(x => nB.has(x)).slice(0, 5);
+  const aA = _accSet(A), aB = _accSet(B);
+  const sharedAcc = [...aA].filter(x => aB.has(x)).slice(0, 3);
+  const sp = effSpace();
+  const meta = sp === 'sim'
+    ? '▲' + (e.up||0) + ' ▼' + (e.down||0) + ' · Wilson agreement ' + Math.round(wilsonUp(e.up, e.down)*100) + '%'
+    : 'co-occurrence ×' + (Math.round(e.v*10)/10) + ' (' + (sp === 'acc' ? 'shared accords' : 'shared notes') + ', IDF-weighted)';
+  tooltip.style.display = 'block';
+  tooltip.style.left = Math.min(mx+14, W-310)+'px';
+  tooltip.style.top = Math.min(my+12, H-120)+'px';
+  tooltip.innerHTML = `<b>Why linked?</b> ${cEsc(A.brand)} — ${cEsc(A.name)} ↔ ${cEsc(B.brand)} — ${cEsc(B.name)}
+    <div class="tm">${meta}</div>` +
+    (sharedNotes.length ? `<div class="tm">shared notes: ${sharedNotes.map(cEsc).join(', ')}</div>` : '') +
+    (sharedAcc.length ? `<div class="tm">shared accords: ${sharedAcc.map(cEsc).join(', ')}</div>` : '') +
+    (!sharedNotes.length && !sharedAcc.length ? '<div class="tm">no shared notes/accords in the payload — the link comes from community votes</div>' : '');
 }
 canvas.style.touchAction = 'none';               // we handle every gesture ourselves
 const activePtrs = new Map();
@@ -1408,7 +1518,12 @@ window.addEventListener('pointermove', e => {
     tooltip.style.top = Math.min(my+12, H-90)+'px';
     tooltip.innerHTML = `<b>${cEsc(p.brand)} — ${cEsc(p.name)}</b>
       <div class="tm">${p.year||'—'} · ${GENDER_EN[p.gender]||p.gender} · ${DIR_EN[p.dir]||p.dir} · ${p.votes.toLocaleString('en-US')} votes${p.rating?` · ★${p.rating}`:''}</div>`;
-  } else tooltip.style.display = 'none';
+  } else {
+    // Review feature: with no node under the cursor, an edge explains itself.
+    const eh = pickEdge(mx, my);
+    if(eh) showEdgeTooltip(mx, my, eh);
+    else tooltip.style.display = 'none';
+  }
 });
 window.addEventListener('pointerup', e => {
   activePtrs.delete(e.pointerId);
@@ -1532,14 +1647,14 @@ document.getElementById('q').addEventListener('keydown', e => {
 function computeHoodHL(id, maxHops){
   const hop1 = new Set(), hop2 = new Set(), adj = srcAdj();
   (adj[id]||[]).forEach(e => {
-    if(e.v < state.minV) return;
+    if(effSpace() === 'sim' && e.v < state.minV) return;   // review: the min-votes slider counts votes — it only applies to the sim space
     const o = e.a === id ? e.b : e.a;
     if(nodeById[o]) hop1.add(o);
   });
   if(maxHops >= 2){
     outer: for(const o of hop1){
       for(const e of (adj[o]||[])){
-        if(e.v < state.minV) continue;
+        if(effSpace() === 'sim' && e.v < state.minV) continue;
         const x = e.a === o ? e.b : e.a;
         if(x !== id && !hop1.has(x) && nodeById[x]) hop2.add(x);
       }
@@ -1643,7 +1758,9 @@ const SPACES = [['sim','Smells like'],['acc','Accords'],['note','Notes']];
 const SPACE_TITLE = {sim:'Smells like (by votes)', acc:'Shared accords', note:'Shared notes'};
 function renderSpaceChips(){
   const el = document.getElementById('spaceChips'); if(!el) return;
-  el.innerHTML = SPACES.map(([k,t]) => `<span class="chip" data-sp="${k}">${t}</span>`).join('');
+  // review FIX8: real <button aria-pressed> — the old span was a div-only
+  // control with no keyboard access and white-on-light active text (~1.2:1)
+  el.innerHTML = SPACES.map(([k,t]) => `<button type="button" class="chip" data-sp="${k}" aria-pressed="false">${t}</button>`).join('');
   el.querySelectorAll('.chip').forEach(c => {
     c.onclick = () => { if(!(state.dyn && c.dataset.sp !== 'sim')) setSpace(c.dataset.sp); };
   });
@@ -1654,7 +1771,9 @@ function syncSpaceLock(){
   const sp = effSpace(), locked = !!state.dyn;
   el.querySelectorAll('.chip').forEach(c => {
     const off = locked && c.dataset.sp !== 'sim';
-    c.classList.toggle('on', c.dataset.sp === sp);
+    const on = c.dataset.sp === sp;
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
     c.style.opacity = off ? '.4' : '';
     c.style.cursor = off ? 'not-allowed' : '';
     if(off) c.title = 'note filter is on — reminds edges only'; else c.removeAttribute('title');
@@ -1674,7 +1793,9 @@ function setSpace(s){
 }
 function simsHtml(id){
   const sp = effSpace();
-  return (srcAdj()[id]||[]).slice().sort((a,b) => b.v-a.v).slice(0,12)
+  // review FIX1: rank by the Wilson lower bound (acc/note spaces carry no
+  // votes — w stays 0 there and the IDF weight decides, as before)
+  return (srcAdj()[id]||[]).slice().sort((a,b) => (b.w||0)-(a.w||0) || b.v-a.v).slice(0,12)
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
       if(sp !== 'sim')
@@ -1695,7 +1816,7 @@ function selectPerfume(id){
   if(!p) return;
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').innerHTML =
-    `<a href="/brand/${encodeURIComponent(p.brand)}" title="Open brand dossier">${cEsc(p.brand)}</a>`;
+    `<a href="/brand/${encodeURIComponent(p.brand)}" title="Open brand dossier" style="color:var(--accent)">${cEsc(p.brand)}</a>`;
   document.getElementById('detName').textContent = p.name;
   document.getElementById('detBadges').innerHTML =
     `${p.year?`<span class="badge">${p.year}</span>`:''}
@@ -1891,8 +2012,11 @@ function drawAccordRadar(Ps){
     svg += `<text x="${l[0].toFixed(1)}" y="${(l[1] + 4).toFixed(1)}" font-size="10.5" fill="var(--muted)" text-anchor="${anchor}">${cEsc(cmpTrunc(a, 14))}</text>`;
   });
   Ps.forEach((p, pi) => {
-    const set = cmpSet(p.acc);
-    const pts = axes.map((a, i) => pt(i, set.has(a) ? R : 0).map(v => v.toFixed(1)).join(',')).join(' ');
+    // review r2: binary present/absent hides strength — the radius shrinks
+    // with the accord's rank in the perfume's own strength-ordered list
+    const rank = {};
+    String(p.acc || '').split(',').forEach((a, i2) => { a = a.trim(); if(a && !(a in rank)) rank[a] = i2; });
+    const pts = axes.map((a, i) => pt(i, a in rank ? R * Math.max(0, 1 - rank[a] / axes.length) : 0).map(v => v.toFixed(1)).join(',')).join(' ');
     svg += `<polygon points="${pts}" fill="${CMP_COLORS[pi]}" fill-opacity="0.16" stroke="${CMP_COLORS[pi]}" stroke-width="1.8"/>`;
   });
   svg += '</svg>';
@@ -2001,9 +2125,33 @@ async function openCompare(){
     </table></div>
     <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords, ● = present</span></h3><div id="cmpRadar"></div></div>
     <div class="sec" style="margin-top:16px"><h3>🔗 Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
-    <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>`;
+    <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>
+    <div class="sec" style="margin-top:16px"><h3>🎁 Recommendations from this selection</h3>
+      <div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Candidates ranked by how many of your picks share a "smells like" edge with them — uses the first three perfumes of the selection.</div>
+      <button id="cmpRec" style="width:100%">Get recommendations</button>
+      <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
   document.getElementById('cmpOverlay').style.display = 'block';
   document.getElementById('cmpClose').onclick = closeCompare;
+  // Review feature: "start from 3 favourites" — /api/recommend ranks the
+  // union of the selection's smells-like neighbourhoods (server caps at 3 ids).
+  document.getElementById('cmpRec').onclick = async () => {
+    const out = document.getElementById('cmpRecOut');
+    const ids = state.compare.slice(0, 3);
+    out.innerHTML = '<span style="color:var(--muted);font-size:12.5px">loading…</span>';
+    try {
+      const rows = await fetch('/api/recommend?ids=' + ids.join(',')).then(r => r.json());
+      const sel = new Set(state.compare);
+      const list = (rows || []).filter(r => !sel.has(r.id)).slice(0, 12);
+      if(!list.length){ out.innerHTML = '<p style="color:var(--muted);font-size:12.5px">No candidates beyond your selection.</p>'; return; }
+      out.innerHTML = list.map(r => {
+        const withNames = (r.in || []).map(i => byId[i] ? (byId[i].brand + ' — ' + byId[i].name) : ('#' + i)).join(', ');
+        return `<div class="simrow" data-rid="${r.id}" title="shared with ${cEsc(withNames)}"><span>${cEsc(r.brand)} — ${cEsc(r.name)}${r.year ? ' · ' + r.year : ''}</span><span class="v" title="Wilson ${r.wilson}">★${r.rating} · ▲${r.up} ▼${r.down}</span></div>`;
+      }).join('');
+      out.querySelectorAll('[data-rid]').forEach(el => {
+        el.onclick = () => { const oid = +el.dataset.rid; closeCompare(); selectPerfume(oid); centerOn(oid); };
+      });
+    } catch(err){ out.innerHTML = '<p style="color:var(--muted)">failed to load: ' + cEsc(String(err)) + '</p>'; }
+  };
   drawAccordRadar(Ps);
   drawNotesVenn(Ps);
   try {
@@ -2018,15 +2166,20 @@ async function openCompare(){
       if(li === 0) (L.edges || []).forEach(e => { firstVotes[e[1]] = [e[2], e[3]]; });
       common = common ? new Set([...common].filter(x => s.has(x))) : s;
     });
-    const votes = id => { const v = firstVotes[id] || [0, 0]; return v[0] + v[1]; };
-    const shared = [...(common || [])].sort((x, y) => votes(y) - votes(x)).slice(0, 10);
+    // review FIX1: rank shared neighbours by the Wilson lower bound, not raw
+    // volume — a shared neighbour with more down- than up-votes must not top
+    const wsc = id => { const v = firstVotes[id] || [0, 0]; return [wilsonUp(v[0], v[1]), v[0] + v[1]]; };
+    const shared = [...(common || [])].sort((x, y) => {
+      const A = wsc(x), B = wsc(y);
+      return B[0] - A[0] || B[1] - A[1];
+    }).slice(0, 10);
     const dna = document.getElementById('cmpDna');
     if(!dna) return;
     dna.innerHTML = shared.length
       ? shared.map(id => { const m = meta[id] || [], v = firstVotes[id] || [0, 0];
           return `<div class="simrow"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${v[0]} ▼${v[1]}</span></div>`; }).join('')
       : (Ps.length === 2
-          ? '<p>No shared "smells like" neighbors in the top-30 lists of either perfume.</p>'
+          ? '<p>No shared "smells like" neighbors in the top-30 lists of both perfumes.</p>'
           : '<p>No neighbor appears in the top-30 lists of <i>all</i> compared perfumes.</p>');
   } catch(err){
     const dna = document.getElementById('cmpDna');
@@ -2038,13 +2191,13 @@ function closeCompare(){
   if(ov) ov.style.display = 'none';
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape'){
-  // canvas highlights clear first (review #7)
-  if(state.pathHl || state.hoodHl){ clearHL(); return; }
-  // one overlay per press, top-most first (Path sits above Compare)
+  // review r2: dialogs close first — a modal on top of the canvas must not
+  // survive a highlight-clearing press (Path sits above Compare)
   const pov = document.getElementById('pathOv');
   if(pov && pov.style.display === 'block'){ pov.style.display = 'none'; return; }
   const cov = document.getElementById('cmpOverlay');
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
+  if(state.pathHl || state.hoodHl){ clearHL(); return; }
   const det = document.getElementById('details');
   if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
 } });
@@ -2360,10 +2513,10 @@ function loadDynRows(q, qs, total, done){
     const missing = [...new Set(perf.map(p => eraOf(p)))].filter(e2 => !ERAS.includes(e2));
     if(missing.length){
       ERAS.push(...missing);
-      state.eras.add(...missing);
+      missing.forEach(e2 => state.eras.add(e2));   // review: Set.add takes one value — the spread only ever added the first
       buildSidebar();
     }
-    const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0)}));
+    const edges = d.edges.map(e => ({a:d.nodes[e[0]][0], b:d.nodes[e[1]][0], up:e[2], down:e[3]||0, v:(e[2]||0)+(e[3]||0), w:wilsonUp(e[2], e[3]||0)}));
     const jad = {};
     edges.forEach(e => {
       (jad[e.a]=jad[e.a]||[]).push(e); (jad[e.b]=jad[e.b]||[]).push(e);
@@ -2634,7 +2787,7 @@ function readGraphHash(){
     }
     if(p.has('view') && ['graph','cloud','table'].indexOf(get('view')) >= 0) state.view = get('view');
     if(p.has('sel')){ const s = parseInt(get('sel'), 10); if(s > 0) state.selected = s; }
-    if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 2);
+    if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
     if(p.has('bridges')) state.bridges = get('bridges') === '1';
     if(p.has('nq')){
       state.noteQ = get('nq').slice(0, 80);
@@ -2702,9 +2855,13 @@ resize();
 applyFilters();
 if(_fromUrl) applyGraphHashToUI();
 driftLoop();
-setInterval(() => { if(!_applying) syncHash(); }, 600);
+setInterval(() => { if(!_applying && !document.hidden) syncHash(); }, 600);
 let savedTheme = 'dark';
-try{ savedTheme = localStorage.getItem('pgTheme') || 'dark'; }catch(e){}
+try{
+  savedTheme = localStorage.getItem('pgTheme');
+  if(savedTheme !== 'light' && savedTheme !== 'dark')
+    savedTheme = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+}catch(e){}
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
 // Cloud tab + corpus size come from /api/snapshot. In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
