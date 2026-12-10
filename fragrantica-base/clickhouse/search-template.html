@@ -1394,7 +1394,7 @@ function wearTodayBody(){
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
-          '<div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + '</div></div>' +
+          '<div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + (p.year ? ' · ' + p.year : '') + '</div></div>' + // review-2 #5: the year disambiguates duplicate names
           '<div class="wMeta">★ ' + (p.rating != null ? (+p.rating).toFixed(2) : '—') +
             '<span class="v">' + esc(s) + ' ▲' + fmt(p.sv) + ' · ' + esc(d) + ' ▲' + fmt(p.dv) + '</span></div>' +
         '</div>').join('')
