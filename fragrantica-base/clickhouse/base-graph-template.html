@@ -610,8 +610,6 @@ function tick(){
   if(state.view !== 'graph'){ simRunning = false; return; }
   if(alpha < 0.015){
     simRunning = false;
-    if(state.expandFit && state.selected === state.expandFit.id) fitViewToIds(state.expandFit.ids, state.expandFit.maxK);
-    state.expandFit = null;
     draw(); return;
   }
   // grid repulsion (strength + reach scale with zoom so nodes spread apart)
@@ -1667,7 +1665,6 @@ function setSpace(s){
   state.space = s;
   if(state.hoodHl){ state.hoodHl = null; hoodHops = 0;
     const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
-  state.expandFit = null;
   buildSidebar();
   applyFilters();
   if(state.selected != null) selectPerfume(state.selected);
@@ -2278,7 +2275,6 @@ async function expandNode(id, btn){
     const havePair = new Set(edges.map(ekey));
     const dynHave = state.dyn ? new Set(state.dyn.edges.map(ekey)) : null;
     let added = 0;
-    const addedIds = [];
     d.nodes.forEach((n, k) => {
       const pid = n[0];
       if(!byId[pid]){
@@ -2292,7 +2288,7 @@ async function expandNode(id, btn){
         const ang = k * 2.39996, rad = 30 + 10 * Math.sqrt(k + 1);
         nn = {id:pid, p, r:nodeR(p), dir:p.dir, x:cx.x + Math.cos(ang)*rad, y:cx.y + Math.sin(ang)*rad,
               vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
-        nodes.push(nn); nodeById[pid] = nn; added++; addedIds.push(pid);
+        nodes.push(nn); nodeById[pid] = nn; added++;
       }
     });
     let ed = 0;
@@ -2321,10 +2317,8 @@ async function expandNode(id, btn){
     alpha = Math.max(alpha, 0.6);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
-    if(addedIds.length){
-      fitViewToIds([id].concat(addedIds), 0.85);  // frame the new neighbors; capped — a dense hood would otherwise slam to 2.2x
-      state.expandFit = {id, ids: [id].concat(addedIds), maxK: 0.85};  // sim drift scatters them; re-frame when it cools
-    }
+    // No camera fit on expand (user, 2026-12, twice): the zoom slam WAS the
+    // complaint — satellites seat around the selected node, camera stays put.
     if(state.selected === id){                          // refresh "smells like" with the new edges
       const sec = document.querySelector('#detBody .sec');
       if(sec){
