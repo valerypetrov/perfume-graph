@@ -57,6 +57,7 @@ import os
 import threading
 import urllib.parse
 import re
+import traceback
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
@@ -886,8 +887,9 @@ def search_clauses(p):
     dirs = [d for d in re.split(r'[,\s]+', (p.get('dirs') or [''])[0]) if d in DIR_ORDER]
     if dirs:
         w.append("toString(direction) IN (" + ','.join("'%s'" % d for d in dirs) + ")")
-    # multi-value facets are OR within the facet (hasAny), AND across facets
-    for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'perfumers')):
+    # multi-value facets are OR within the facet (hasAny), AND across facets.
+    # perfumers stays table-qualified: the SEARCH_COLS output alias of the same name shadows the Array column in WHERE (CH Code 43).
+    for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'fragrances.perfumers')):
         vals = [v.strip()[:40] for v in (p.get(key) or [''])[0].split(',') if v.strip()][:12]
         if vals:
             w.append(f"hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
@@ -2234,6 +2236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
         except Exception as e:  # surface errors to the client instead of hanging
+            traceback.print_exc()  # keep 500s visible in the server log
             try:
                 self._send(500, json.dumps({'error': str(e)[:500]}))
             except Exception:
