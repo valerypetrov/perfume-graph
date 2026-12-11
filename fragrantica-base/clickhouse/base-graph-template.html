@@ -1802,7 +1802,7 @@ function toggleCompare(id){
 function renderCmpTray(){
   const t = document.getElementById('cmpTray');
   if(!t) return;
-  if(!state.compare.length){ t.style.display = 'none'; t.innerHTML = ''; return; }
+  if(!state.compare.length){ t.style.display = 'none'; t.innerHTML = ''; syncCmpBtn(); return; }
   t.style.display = 'flex';
   const slot = id => {
     const p = byId[id];
@@ -1821,6 +1821,13 @@ function renderCmpTray(){
   const go = document.getElementById('cmpGo'); if(go) go.onclick = openCompare;
   const pt = document.getElementById('cmpPath'); if(pt) pt.onclick = openGraphPath;
   document.getElementById('cmpClear').onclick = () => { state.compare = []; renderCmpTray(); };
+  syncCmpBtn();
+}
+// Tray slot/clear mutate compare without re-rendering the details panel —
+// resync its compare button label so it never goes stale
+function syncCmpBtn(){
+  const cb = document.getElementById('detCompare');
+  if(cb && state.selected != null) cb.textContent = state.compare.includes(state.selected) ? '⚖ Remove from compare' : '⚖ Add to compare';
 }
 function openGraphPath(){
   if(state.compare.length !== 2) return;
