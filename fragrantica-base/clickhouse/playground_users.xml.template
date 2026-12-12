@@ -1,0 +1,52 @@
+<clickhouse>
+    <profiles>
+        <default>
+            <max_memory_usage>6000000000</max_memory_usage>
+        </default>
+        <playground_ro>
+            <readonly>1</readonly>
+            <max_execution_time>15</max_execution_time>
+            <max_threads>4</max_threads>
+            <max_memory_usage>500000000</max_memory_usage>
+            <max_rows_to_read>50000000</max_rows_to_read>
+            <max_bytes_to_read>2000000000</max_bytes_to_read>
+            <max_result_rows>2000</max_result_rows>
+            <result_overflow_mode>throw</result_overflow_mode>
+        </playground_ro>
+    </profiles>
+    <users>
+        <default>
+            <password></password>
+            <networks><ip>::/0</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+        </default>
+        <playground>
+            <password_sha256_hex>__PW_SHA256__</password_sha256_hex>
+            <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+            <profile>playground_ro</profile>
+            <quota>playground_q</quota>
+            <grants>
+                <query>GRANT SELECT ON fragrantica.fragrances</query>
+                <query>GRANT SELECT ON fragrantica.fragrance_similar</query>
+                <query>GRANT SELECT ON fragrantica.fragrance_snapshots</query>
+                <query>GRANT SELECT ON fragrantica.perfume_opinions</query>
+            </grants>
+        </playground>
+    </users>
+    <quotas>
+        <default></default>
+        <playground_q>
+            <interval>
+                <duration>3600</duration>
+                <queries>300</queries>
+                <errors>0</errors>
+                <result_rows>300000</result_rows>
+                <read_rows>500000000</read_rows>
+                <execution_time>300</execution_time>
+                <read_bytes>5000000000</read_bytes>
+            </interval>
+        </playground_q>
+    </quotas>
+</clickhouse>
