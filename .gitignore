@@ -10,4 +10,6 @@
 /fragrantica-base/comments/*.bak
 /fragrantica-base/comments/comments.w*.jsonl
 /fragrantica-base/comments/scrape_state.w*.json
+/fragrantica-base/comments/scrape_workers.json
+/fragrantica-base/comments/scrape_watchdog_state.json
 /fragrantica-base/comments/scrape*.log
