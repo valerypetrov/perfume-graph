@@ -1822,8 +1822,10 @@ def get_force_html():
         return _force_cache[0], _force_cache[1]
     tpl = open(TPL, encoding='utf-8').read()
     payload = cached('force', build_force)
+    # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
+    # any literal "</script" in scraped text before it can break out of the tag
     html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
-                                              separators=(',', ':'))).encode('utf-8')
+                                              separators=(',', ':')).replace('</', '<\\/')).encode('utf-8')
     # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
     # so a strong validator would lie to one of the two representations.
     etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
