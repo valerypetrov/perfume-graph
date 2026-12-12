@@ -389,6 +389,12 @@ _FIVE = ("round(ifNull(rating_hist['5'],0) / nullIf(rating_hist['1']"
          "+rating_hist['2']+rating_hist['3']+rating_hist['4']"
          "+rating_hist['5'], 0), 3) AS five")
 
+# The same flag as a SQL predicate: leaderboards drop thin 5-star-spam entries
+# in the query instead of only badge-ing them (review-3 ff8).
+_NOT_FLAGGED = ("(ifNull(rating_votes,0) >= 1000 OR ifNull(rating_hist['5'],0) <= 0.8 * ("
+                "ifNull(rating_hist['1'],0)+ifNull(rating_hist['2'],0)+ifNull(rating_hist['3'],0)"
+                "+ifNull(rating_hist['4'],0)+ifNull(rating_hist['5'],0)))")
+
 
 def _make_favicon():
     """16x16 PNG: teal disc, pink centre — the app palette, no external asset."""
@@ -944,19 +950,28 @@ _RSTD = ("if(ifNull(rating_votes,0) >= 50, ifNull(sqrt(greatest(0, "
          ")), 0), 0)")
 SEARCH_COLS += ", " + _RSTD + " AS rstd"
 
-# 'rating' uses Bayesian shrinkage toward the base mean (prior 500 votes) so
+# 'rating' uses Bayesian shrinkage toward the base mean (prior 150 votes,
+# review-3 ff8: the old prior 500 buried genuine mid-volume ratings) so
 # obscure 5.0-with-3-votes entries don't top the list — same idea as decant.
-_SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 500 * "
-           "(SELECT avg(rating_avg) FROM fragrances)) / (ifNull(rating_votes,0) + 500))")
+_SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 150 * "
+           "(SELECT avg(rating_avg) FROM fragrances)) / (ifNull(rating_votes,0) + 150))")
+
+
+def _shrunk_col(col, hist):
+    """Shrinkage twin of _SHRUNK for the quality columns (review-3 ff8):
+    same prior, base mean taken from the column's own catalogue average."""
+    v = f"arraySum(mapValues({hist}))"
+    return (f"(({v} * ifNull({col},0) + 150 * (SELECT avg({col}) FROM fragrances))"
+            f" / ({v} + 150))")
 SORT_SQL = {
     'rating': _SHRUNK + " DESC, votes DESC, id ASC",
     'votes': 'votes DESC, id ASC',
     'popularity': 'popularity DESC, id ASC',
     'year': 'ifNull(year,0) DESC, id ASC',
     'name': 'name ASC, id ASC',
-    'longevity': 'lng DESC, id ASC',
-    'sillage': 'sil DESC, id ASC',
-    'price': 'val DESC, id ASC',
+    'longevity': _shrunk_col('longevity_avg', 'longevity_hist') + " DESC, id ASC",
+    'sillage': _shrunk_col('sillage_avg', 'sillage_hist') + " DESC, id ASC",
+    'price': _shrunk_col('price_value_avg', 'price_value_hist') + " DESC, id ASC",
     'controversial': 'rstd DESC, votes DESC, id ASC',
 }
 
@@ -982,6 +997,10 @@ def search_clauses(p):
         # tokenize: every token (2+ chars) must match somewhere (brand/name/notes),
         # case-insensitive substring — so "creed aventus" and "rose oud" work
         toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+        if not toks:
+            # tokenizer strips CJK and other scripts entirely — match the raw
+            # query instead of dropping the filter (q=香水 used to return all)
+            toks = [q.lower()]
         for t in toks:
             h = _hl(t)
             w.append(f"(positionCaseInsensitive(brand, {h}) > 0 OR positionCaseInsensitive(name, {h}) > 0"
@@ -1079,8 +1098,18 @@ def _search_where(p):
     if not sort_key:
         # no explicit sort: relevance ranking when a query is present, else top rated
         sort_key = 'best' if (p.get('q') or [''])[0].strip() else 'rating'
-    if sort_key in ('rating', 'best'):
+    if sort_key not in SORT_SQL and sort_key not in ('best', 'loved'):
+        sort_key = 'rating'  # unknown sort (e.g. sort=bogus) must not skip the gate
+    if sort_key != 'loved':
+        # one rule everywhere (review-3 ff8): the troll gate is a SQL condition,
+        # never just a UI badge — loved carries its own >=3-opinion floor
         w.append(_TROLL_GATE)
+    if sort_key == 'longevity':
+        w.append("longevity_avg IS NOT NULL AND arraySum(mapValues(longevity_hist)) >= 20")
+    elif sort_key == 'sillage':
+        w.append("sillage_avg IS NOT NULL AND arraySum(mapValues(sillage_hist)) >= 20")
+    elif sort_key == 'price':
+        w.append("price_value_avg IS NOT NULL AND arraySum(mapValues(price_value_hist)) >= 20")
     return w, sort_key
 
 
@@ -1105,6 +1134,25 @@ def build_result_stats(p):
             'ratings': [[r['b'], r['c']] for r in rts]}
 
 
+def _best_rel(q):
+    """ORDER BY expression for relevance ranking (review-3 ff4): exact name,
+    then prefix, then contains, then how many query tokens the name carries,
+    then brand contains, then votes. Shared by /api/search and export.csv."""
+    q = (q or '').strip()[:60]
+    qh = _hl(q.lower())
+    toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+    if not toks:
+        toks = [q.lower()]  # CJK and other scripts survive only as one raw token
+    parts = [f'(lower(name) = {qh}) DESC', f'startsWith(lower(name), {qh}) DESC',
+             f'(positionCaseInsensitive(name, {qh}) > 0) DESC']
+    # a bare constant would be read as a positional column ref (Code 36)
+    parts.append('(' + '+'.join('(positionCaseInsensitive(name, %s) > 0)' % _hl(t)
+                                 for t in toks) + ') DESC')
+    parts.append(f'(positionCaseInsensitive(brand, {qh}) > 0) DESC')
+    parts.append('votes DESC, id ASC')
+    return ', '.join(parts)
+
+
 def build_search(p):
     w, sort_key = _search_where(p)
     lim = (p.get('limit') or ['24'])[0]
@@ -1120,16 +1168,7 @@ def build_search(p):
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
         return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
     if sort_key == 'best':
-        # relevance: exact name, then prefix, then contains, then how many
-        # query tokens the name carries, then brand contains, then votes
-        q = (p.get('q') or [''])[0].strip()[:60]
-        qh = _hl(q.lower())
-        toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
-        tok_score = '+'.join('(positionCaseInsensitive(name, %s) > 0)' % _hl(t)
-                             for t in toks) or '0'
-        rel = (f'(lower(name) = {qh}) DESC, startsWith(lower(name), {qh}) DESC,'
-               f' (positionCaseInsensitive(name, {qh}) > 0) DESC, ({tok_score}) DESC,'
-               f' (positionCaseInsensitive(brand, {qh}) > 0) DESC, votes DESC, id ASC')
+        rel = _best_rel((p.get('q') or [''])[0])
         total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
                   f" ORDER BY {rel} LIMIT {limit} OFFSET {offset}")
@@ -1241,7 +1280,7 @@ def build_perfume(pid):
                         UNION ALL
                         SELECT id AS oid, up_votes, down_votes
                         FROM fragrance_similar WHERE similar_id = {pid} AND kind = 'reminds')
-                  GROUP BY oid HAVING up > down AND up + down >= 5) AS s
+                  GROUP BY oid HAVING up > down AND up >= 20) AS s
             INNER JOIN fragrances AS f ON f.id = s.oid
             WHERE {_TROLL_GATE} AND f.id != {pid}
               AND f.brand != (SELECT brand FROM fragrances WHERE id = {pid})
@@ -1328,6 +1367,7 @@ def build_wear_today(season, daypart, genders, dirs):
         FROM fragrances
         WHERE {' AND '.join(w)} AND ({stot}) >= 300 AND ({dtot}) >= 50
           AND ifNull(seasons['{season}'],0) >= 30 AND ifNull(daypart['{daypart}'],0) >= 10
+          AND ifNull(daypart['{daypart}'],0) * 4 >= ({dtot})
         ORDER BY {score} DESC, id ASC
         LIMIT 80""")
     out, per_brand = [], {}
@@ -1357,11 +1397,18 @@ def build_layer_ideas(pid, excl=None):
     cands = ch(f"""
         SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
                f.accords AS accords, f.top_notes AS top_notes, f.middle_notes AS middle_notes,
-               f.base_notes AS base_notes, s.up_votes + s.down_votes AS v
-        FROM fragrance_similar AS s
-        INNER JOIN fragrances AS f ON f.id = s.similar_id
-        WHERE s.id = {pid} AND s.kind IN ('reminds', 'also_liked') AND s.up_votes + s.down_votes >= 5
-        ORDER BY v DESC, s.similar_id ASC LIMIT 40""")
+               f.base_notes AS base_notes, s.v AS v
+        FROM ((SELECT similar_id AS sid, up_votes + down_votes AS v
+              FROM fragrance_similar
+              WHERE id = {pid} AND kind = 'reminds' AND up_votes + down_votes >= 5
+              ORDER BY v DESC, similar_id ASC LIMIT 25)
+             UNION ALL
+             (SELECT similar_id AS sid, 0 AS v
+             FROM fragrance_similar
+             WHERE id = {pid} AND kind = 'also_liked'
+             ORDER BY sid ASC LIMIT 25)) AS s
+        INNER JOIN fragrances AS f ON f.id = s.sid
+        ORDER BY s.v DESC, s.sid ASC LIMIT 60""")
     accX = set(x['accords'])
     baseX = set(x['base_notes'])
     heartX = set(x['top_notes']) | set(x['middle_notes'])
@@ -1427,7 +1474,16 @@ def build_perfumer(name):
               f" ORDER BY rating_votes DESC, id ASC LIMIT 30")
     stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
                f" min(year) AS y0, max(year) AS y1"
-               f" FROM fragrances WHERE has(perfumers, {h}) AND rating_avg IS NOT NULL")[0]
+               f" FROM fragrances WHERE has(perfumers, {h})")[0]
+    # review-3: the perfumer page rendered only 2 cards because these mixes
+    # were never returned — same shape as the brand dossier
+    dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
+              f" WHERE has(perfumers, {h}) GROUP BY d ORDER BY c DESC")
+    genders = ch(f"SELECT gender AS g, count() AS c FROM fragrances"
+                 f" WHERE has(perfumers, {h}) GROUP BY g ORDER BY c DESC")
+    accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
+                 f" WHERE has(perfumers, {h})) ARRAY JOIN a AS x WHERE x != ''"
+                 f" GROUP BY x ORDER BY c DESC LIMIT 12")
     notes40 = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
                  f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 40")
@@ -1435,7 +1491,8 @@ def build_perfumer(name):
                   f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
     cat = cached('cat_notes', _catalog_note_counts)
-    return {'name': name, 'stats': stats, 'notes': notes40[:10],
+    return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
+            'accords': accords, 'notes': notes40[:10],
             'signature': _signature(notes40, cat),
             'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
 
@@ -1446,13 +1503,17 @@ def build_brand(name):
     Heavy ClickHouse aggregation (GROUP BY + ARRAY JOIN over the brand slice)."""
     h = _hl(name[:60])
     w = f"brand = {h}"
+    # review-3 ff7: the header counts every perfume of the house (the old
+    # rating_avg IS NOT NULL filter counted only rated ones — Dua Brand showed
+    # 2,095 against its own charts' 3,347), and the quality averages skip
+    # NULLs instead of counting them as 0 (Clash price-value 0.94 vs 3.75).
     stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
                f" min(year) AS y0, max(year) AS y1,"
                f" sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS votes,"
-               f" round(avg(ifNull(longevity_avg,0)),2) AS lng,"
-               f" round(avg(ifNull(sillage_avg,0)),2) AS sil,"
-               f" round(avg(ifNull(price_value_avg,0)),2) AS val"
-               f" FROM fragrances WHERE {w} AND rating_avg IS NOT NULL")[0]
+               f" round(avg(longevity_avg),2) AS lng,"
+               f" round(avg(sillage_avg),2) AS sil,"
+               f" round(avg(price_value_avg),2) AS val"
+               f" FROM fragrances WHERE {w}")[0]
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
               f" WHERE {w} GROUP BY d ORDER BY c DESC")
     genders = ch(f"SELECT gender AS g, count() AS c FROM fragrances"
@@ -1620,9 +1681,14 @@ def build_note_page(name):
               f" AS y, id FROM fragrances WHERE arrayExists(x -> x = {h}, {_NOTE_ARR}))"
               f" WHERE y != '' AND y != {h} GROUP BY y ORDER BY c DESC LIMIT 14")
     cat = cached('cat_notes', _catalog_note_counts)
-    catn = max(1, sum(cat.values()))
+    tot_p = cached('total_perfumes',
+                     lambda: ch("SELECT count() AS n FROM fragrances")[0]['n']) or 1
+    # lift = P(carries companion | carries note) / P(carries companion) — both
+    # per-perfume shares (review-3 ff7: the old base divided by per-occurrence
+    # shares across the four note tiers, inflating lift ~8x — Vanilla/Musk x9.44
+    # against a real x1.14)
     pairs = [{'n': r['n'], 'c': r['c'],
-              'lift': round((r['c'] / n) / (cat[r['n']] / catn), 2) if cat.get(r['n']) else 0}
+              'lift': round((r['c'] / n) / (cat[r['n']] / tot_p), 2) if cat.get(r['n']) else 0}
              for r in pair]
     brands = ch(f"SELECT brand, uniqExact(id) AS c FROM fragrances"
                 f" WHERE arrayExists(x -> x = {h}, {_NOTE_ARR})"
@@ -1630,8 +1696,6 @@ def build_note_page(name):
     btot = cached('brand_tot', lambda: ch(
         "SELECT brand, count() AS n FROM fragrances GROUP BY brand"))
     btotm = {r['brand']: r['n'] for r in btot}
-    tot_p = cached('total_perfumes',
-                     lambda: ch("SELECT count() AS n FROM fragrances")[0]['n']) or 1
     share = n / float(tot_p)
     over = []
     for r in brands:
@@ -1763,30 +1827,41 @@ def build_path(a, b, depth=4):
 
 # ---- CSV export (E-backlog) ----
 def build_csv(p):
-    """Same clauses/sort as /api/search, up to 10 000 rows, as CSV text."""
+    """Same clauses/sort as /api/search, as CSV text. BOM so Excel detects
+    UTF-8; the header row is written even when nothing matches; a trailing
+    comment marks the 10 000-row export cap (review-3 search-minor)."""
     w, sort_key = _search_where(p)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
     if sort_key == 'loved':
         join = _LOVED_JOIN
         order = 'o.net DESC, id ASC'
+    elif sort_key == 'best':
+        order = _best_rel((p.get('q') or [''])[0])
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
               f" ORDER BY {order} LIMIT 10000")
     buf = io.StringIO()
+    buf.write('\ufeff')
     wr = csv.writer(buf)
-    if rows:
-        wr.writerow(list(rows[0].keys()))
-        for r in rows:
-            # keep the export line-based: strip CR/LF inside free-text fields;
-            # prefix formula-leading characters so spreadsheets treat them as text
-            def _cell(v):
-                if v is None:
-                    return ''
-                if isinstance(v, str):
-                    s = v.replace('\r', ' ').replace('\n', ' ')
-                    return "'" + s if s[:1] in ('=', '+', '-', '@') else s
-                return v
-            wr.writerow([_cell(v) for v in r.values()])
+    header = (list(rows[0].keys()) if rows else
+              ['id', 'url', 'slug', 'brand', 'name', 'year', 'gender', 'dir',
+               'family', 'collection', 'rating', 'rating_votes', 'have', 'had',
+               'want', 'votes', 'lng', 'sil', 'val', 'popularity', 'top', 'mid',
+               'base', 'flat', 'acc', 'perfumers', 'descr', 'rstd'])
+    wr.writerow(header)
+    for r in rows:
+        # keep the export line-based: strip CR/LF inside free-text fields;
+        # prefix formula-leading characters so spreadsheets treat them as text
+        def _cell(v):
+            if v is None:
+                return ''
+            if isinstance(v, str):
+                s = v.replace('\r', ' ').replace('\n', ' ')
+                return "'" + s if s[:1] in ('=', '+', '-', '@') else s
+            return v
+        wr.writerow([_cell(v) for v in r.values()])
+    if len(rows) >= 10000:
+        buf.write('# export capped at 10000 rows — narrow the filters for the full set\n')
     return buf.getvalue()
 
 
@@ -1841,6 +1916,13 @@ def build_timeline():
 
 
 # ---- F3: note trends (rise & fall of notes) ----
+def _note_canon_map():
+    """lower-spelling -> canonical note name over the whole catalogue."""
+    rows = ch("SELECT DISTINCT x AS note FROM (SELECT arrayJoin(" + _NOTE_ARR +
+              ") AS x FROM fragrances) WHERE x != ''")
+    return {r['note'].lower(): r['note'] for r in rows}
+
+
 def build_note_trend(notes):
     """Launches per decade for each selected note (case-insensitive)."""
     notes = [n.strip() for n in notes if n.strip()]
@@ -1850,7 +1932,19 @@ def build_note_trend(notes):
     notes = notes[:8]
     if not notes:
         return {'notes': [], 'series': {}, 'display': {}}
-    lowered = [n.lower() for n in notes]
+    # review-3 ff7: resolve near-miss spellings ("ylang" -> "Ylang-Ylang")
+    # like the note page does, instead of drawing a flat 0% line
+    canon = cached('note_canon', _note_canon_map)
+    lowered, seen = [], set()
+    for n in notes:
+        ln = n.lower()
+        if ln in canon:
+            hit = canon[ln]
+        else:
+            hit = next((c for c in canon if c.startswith(ln)), None) or n
+        if hit.lower() not in seen:
+            seen.add(hit.lower())
+            lowered.append(hit.lower())
     in_list = ','.join(_hl(n) for n in lowered)
     rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(note) AS ln,"
               " uniqExact(id) AS n, any(note) AS orig FROM fragrances"
@@ -1861,7 +1955,13 @@ def build_note_trend(notes):
     for r in rows:
         series.setdefault(r['ln'], []).append([r['d'], r['n']])
         display[r['ln']] = r['orig']
-    return {'notes': lowered, 'series': series, 'display': display}
+    # review-3 ff7: shares must divide by launches that LIST notes, not by all
+    # launches — old entries often carry no note data, which faked the 1920s dip
+    tot = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
+             " WHERE year IS NOT NULL AND year >= 1900"
+             f" AND notEmpty({_NOTE_ARR}) GROUP BY d ORDER BY d")
+    return {'notes': lowered, 'series': series, 'display': display,
+            'totals': {str(r['d']): r['n'] for r in tot}}
 
 
 # ---- catalog analytics dashboard ----
@@ -1880,11 +1980,12 @@ def build_analytics():
                            " ifNull(rating_votes,0) AS votes, " + _FIVE +
                            " FROM fragrances WHERE ifNull(want,0) > 0"
                            "  AND ifNull(rating_votes,0) >= 50 AND " + _TROLL_GATE +
+                           "  AND " + _NOT_FLAGGED +
                            " ORDER BY want DESC, id ASC LIMIT 40"))
     gems = _cap_brand(ch("SELECT id, brand, name, round(" + _SHRUNK + ",2) AS bayes,"
                          " round(rating_avg,2) AS rating, ifNull(rating_votes,0) AS votes,"
                          " " + _FIVE +
-                         " FROM fragrances WHERE ifNull(rating_votes,0) BETWEEN 15 AND 400"
+                         " FROM fragrances WHERE ifNull(rating_votes,0) BETWEEN 20 AND 400"
                          "  AND ifNull(rating_avg,0) >= 4.0 AND " + _TROLL_GATE +
                          "  AND brand NOT IN (SELECT brand FROM (SELECT brand,"
                          "   sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v FROM fragrances"
@@ -1897,8 +1998,14 @@ def build_analytics():
                            " ifNull(rating_votes,0) AS votes, " + _FIVE +
                            " FROM fragrances WHERE longevity_avg >= 4.0 AND sillage_avg >= 3.2"
                            "  AND ifNull(rating_votes,0) >= 50 AND ifNull(rating_avg,0) >= 4.0"
-                           "  AND " + _TROLL_GATE +
-                           " ORDER BY (longevity_avg + sillage_avg) DESC, rating_votes DESC LIMIT 40"))
+                           "  AND arraySum(mapValues(longevity_hist)) >= 20"
+                           "  AND arraySum(mapValues(sillage_hist)) >= 20"
+                           "  AND " + _TROLL_GATE + "  AND " + _NOT_FLAGGED +
+                           # rank by shrunk quality, not raw averages — 49-vote
+                           # 4.78 no longer out-ranks a proven 4.9 over 500 votes
+                           " ORDER BY (" + _shrunk_col('longevity_avg', 'longevity_hist') +
+                           " + " + _shrunk_col('sillage_avg', 'sillage_hist') +
+                           ") DESC, rating_votes DESC LIMIT 40"))
     noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
                " round(avg(rating_avg),2) AS avg_rating, sum(ifNull(rating_votes,0)) AS votes"
                " FROM fragrances WHERE notEmpty(perfumers) AND ifNull(rating_avg,0) > 0"
