@@ -2008,9 +2008,13 @@ def build_analytics():
                            " ORDER BY (" + _shrunk_col('longevity_avg', 'longevity_hist') +
                            " + " + _shrunk_col('sillage_avg', 'sillage_hist') +
                            ") DESC, rating_votes DESC LIMIT 40"))
+    # review-3 ff7/analytics: count EVERY work, weight the average by votes —
+    # unweighted rated-only averages put 6-vote entries next to proven ones
     noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
-               " round(avg(rating_avg),2) AS avg_rating, sum(ifNull(rating_votes,0)) AS votes"
-               " FROM fragrances WHERE notEmpty(perfumers) AND ifNull(rating_avg,0) > 0"
+               " round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
+               " / nullIf(sum(ifNull(rating_votes,0)), 0), 2) AS avg_rating,"
+               " sum(ifNull(rating_votes,0)) AS votes"
+               " FROM fragrances WHERE notEmpty(perfumers)"
                " GROUP BY p HAVING n >= 25 ORDER BY n DESC LIMIT 20")
     # Review: near-identical phrases ("Long-lasting (8+ hours)" in 4 variants)
     # still split after _PNORM — merge by token containment in Python.
@@ -2235,7 +2239,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     snap = 'x'
                 etag = 'W/"%s-%s"' % (snap, hashlib.md5(body).hexdigest()[:12])
-                cache = 'public, max-age=600'
+                # no-cache (not max-age=600): revalidate with the ETag, so a
+                # fixed dossier or a refresh shows up immediately (304s cheap)
+                cache = 'no-cache'
         if etag and (self.headers.get('If-None-Match') or '') == etag:
             self.send_response(304)
             self.send_header('ETag', etag)
@@ -2353,8 +2359,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path.startswith('/brand/') or path.startswith('/perfumer/') \
                     or path.startswith('/note/'):
                 kind, _, rest = path.lstrip('/').partition('/')
-                name = urllib.parse.unquote(rest).strip()[:60]
-                if kind not in ('brand', 'perfumer', 'note') or not name or '/' in name:
+                # raw "/" inside the name is legal ("BENCH/PH", "V/SITEUR") —
+                # take everything after the first slash, then unquote
+                name = urllib.parse.unquote(rest).strip()[:200]
+                if kind not in ('brand', 'perfumer', 'note') or not name:
                     self._send(404, 'not found')
                 else:
                     self._send(200, open(NOTE_TPL if kind == 'note' else BRAND_TPL,
@@ -2446,7 +2454,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ensure_ascii=False))
             elif path == '/api/perfumer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name = (qs.get('name') or [''])[0].strip()[:60]
+                name = (qs.get('name') or [''])[0].strip()[:200]
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
@@ -2459,7 +2467,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/brand':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name = (qs.get('name') or [''])[0].strip()[:60]
+                name = (qs.get('name') or [''])[0].strip()[:200]
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
@@ -2472,7 +2480,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/note':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name = (qs.get('name') or [''])[0].strip()[:60]
+                name = (qs.get('name') or [''])[0].strip()[:200]
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
@@ -2567,6 +2575,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     'ok': ok, 'rows': n, 'tables': tables,
                     'db_ms': int((time.time() - t0) * 1000),
                     'uptime_s': int(time.time() - START_TS), 'error': err}))
+            elif path == '/api/status':
+                # Review-3 feature 2: row counts per table + the last pipeline
+                # run, so an empty opinions/families table is visible on day one
+                t0 = time.time()
+                try:
+                    rows = ch("SELECT 'fragrances' AS t, count() AS c FROM fragrances"
+                              " UNION ALL SELECT 'fragrance_similar', count() FROM fragrance_similar"
+                              " UNION ALL SELECT 'perfume_opinions', count() FROM perfume_opinions"
+                              " UNION ALL SELECT 'scent_families', count() FROM scent_families"
+                              " UNION ALL SELECT 'fragrance_snapshots', count() FROM fragrance_snapshots")
+                    tables = {r['t']: r['c'] for r in rows}
+                    snap = cached('snap', lambda: ch(SNAP_SQL)[0])
+                    last = ch("SELECT toString(max(scraped_at)) AS s FROM fragrances")[0]['s']
+                    st = {'ok': True, 'tables': tables, 'snapshot': snap['d'],
+                          'snapshot_rows': snap['n'], 'last_scrape': last,
+                          'uptime_s': int(time.time() - START_TS),
+                          'db_ms': int((time.time() - t0) * 1000)}
+                except Exception as e:
+                    st = {'ok': False, 'error': str(e)[:200]}
+                self._send(200 if st['ok'] else 503, json.dumps(st))
             elif path == '/api/snapshot':
                 sn = cached('snap', lambda: ch(SNAP_SQL)[0])
                 self._send(200, json.dumps({'built': sn['d'], 'rows': sn['n']}),
