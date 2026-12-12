@@ -910,14 +910,42 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) pokeD
 
 // ---------- point cloud (all 140k) ----------
 let cloudPendingCbs = [];
+// /api/cloud wire format: [u32 LE headerLen][header JSON][little-endian binary
+// columns]. Typed-array views keep the same indexed shape the JSON payload had.
+function decodeCloud(buf){
+  const dv = new DataView(buf);
+  const hLen = dv.getUint32(0, true);
+  const h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hLen)));
+  const base = 4 + hLen;
+  const u8 = new Uint8Array(buf, base);
+  const view = (name, Ctor) => {
+    const o = h.cols[name];
+    return new Ctor(u8.buffer, base + o[0], o[1] / Ctor.BYTES_PER_ELEMENT);
+  };
+  const td = new TextDecoder();
+  const names = new Array(h.n), brands = new Array(h.n);
+  const noff = view('nameOff', Uint32Array), nby = view('nameBytes', Uint8Array);
+  const bidx = view('brandIdx', Uint16Array);
+  for(let i = 0; i < h.n; i++){
+    names[i] = td.decode(nby.subarray(noff[i], noff[i + 1]));
+    brands[i] = h.brands[bidx[i]];
+  }
+  return { n: h.n, ids: view('ids', Int32Array), names: names, brands: brands,
+           years: view('years', Int16Array), dirs: view('dirs', Uint8Array),
+           genders: view('genders', Uint8Array), ratings: view('ratings', Float32Array),
+           votes: view('votes', Uint32Array), acc: view('acc', Uint8Array),
+           ea: view('ea', Int32Array), eb: view('eb', Int32Array),
+           ev: view('ev', Uint32Array), ed: view('ed', Uint32Array) };
+}
 function ensureCloud(cb){
   if(cloudStatus === 'ready'){ cb(); return; }
   if(cloudStatus === 'loading'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
   fetch('/api/cloud')
-    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(c => {
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(buf => {
+      const c = decodeCloud(buf);
       CLOUD = c; cloudStatus = 'ready'; computeCloudLayout();
       const cbs = [cb].concat(cloudPendingCbs); cloudPendingCbs = [];
       cbs.forEach(f => f());

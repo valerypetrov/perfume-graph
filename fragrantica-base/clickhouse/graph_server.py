@@ -7,7 +7,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /              graph HTML. The force-graph payload (top-500 per direction +
                      "smells like" edges) is queried from ClickHouse and embedded
                      into base-graph-template.html (__DATA__), cached for TTL s.
-  GET /api/cloud     all 140k perfumes as compact columnar JSON (gzip) — nodes
+  GET /api/cloud     all 140k perfumes as typed-array columns (gzip) — nodes
                      plus "smells like" edges (votes>=2) for the LOD graph view;
                      cached for TTL s.
   GET /api/notes     top perfume notes by popularity (sidebar chip suggestions).
@@ -58,6 +58,7 @@ import threading
 import urllib.parse
 import re
 import traceback
+import array
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(BASE, 'base-graph-template.html')
@@ -808,6 +809,67 @@ def build_cloud():
             'years': years, 'dirs': dirs, 'genders': genders,
             'ratings': ratings, 'votes': votes, 'acc': accs,
             'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed}
+
+
+def pack_cloud(c):
+    """Pack build_cloud()'s dict as [header JSON][little-endian binary cols].
+
+    4-byte columns come first so every typed-array view lands aligned; the
+    client maps zero-copy views over one buffer and keeps the same indexed
+    shape the JSON payload had (names/brands materialized as string arrays).
+    Returns (header_bytes, body_bytes).
+    """
+    n = c['n']
+    # brand lookup table: 8k+ distinct brands, referenced by Uint16 index
+    bmap, blist = {}, []
+    bidx = array.array('H')
+    for b in c['brands']:
+        j = bmap.get(b)
+        if j is None:
+            j = bmap[b] = len(blist)
+            blist.append(b)
+        bidx.append(j)
+    # name string table: cumulative offsets + UTF-8 bytes
+    name_off = array.array('I', [0])
+    name_buf = bytearray()
+    for s in c['names']:
+        name_buf += s.encode('utf-8')
+        name_off.append(len(name_buf))
+
+    body = bytearray()
+    cols = {}
+
+    def _col(name, typecode, values):
+        nonlocal body  # `body += b` below would otherwise make it _col-local
+        a = array.array(typecode, values)
+        if sys.byteorder != 'little':
+            a.byteswap()
+        b = a.tobytes()
+        cols[name] = [len(body), len(b)]
+        body += b
+
+    _col('ids', 'i', c['ids'])
+    _col('ratings', 'f', c['ratings'])
+    _col('votes', 'I', c['votes'])
+    _col('nameOff', 'I', name_off)
+    _col('ea', 'i', c['ea'])
+    _col('eb', 'i', c['eb'])
+    _col('ev', 'I', c['ev'])
+    _col('ed', 'I', c['ed'])
+    _col('years', 'h', c['years'])
+    _col('brandIdx', 'H', bidx)
+    _col('dirs', 'B', c['dirs'])
+    _col('genders', 'B', c['genders'])
+    _col('acc', 'B', c['acc'])
+    cols['nameBytes'] = [len(body), len(name_buf)]
+    body += name_buf
+
+    header = json.dumps({'n': n, 'm': len(c['ea']), 'brands': blist,
+                         'cols': cols}, separators=(',', ':')).encode('utf-8')
+    # pad to 4 bytes: [u32 len][header] must land the first column view on a
+    # 4-byte boundary (TypedArray views throw RangeError when misaligned)
+    header += b' ' * (-len(header) % 4)
+    return header, bytes(body)
 
 
 # ---- search page API (browse: search + facets + sort + detail) ----
@@ -1835,8 +1897,8 @@ def get_force_html():
 
 def get_cloud_gz():
     def _build():
-        raw = gzip.compress(json.dumps(build_cloud(), ensure_ascii=False,
-                                        separators=(',', ':')).encode('utf-8'), 6)
+        header, body = pack_cloud(build_cloud())
+        raw = gzip.compress(len(header).to_bytes(4, 'little') + header + body, 9)
         return '"' + hashlib.md5(raw).hexdigest()[:20] + '"', raw
     return cached('cloud_gz', _build)
 
@@ -1965,7 +2027,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
                 etag, body = get_cloud_gz()
-                self._send(200, body, gzipped=True,
+                self._send(200, body, gzipped=True, ctype='application/octet-stream',
                            headers={'ETag': etag, 'Cache-Control': 'public, max-age=3600'})
             elif path == '/api/notes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
