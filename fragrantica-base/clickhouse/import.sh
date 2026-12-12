@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Import fragrances.jsonl + similar.jsonl into ClickHouse.
+# Import fragrances.jsonl + similar.jsonl into ClickHouse, then run the full
+# derived-data pipeline (family_norm, opinions, scent families, snapshot).
 # WARNING: MergeTree has no deduplication — re-running over populated tables
 # creates DUPLICATES. The server branch checks count() itself and skips the
-# import when the table is non-empty.
+# base import when the table is non-empty; the pipeline steps are idempotent
+# and ALWAYS run, so a re-import or a recovered DB gets its derived tables
+# back (the 2026-12-11 rebuild lost opinions + families this way).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -22,15 +25,32 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
   CNT=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2>/dev/null || echo 0)
   if [ "$CNT" != "0" ]; then
-    echo "Table fragrances already has $CNT rows — import skipped (duplicate protection)."
+    echo "Table fragrances already has $CNT rows — base import skipped (duplicate protection)."
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
-    exit 0
+  else
+    clickhouse client --database fragrantica --multiquery < schema.sql
+    time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
+    time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
+    # the source dump contains a few self-loop edges (id = similar_id)
+    clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id"
+    clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
+    clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
   fi
-  clickhouse client --database fragrantica --multiquery < schema.sql
-  time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
-  time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
-  clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
-  clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
+  echo "== pipeline: normalize family_norm =="
+  python3 normalize_family.py
+  echo "== pipeline: import opinions (ai_summary) =="
+  if [ -f ../download/perfumes.jsonl ]; then
+    python3 import_opinions.py ../download/perfumes.jsonl
+  else
+    echo "  skipped: ../download/perfumes.jsonl not found"
+  fi
+  echo "== pipeline: build scent families =="
+  python3 build_families.py
+  echo "== pipeline: capture snapshot (same-day rerun safe) =="
+  clickhouse client --multiquery < capture_snapshot.sql
+  # let the graph server drop its snapshot-keyed aggregate caches
+  curl -s --max-time 5 http://127.0.0.1:8090/api/refresh >/dev/null 2>&1 \
+    || echo "  (graph server not running — caches not refreshed)"
 else
   echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
   exit 1

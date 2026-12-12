@@ -77,6 +77,17 @@ def main():
         capture_output=True, text=True, timeout=120)
     print(f'DONE in {time.time()-t0:.0f}s | perfumes with opinions: {n_perf} | bad lines: {n_skip}')
     print('verify (rows, perfumes, pros, cons):', v.stdout.strip())
+    _refresh_server()
+
+
+def _refresh_server():
+    """Best-effort: drop the graph server's aggregate caches so the fresh data
+    shows up without a manual /api/refresh (server not running -> no-op)."""
+    try:
+        import urllib.request
+        urllib.request.urlopen('http://127.0.0.1:8090/api/refresh', timeout=5).read()
+    except Exception:
+        pass
 
 
 if __name__ == '__main__':

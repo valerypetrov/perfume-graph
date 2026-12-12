@@ -40,6 +40,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
 
 Run:  python3 graph_server.py [port]     (default 8090, binds 0.0.0.0)
 """
+import http.client
 import http.server
 import socketserver
 import json
@@ -58,6 +59,7 @@ import threading
 import urllib.parse
 import urllib.request
 import urllib.error
+from collections import OrderedDict
 import re
 import traceback
 import array
@@ -73,6 +75,7 @@ NOTE_TPL = os.path.join(BASE, 'note-template.html')
 WATCH_TPL = os.path.join(BASE, 'watchlist-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
+_ch_local = threading.local()   # per-thread keep-alive connection for ch()
 
 # direction / gender are stored canonically (RU direction labels, EN gender);
 # the cloud payload ships them as small integer indices to keep the JSON compact.
@@ -90,20 +93,43 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground',
                 '/api/perfume', '/api/timeline', '/api/analytics', '/api/note_trend',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
-                '/api/random', '/api/lookup', '/api/notes', '/api/note',
+                '/api/lookup', '/api/notes', '/api/note',
                 '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff',
                 '/api/families', '/api/family_perfumes'}
 
 
 def ch(sql):
-    r = subprocess.run(
-        ['clickhouse', 'client', '--database', 'fragrantica',
-         '--format', 'JSONEachRow', '--query', sql],
-        capture_output=True, timeout=900)
-    if r.returncode != 0:
-        raise RuntimeError('CH error: ' + r.stderr.decode('utf-8', 'replace')[:1500])
-    out = r.stdout.decode('utf-8', 'replace')   # never split a multi-byte char in descr
-    return [json.loads(l) for l in out.splitlines() if l.strip()]
+    """Query ClickHouse over HTTP with a per-thread keep-alive connection.
+
+    The old `clickhouse client` subprocess paid ~285 ms of process startup
+    per query (9 sequential queries = a 2+ s uncached perfume page); HTTP to
+    127.0.0.1:8123 runs 2-13 ms. Thread-local connections survive across
+    requests; a stale socket is retried once on a fresh connection.
+    max_execution_time caps a stuck query instead of the old 900 s subprocess
+    timeout holding the handler thread."""
+    conn = getattr(_ch_local, 'conn', None)
+    if conn is None:
+        conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=300)
+        _ch_local.conn = conn
+    qs = '/?database=fragrantica&default_format=JSONEachRow&max_execution_time=300'
+    for attempt in (0, 1):
+        try:
+            conn.request('POST', qs, body=sql.encode('utf-8'))
+            r = conn.getresponse()
+            out = r.read().decode('utf-8', 'replace')   # never split a multi-byte char
+            if r.status != 200:
+                raise RuntimeError('CH error: ' + out[:1500])
+            return [json.loads(l) for l in out.splitlines() if l.strip()]
+        except (http.client.HTTPException, OSError) as e:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            _ch_local.conn = None
+            if attempt:
+                raise RuntimeError('CH transport error: %s' % e)
+            conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=300)
+            _ch_local.conn = conn
 
 
 # ---- SQL playground: two hard walls ----------------------------------------
@@ -1381,7 +1407,7 @@ def build_perfumer(name):
     timeline = ch(f"SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
                   f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
-    cat = _bounded('cat_notes', TTL * 20, _catalog_note_counts)
+    cat = cached('cat_notes', _catalog_note_counts)
     return {'name': name, 'stats': stats, 'notes': notes40[:10],
             'signature': _signature(notes40, cat),
             'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
@@ -1419,7 +1445,7 @@ def build_brand(name):
     timeline = ch(f"SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
                   f" WHERE {w} AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
-    cat = _bounded('cat_notes', TTL * 20, _catalog_note_counts)
+    cat = cached('cat_notes', _catalog_note_counts)
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'perfumers': perfumers, 'notes': notes40[:12], 'accords': accords,
             'signature': _signature(notes40, cat),
@@ -1552,7 +1578,7 @@ def build_note_page(name):
     dec = ch(f"SELECT intDiv(year,10)*10 AS d, uniqExact(id) AS n FROM fragrances"
              f" WHERE year >= 1900 AND year <= 2027"
              f" AND arrayExists(x -> x = {h}, {_NOTE_ARR}) GROUP BY d ORDER BY d")
-    tot = _bounded('dec_tot', TTL * 20, lambda: ch(
+    tot = cached('dec_tot', lambda: ch(
         "SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
         " WHERE year >= 1900 AND year <= 2027 GROUP BY d"))
     totm = {r['d']: r['n'] for r in tot}
@@ -1566,7 +1592,7 @@ def build_note_page(name):
     pair = ch(f"SELECT y AS n, uniqExact(id) AS c FROM (SELECT arrayJoin({_NOTE_ARR})"
               f" AS y, id FROM fragrances WHERE arrayExists(x -> x = {h}, {_NOTE_ARR}))"
               f" WHERE y != '' AND y != {h} GROUP BY y ORDER BY c DESC LIMIT 14")
-    cat = _bounded('cat_notes', TTL * 20, _catalog_note_counts)
+    cat = cached('cat_notes', _catalog_note_counts)
     catn = max(1, sum(cat.values()))
     pairs = [{'n': r['n'], 'c': r['c'],
               'lift': round((r['c'] / n) / (cat[r['n']] / catn), 2) if cat.get(r['n']) else 0}
@@ -1574,10 +1600,10 @@ def build_note_page(name):
     brands = ch(f"SELECT brand, uniqExact(id) AS c FROM fragrances"
                 f" WHERE arrayExists(x -> x = {h}, {_NOTE_ARR})"
                 f" GROUP BY brand ORDER BY c DESC LIMIT 60")
-    btot = _bounded('brand_tot', TTL * 20, lambda: ch(
+    btot = cached('brand_tot', lambda: ch(
         "SELECT brand, count() AS n FROM fragrances GROUP BY brand"))
     btotm = {r['brand']: r['n'] for r in btot}
-    tot_p = _bounded('total_perfumes', TTL * 20,
+    tot_p = cached('total_perfumes',
                      lambda: ch("SELECT count() AS n FROM fragrances")[0]['n']) or 1
     share = n / float(tot_p)
     over = []
@@ -1864,22 +1890,46 @@ def build_analytics():
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----
-_cache = {}
+# Two cache tiers (review 3 ff2): long-lived aggregates change only with the
+# daily snapshot, so they are keyed by snapshot date and never evicted by
+# per-item traffic; per-item and per-query results live in an LRU of 1024.
+# The old single 512-entry dict — and the 32-entry _note_cache _bounded also
+# wrote into — let 33 suggest keystrokes evict /api/families and hot perfumes.
+_agg_cache = {}
+_item_cache = OrderedDict()
+ITEM_CACHE_MAX = 1024
 _cache_lock = threading.Lock()
 
 
+def _snap_tag():
+    try:
+        return cached('snap', lambda: ch(SNAP_SQL)[0])['d']
+    except Exception:
+        return 'nosnap'
+
+
 def cached(key, fn):
-    now = time.time()
+    """Aggregate cache: snapshot-keyed ('snap*' entries exempt), pruned when
+    the snapshot advances; /api/refresh clears everything."""
+    if key.startswith('snap'):
+        with _cache_lock:
+            e = _agg_cache.get(key)
+            if e:
+                return e[2]
+        val = fn()
+        with _cache_lock:
+            _agg_cache[key] = (time.time(), '', val)
+        return val
+    tag = _snap_tag()
     with _cache_lock:
-        e = _cache.get(key)
-        if e and now - e[0] < TTL:
-            return e[1]
+        e = _agg_cache.get(key)
+        if e and e[1] == tag:
+            return e[2]
     val = fn()
     with _cache_lock:
-        # bounded: user-controllable keys (nbr/sb/rs) must not grow without limit
-        while len(_cache) >= 512:
-            _cache.pop(min(_cache, key=lambda kk: _cache[kk][0]))
-        _cache[key] = (now, val)
+        _agg_cache[key] = (time.time(), tag, val)
+        for k in [k for k, v in _agg_cache.items() if v[1] and v[1] != tag]:
+            _agg_cache.pop(k, None)
     return val
 
 
@@ -1949,16 +1999,21 @@ def get_note_perfumes_gz(q, sel=None):
 
 
 def _bounded(key, ttl, fn):
+    """Per-item/per-query cache: LRU-bounded (1024), per-entry TTL."""
     now = time.time()
     with _cache_lock:
-        e = _note_cache.get(key)
-        if e and now - e[0] < ttl:
-            return e[1]
+        e = _item_cache.get(key)
+        if e:
+            if now - e[0] < e[1]:
+                _item_cache.move_to_end(key)
+                return e[2]
+            del _item_cache[key]
     val = fn()
     with _cache_lock:
-        while len(_note_cache) >= 32:
-            _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
-        _note_cache[key] = (now, val)
+        _item_cache[key] = (now, ttl, val)
+        _item_cache.move_to_end(key)
+        while len(_item_cache) > ITEM_CACHE_MAX:
+            _item_cache.popitem(last=False)
     return val
 
 
@@ -2058,7 +2113,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sel = [s for s in (qs.get('notes') or []) if s.strip()][:8]
                 self._send(200, get_note_perfumes_gz(q, sel or None), gzipped=True)
             elif path == '/api/families':
-                d = _bounded('families', TTL * 20, build_family_list)
+                d = cached('families', build_family_list)
                 self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/family_perfumes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -2077,19 +2132,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not _dig(pid) or not (0 < int(pid) < 10**7):
                     self._send(400, json.dumps({'error': 'bad id'}))
                 else:
-                    self._send(200, json.dumps(cached('nbr' + pid,
+                    self._send(200, json.dumps(_bounded('nbr' + pid, TTL,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
             elif path == '/api/similar_batch':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = (qs.get('ids') or [''])[0].split(',')
-                key = 'sb:' + ','.join(sorted(x.strip() for x in ids if x.strip().isdigit()))[:300]
-                self._send(200, json.dumps(cached(key, lambda: get_similar_batch(ids)), ensure_ascii=False))
+                # sha1 of the full key: the old 300-char cut let different
+                # searches share one cached answer (review 3 ff9)
+                key = 'sb:' + hashlib.sha1(','.join(
+                    sorted(x.strip() for x in ids if x.strip().isdigit())).encode()).hexdigest()[:16]
+                self._send(200, json.dumps(_bounded(key, TTL, lambda: get_similar_batch(ids)), ensure_ascii=False))
             elif path == '/api/result_stats':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                key = 'rs:' + urllib.parse.urlencode(sorted(qs.items()))[:300]
-                self._send(200, json.dumps(cached(key, lambda: build_result_stats(qs)), ensure_ascii=False))
+                key = 'rs:' + hashlib.sha1(
+                    urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
+                self._send(200, json.dumps(_bounded(key, TTL, lambda: build_result_stats(qs)), ensure_ascii=False))
             elif path == '/api/random':
-                self._send(200, json.dumps(get_random_perfume(), ensure_ascii=False))
+                # never cacheable: the whole point is a different perfume each call
+                self._send(200, json.dumps(get_random_perfume(), ensure_ascii=False),
+                           headers={'Cache-Control': 'no-store'})
             elif path == '/api/lookup':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 q = (qs.get('q') or [''])[0].strip()[:40]
@@ -2128,7 +2189,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(get_suggest(t, q), ensure_ascii=False))
             elif path == '/api/search':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                self._send(200, json.dumps(build_search(qs), ensure_ascii=False))
+                # in-memory LRU too: the HTTP max-age layer alone left every
+                # call at ~0.2-0.7 s (review 3 ff2 "search never cached")
+                key = 'q:' + hashlib.sha1(
+                    urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
+                self._send(200, json.dumps(_bounded(key, TTL, lambda: build_search(qs)), ensure_ascii=False))
             elif path == '/api/perfume':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]
@@ -2187,7 +2252,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
-                d = _bounded('pf:' + name.lower(), TTL, lambda: build_perfumer(name))
+                d = _bounded('pf:' + name, TTL, lambda: build_perfumer(name))
                 if not (d.get('stats') or {}).get('n'):
                     # Review: an unknown perfumer rendered an empty dossier
                     # with HTTP 200 — say 404 instead.
@@ -2200,7 +2265,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
-                d = _bounded('brand:' + name.lower(), TTL, lambda: build_brand(name))
+                d = _bounded('brand:' + name, TTL, lambda: build_brand(name))
                 if not (d.get('stats') or {}).get('n'):
                     # Review: an unknown brand rendered an empty dossier with
                     # HTTP 200 — say 404 instead.
@@ -2286,12 +2351,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/health':
                 t0 = time.time()
                 try:
-                    n = ch("SELECT count() AS c FROM fragrances")[0]['c']
+                    rows = ch("SELECT 'fragrances' AS t, count() AS c FROM fragrances"
+                              " UNION ALL SELECT 'fragrance_similar', count() FROM fragrance_similar"
+                              " UNION ALL SELECT 'perfume_opinions', count() FROM perfume_opinions"
+                              " UNION ALL SELECT 'scent_families', count() FROM scent_families"
+                              " UNION ALL SELECT 'fragrance_snapshots', count() FROM fragrance_snapshots")
+                    tables = {r['t']: r['c'] for r in rows}
+                    n = tables.get('fragrances', 0)
                     ok, err = True, ''
                 except Exception as e:
-                    n, ok, err = 0, False, str(e)[:200]
-                self._send(200, json.dumps({
-                    'ok': ok, 'rows': n, 'db_ms': int((time.time() - t0) * 1000),
+                    tables, n, ok, err = {}, 0, False, str(e)[:200]
+                self._send(200 if ok else 503, json.dumps({
+                    'ok': ok, 'rows': n, 'tables': tables,
+                    'db_ms': int((time.time() - t0) * 1000),
                     'uptime_s': int(time.time() - START_TS), 'error': err}))
             elif path == '/api/snapshot':
                 sn = cached('snap', lambda: ch(SNAP_SQL)[0])
@@ -2300,11 +2372,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     'Cache-Control': 'public, max-age=3600'})
             elif path == '/api/snapshot_diff':
                 self._send(200, json.dumps(
-                    _bounded('snapdiff', TTL, build_snapshot_diff), ensure_ascii=False))
+                    cached('snapdiff', build_snapshot_diff), ensure_ascii=False))
             elif path == '/api/refresh':
                 global _force_cache
                 with _cache_lock:
-                    _cache.clear()
+                    _agg_cache.clear()
+                    _item_cache.clear()
                     _note_cache.clear()
                     _pg_schema_cache['v'] = None
                 # _force_cache is keyed by template mtime only; without this

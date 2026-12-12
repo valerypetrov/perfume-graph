@@ -9,9 +9,13 @@ after its most-voted member (have+had+want votes): "<Name> family"; a second
 community wanting the same name gets the "<Brand> <Name> family" form.
 
 Run manually after a scrape load (offline, minutes):  python3 build_families.py
-The table is rebuilt with TRUNCATE+INSERT, so the script is idempotent.
+Edges are weighted by the Wilson lower bound (up > down only) and each node
+adopts the label with the largest summed weight; the table is rebuilt into
+scent_families_new and swapped with EXCHANGE TABLES, so a failed run never
+empties the live table.
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -37,8 +41,16 @@ def main():
         votes[r['id']] = r['v']
         names[r['id']] = (r['brand'] or '', r['name'] or '')
     print('loading up-voted reminds edges ...')
-    edges = ch("SELECT id, similar_id, up_votes AS up FROM fragrance_similar"
-               " WHERE kind = 'reminds' AND up_votes >= 1 ORDER BY id, similar_id")
+    # Wilson lower bound instead of raw up-votes: a 2/1 edge must not weigh
+    # more than a 40/12 one; up > down keeps contested edges out entirely
+    edges = ch("SELECT id, similar_id, up_votes AS up, down_votes AS down FROM fragrance_similar"
+               " WHERE kind = 'reminds' AND up_votes >= 1 AND up_votes > down_votes"
+               " ORDER BY id, similar_id")
+    for e in edges:
+        n = e['up'] + e['down']
+        p = e['up'] / n
+        z = 1.96
+        e['w'] = (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
     # node list: sorted ids -> stable indices
     ids = sorted({e['id'] for e in edges} | {e['similar_id'] for e in edges})
     n = len(ids)
@@ -55,7 +67,7 @@ def main():
     wt = [0] * start[n]
     cur = start[:n]
     for e in edges:
-        a, b, w = pos[e['id']], pos[e['similar_id']], e['up']
+        a, b, w = pos[e['id']], pos[e['similar_id']], e['w']
         nbr[cur[a]] = b; wt[cur[a]] = w; cur[a] += 1
         nbr[cur[b]] = a; wt[cur[b]] = w; cur[b] += 1
     print(f'graph: {n} nodes, {len(edges)} edges; label propagation ...')
@@ -68,12 +80,14 @@ def main():
                 continue
             best_lab = labels[i]
             best_w = -1
+            # sum Wilson weights per candidate label (a single heaviest edge
+            # used to decide the label); ties -> smallest label id
+            sums = {}
             for j in range(s, t):
                 lab = labels[nbr[j]]
-                w = wt[j]
-                if w > best_w or (w == best_w and lab < best_lab):
-                    best_w = w
-                    best_lab = lab
+                sums[lab] = sums.get(lab, 0.0) + wt[j]
+            best_lab = min(sums, key=lambda l: (-sums[l], l))
+            best_w = sums[best_lab]
             if best_lab != labels[i]:
                 labels[i] = best_lab
                 changed += 1
@@ -108,19 +122,30 @@ def main():
     print('largest:', sorted(sizes.items(), key=lambda kv: -kv[1])[:8])
     ch("CREATE TABLE IF NOT EXISTS scent_families (perfume_id UInt64, family String)"
        " ENGINE = MergeTree ORDER BY perfume_id")
-    ch("TRUNCATE TABLE IF EXISTS scent_families")
+    # atomic rebuild: load into _new, then EXCHANGE — a failed insert leaves
+    # the live table untouched (TRUNCATE+INSERT used to empty it on failure)
+    ch("CREATE TABLE IF NOT EXISTS scent_families_new (perfume_id UInt64, family String)"
+       " ENGINE = MergeTree ORDER BY perfume_id")
+    ch("TRUNCATE TABLE IF EXISTS scent_families_new")
     ins = subprocess.run(
         ['clickhouse', 'client', '--database', 'fragrantica',
-         '--query', 'INSERT INTO scent_families FORMAT JSONEachRow'],
+         '--query', 'INSERT INTO scent_families_new FORMAT JSONEachRow'],
         input=''.join(json.dumps(r) + '\n' for r in rows),
         capture_output=True, text=True, timeout=900)
     if ins.returncode != 0:
         raise RuntimeError('insert failed: ' + ins.stderr[:1500])
+    ch("EXCHANGE TABLES fragrantica.scent_families AND fragrantica.scent_families_new")
+    ch("DROP TABLE IF EXISTS fragrantica.scent_families_new")
     print('OK: scent_families populated,', len(rows), 'rows')
     # spot checks used during review-2 feature work
     for pid in (62615, 75805, 100073):
         r = ch(f"SELECT family FROM scent_families WHERE perfume_id = {pid}")
         print(f'  id {pid} ({names.get(pid, ("", ""))[1]}): {r[0]["family"] if r else "-"}')
+    try:
+        import urllib.request
+        urllib.request.urlopen('http://127.0.0.1:8090/api/refresh', timeout=5).read()
+    except Exception:
+        pass  # server not running: caches die on their own at the next refresh
 
 if __name__ == '__main__':
     sys.exit(main())
