@@ -26,6 +26,9 @@ color:var(--text);border-radius:9px;padding:8px 11px;font-size:13.5px}
 #addRow button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;
 padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 #addRow button:hover{filter:brightness(1.08)}
+.pickbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer}
+.pickbtn:hover{border-color:var(--accent);color:var(--accent)}
 #addMsg{font-size:12.5px;color:var(--muted);margin-top:8px;min-height:18px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;
@@ -75,11 +78,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 <main>
   <div class="card">
     <h2>Add a perfume</h2>
-    <div class="hint">search by name — the top match is added</div>
+    <div class="hint">search by name — pick the right match</div>
     <div id="addRow">
       <input id="addQ" type="text" placeholder="e.g. Khamrah, Angels' Share, Ombre Nomade…" maxlength="80">
       <button id="addBtn">Add to watchlist</button>
     </div>
+    <div id="addPick" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div>
     <div id="addMsg"></div>
   </div>
 
@@ -218,21 +222,37 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     var q = $('addQ').value.trim();
     if(!q) return;
     $('addMsg').textContent = 'searching…';
-    fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=1').then(function(r){ return r.json(); })
+    $('addPick').innerHTML = '';
+    /* /api/lookup returns up to 5 relevance matches — the user picks one,
+       so an ambiguous name never lands on the wrong perfume (review #4) */
+    fetch('/api/lookup?q=' + encodeURIComponent(q)).then(function(r){ return r.json(); })
       .then(function(d){
-        var rows = d.rows || [];
-        if(!rows.length){ $('addMsg').textContent = 'no match for "' + q + '"'; return; }
-        var p = rows[0], list = load();
-        if(list.some(function(it){ return it.id === p.id; })){
-          $('addMsg').textContent = p.brand + ' ' + p.name + ' is already on the list'; return;
-        }
-        list.unshift({id: p.id, brand: p.brand, name: p.name, year: p.year,
-                      rating: p.rating, stars: 0, want: false, added: Date.now()});
-        save(list);
-        $('addQ').value = '';
-        $('addMsg').textContent = 'added: ' + p.brand + ' ' + p.name;
-        render();
+        var nodes = d.nodes || [];
+        if(!nodes.length){ $('addMsg').textContent = 'no match for "' + q + '"'; return; }
+        var list = load();
+        $('addPick').innerHTML = '';
+        nodes.forEach(function(n){
+          var b = document.createElement('button');
+          b.className = 'pickbtn';
+          b.textContent = n[1] + ' ' + n[2] + (n[3] ? ' (' + n[3] + ')' : '') +
+                          ' · ★' + (n[13] != null ? n[13] : '–');
+          b.onclick = function(){ pickAdd(n, list); };
+          $('addPick').appendChild(b);
+        });
+        $('addMsg').textContent = nodes.length > 1 ? 'pick the right one:' : 'confirm:';
       }).catch(function(e){ $('addMsg').textContent = 'Network error: ' + e.message; });
+  }
+  function pickAdd(n, list){
+    if(list.some(function(it){ return it.id === n[0]; })){
+      $('addMsg').textContent = n[1] + ' ' + n[2] + ' is already on the list'; return;
+    }
+    list.unshift({id: n[0], brand: n[1], name: n[2], year: n[3], rating: n[13],
+                  stars: 0, want: false, added: Date.now()});
+    save(list);
+    $('addQ').value = '';
+    $('addPick').innerHTML = '';
+    $('addMsg').textContent = 'added: ' + n[1] + ' ' + n[2];
+    render();
   }
   $('addBtn').onclick = add;
   $('addQ').addEventListener('keydown', function(e){ if(e.key === 'Enter') add(); });

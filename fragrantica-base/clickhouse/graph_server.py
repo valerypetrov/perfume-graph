@@ -723,14 +723,22 @@ def get_similar_batch(ids):
 
 
 def lookup_perfume(q):
-    """Top-5 corpus-wide matches for the graph search fallback."""
+    """Top-5 relevance matches for the graph search fallback and the
+    watchlist add picker. Every query token must match somewhere in
+    'brand name' (so multi-word 'lattafa khamrah' works); exact name first,
+    then prefix, then containment, then community votes."""
     if not q:
         return {'nodes': []}
-    h = q.encode('utf-8').hex()
-    rows = ch("SELECT " + TOP_COLS + " FROM fragrances"
-              f" WHERE positionCaseInsensitive(brand, unhex('{h}')) > 0"
-              f"    OR positionCaseInsensitive(name, unhex('{h}')) > 0"
-              " ORDER BY ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
+    toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+    if not toks:
+        toks = [q.lower()[:40]]
+    conds = ' AND '.join("positionCaseInsensitive(concat(brand, ' ', name), %s) > 0" % _hl(t)
+                         for t in toks)
+    qh = _hl(' '.join(toks))
+    rows = ch("SELECT " + TOP_COLS + " FROM fragrances WHERE " + conds +
+              f" ORDER BY (lower(name) = {qh}) DESC, startsWith(lower(name), {qh}) DESC,"
+              f" (positionCaseInsensitive(name, {qh}) > 0) DESC,"
+              " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
     return {'nodes': [_node_row(r) for r in rows]}
 
 
@@ -959,9 +967,10 @@ def _hl(s):
 
 
 def _dig(s, n=10):
-    """True only for short digit strings (len<=n). Guards int() against giant
-    literals that break ClickHouse (Code 62) and 4300+ digit ValueError."""
-    return isinstance(s, str) and s.isdigit() and len(s) <= n
+    """True only for short ASCII digit strings (len<=n). Guards int() against
+    giant literals that break ClickHouse (Code 62), 4300+ digit ValueError,
+    and Unicode digits like '²' (isdigit but not int()-able -> 500)."""
+    return isinstance(s, str) and s.isdigit() and s.isascii() and len(s) <= n
 
 
 def search_clauses(p):
@@ -1066,8 +1075,11 @@ def _search_where(p):
     /api/export.csv. The rating troll gate lives here so all three always
     describe the same result set (histograms/CSV must not drift)."""
     w = search_clauses(p)
-    sort_key = (p.get('sort') or ['rating'])[0]
-    if sort_key == 'rating':
+    sort_key = (p.get('sort') or [''])[0]
+    if not sort_key:
+        # no explicit sort: relevance ranking when a query is present, else top rated
+        sort_key = 'best' if (p.get('q') or [''])[0].strip() else 'rating'
+    if sort_key in ('rating', 'best'):
         w.append(_TROLL_GATE)
     return w, sort_key
 
@@ -1106,6 +1118,21 @@ def build_search(p):
         total = ch(f"SELECT count() AS c FROM fragrances{_LOVED_JOIN}{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{_LOVED_JOIN}{where}"
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+    if sort_key == 'best':
+        # relevance: exact name, then prefix, then contains, then how many
+        # query tokens the name carries, then brand contains, then votes
+        q = (p.get('q') or [''])[0].strip()[:60]
+        qh = _hl(q.lower())
+        toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+        tok_score = '+'.join('(positionCaseInsensitive(name, %s) > 0)' % _hl(t)
+                             for t in toks) or '0'
+        rel = (f'(lower(name) = {qh}) DESC, startsWith(lower(name), {qh}) DESC,'
+               f' (positionCaseInsensitive(name, {qh}) > 0) DESC, ({tok_score}) DESC,'
+               f' (positionCaseInsensitive(brand, {qh}) > 0) DESC, votes DESC, id ASC')
+        total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
+        rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
+                  f" ORDER BY {rel} LIMIT {limit} OFFSET {offset}")
         return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
     sort = SORT_SQL.get(sort_key, SORT_SQL['rating'])
@@ -2374,6 +2401,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps(
                     cached('snapdiff', build_snapshot_diff), ensure_ascii=False))
             elif path == '/api/refresh':
+                # unauthenticated cache-bombing vector from any LAN client;
+                # pipeline scripts and tailscale serve run on loopback
+                if self.client_address[0] not in ('127.0.0.1', '::1'):
+                    self._send(403, json.dumps({'error': 'refresh is loopback-only'}))
+                    return
                 global _force_cache
                 with _cache_lock:
                     _agg_cache.clear()
@@ -2398,12 +2430,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         if path != '/api/playground':
+            # early replies skip the body: close the connection so leftover
+            # bytes cannot desync keep-alive into answering a smuggled second
+            # request (review 3 ff9)
+            self.close_connection = True
             self._send(404, json.dumps({'error': 'not found'}))
             return
         ctype = (self.headers.get('Content-Type') or '').split(';')[0].strip().lower()
         if ctype != 'application/json':
             # cross-origin forms cannot set this without a CORS preflight, which
             # we never answer — cheap CSRF wall on top of the Origin check below
+            self.close_connection = True
             self._send(415, json.dumps({'error': 'Content-Type must be application/json'}))
             return
         origin = self.headers.get('Origin')
@@ -2413,6 +2450,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError:
                 ohost = ''
             if ohost and ohost != (self.headers.get('Host') or ''):
+                self.close_connection = True
                 self._send(403, json.dumps({'error': 'cross-origin requests are blocked'}))
                 return
         try:
@@ -2420,6 +2458,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             length = -1
         if length <= 0 or length > PG_MAX_BODY:
+            self.close_connection = True
             self._send(413, json.dumps({'error': 'request body must be 1..%d bytes' % PG_MAX_BODY}))
             return
         body = self.rfile.read(length)

@@ -268,6 +268,7 @@ input:focus,select:focus{border-color:var(--accent)}
   <h1 class="logo">Perfume search<small id="baseLine">Fragrantica base</small></h1>
   <input id="q" type="search" placeholder="Search brand, perfume or note…" aria-label="Search perfumes" title="e.g. amber, Chanel, vanilla" autocomplete="off">
   <select id="sort" title="Sort by" aria-label="Sort results">
+    <option value="best">Best match</option>
     <option value="rating">Top rated</option>
     <option value="loved">Community loved</option>
     <option value="votes">Most voted</option>
@@ -352,11 +353,11 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-           xnotes:[], xaccords:[], xsay:''};
+           xnotes:[], xaccords:[], xsay:'', sortUser:false};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-  xnotes:[], xaccords:[], xsay:''}); }
+  xnotes:[], xaccords:[], xsay:'', sortUser:false}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -411,7 +412,7 @@ function syncHash(){
   if(location.hash !== h) history.replaceState(null, '', h);
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
-const SORTS = ['rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
+const SORTS = ['best','rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
 function readParams(p){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
@@ -420,6 +421,7 @@ function readParams(p){
       F[k] = v.split(',').filter(Boolean).slice(0, 12).map(s => s.slice(0, 60));
     } else if(k === 'sort'){
       F.sort = SORTS.includes(v) ? v : 'rating';
+      F.sortUser = SORTS.includes(v);
     } else if(k === 'season'){
       F.season = SEASONS.includes(v) ? v : '';
     } else if(k === 'daypart'){
@@ -432,6 +434,8 @@ function readParams(p){
       F[k] = v.slice(0, 60);
     }
   }
+  /* links carrying a query but no explicit sort get relevance ranking */
+  if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
 }
 function readHash(){
   const m = location.hash.match(/^#\/\?(.*)$/);
@@ -757,9 +761,15 @@ for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','b
   facetApis[kind] = makeFacet(kind, key);
 
 /* ---------- plain inputs ---------- */
-$('q').addEventListener('input', () => { F.q = $('q').value.trim(); syncHash(); scheduleSearch(); });
+$('q').addEventListener('input', () => {
+  F.q = $('q').value.trim();
+  /* no explicit sort chosen: relevance ranking while a query is set */
+  if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
+  $('sort').value = F.sort;
+  syncHash(); scheduleSearch();
+});
 $('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); doSearch(true); } });
-$('sort').addEventListener('change', () => { F.sort = $('sort').value; syncHash(); doSearch(true); });
+$('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUser = true; syncHash(); doSearch(true); });
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
 }
