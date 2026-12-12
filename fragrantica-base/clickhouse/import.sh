@@ -10,7 +10,8 @@ if command -v clickhouse-local >/dev/null 2>&1; then
   echo "== clickhouse-local (data dir: ./ch_data) =="
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
-  clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow)"
+  # WHERE id != similar_id: the source dump contains a few self-loop edges
+  clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow) WHERE id != similar_id"
   clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
   clickhouse-local --path ./ch_data -q "SELECT count() AS similar_edges FROM fragrance_similar"
   echo "== parquet export (optional) =="
