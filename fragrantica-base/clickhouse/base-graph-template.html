@@ -48,14 +48,17 @@ main:has(#details.open) #zoomctl{right:382px}
 #tooltip b{font-size:13px}
 #tooltip .tm{color:var(--muted);font-size:11px;margin-top:2px}
 #tablewrap{position:absolute;inset:0;overflow:auto;background:var(--bg);display:none;padding:10px;z-index:3}
+/* review-3: the 370px detail panel covered 5 of 7 table columns — shrink the
+   table area while the panel is open instead */
+main:has(#details.open) #tablewrap{right:370px}
 table{border-collapse:collapse;width:100%;font-size:12px}
 th{position:sticky;top:0;background:var(--panel);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;white-space:nowrap;color:var(--muted);z-index:1}
 th:hover{color:var(--text)}
 td{padding:5px 8px;border-bottom:1px solid var(--panel2);white-space:nowrap}
 tr:hover td{background:var(--row-hov);cursor:pointer}
 tr.sel td{background:var(--row-sel)}
-#details{position:absolute;top:0;right:0;width:370px;max-width:90vw;height:100%;background:var(--panel);border-left:1px solid var(--border);transform:translateX(102%);transition:transform .25s;overflow-y:auto;z-index:9}
-#details.open{transform:none}
+#details{position:absolute;top:0;right:0;width:370px;max-width:90vw;height:100%;background:var(--panel);border-left:1px solid var(--border);transform:translateX(102%);visibility:hidden;transition:transform .25s,visibility 0s .25s;overflow-y:auto;z-index:9}
+#details.open{transform:none;visibility:visible;transition:transform .25s}
 #details .head{padding:16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--panel)}
 #details h2{font-size:16px;line-height:1.25}
 #details .brand{color:var(--muted);font-size:12px;margin-bottom:2px}
@@ -76,16 +79,16 @@ tr.sel td{background:var(--row-sel)}
 #viewtabs{display:flex;gap:6px;margin-top:12px}
 #viewtabs button{flex:1;background:var(--panel2);border:1px solid var(--border);color:var(--muted);border-radius:7px;padding:6px;cursor:pointer;font-size:12px}
 #viewtabs button.on{border-color:var(--accent);color:var(--text)}
-#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:30;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.45);font-size:12.5px}
+#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:30;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.45);font-size:12.5px;max-width:94vw;overflow-x:auto}
 #cmpTray .cmpSlot{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:4px 9px;cursor:pointer;white-space:nowrap}
 #cmpTray .cmpSlot:hover{border-color:var(--accent)}
 #cmpTray button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpTray button:hover{border-color:var(--accent)}
-#cmpOverlay{position:fixed;inset:0;z-index:86;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
-#cmpBox{max-width:880px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+#cmpOverlay{position:fixed;inset:0;z-index:200;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#cmpBox{max-width:880px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;overflow-x:auto}
 #cmpBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpBox button:hover{border-color:var(--accent)}
-#famOverlay{position:fixed;inset:0;z-index:87;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#famOverlay{position:fixed;inset:0;z-index:201;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
 #famBox{max-width:760px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
 #famBox .famHead{display:flex;align-items:center;gap:12px}
 #famBox h2{font-size:17px;margin:0}
@@ -107,9 +110,13 @@ tr.sel td{background:var(--row-sel)}
   #sidebar{position:fixed;left:0;top:var(--nav-h,50px);bottom:0;z-index:100;transform:translateX(-103%);transition:transform .25s;box-shadow:4px 0 24px rgba(0,0,0,.4);width:290px;min-width:290px}
   #sidebar.open{transform:none}
   #details{width:100%;max-width:100vw}
-  main:has(#details.open) #zoomctl{right:12px}
+  /* review-3 ff5: details is a full-screen sheet on phones — the ✕ sat under
+     the zoom control and the ☰ poked through; hide both while it is open */
+  main:has(#details.open) #zoomctl{display:none}
+  main:has(#details.open) #menuBtn{display:none}
   #hint{display:none}
   #cmpTray{max-width:94vw;overflow-x:auto}
+  main:has(#details.open) #tablewrap{right:0}
 }
 /* ── unified top nav ── */
 </style>
@@ -138,7 +145,7 @@ tr.sel td{background:var(--row-sel)}
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
       <div class="sub" id="subnote"></div>
-      <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)">
+      <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)" aria-label="Search: brand or perfume" aria-describedby="qSuggest" autocomplete="off">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
@@ -152,16 +159,16 @@ tr.sel td{background:var(--row-sel)}
       <div class="lbl">Decade</div>
       <div class="chips" id="eras"></div>
       <div class="lbl">Notes</div>
-      <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match">
+      <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match" aria-label="Filter by notes (all tokens must match)">
       <div class="chips" id="noteChips"></div>
       <button type="button" class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</button>
       <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
       <div id="minVWrap">
         <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
-        <input type="range" id="minV" min="2" max="30" value="2">
+        <input type="range" id="minV" min="2" max="30" value="2" aria-label="Minimum votes">
       </div>
       <div class="lbl">Node color</div>
-      <select id="colorMode">
+      <select id="colorMode" aria-label="Color nodes by">
         <option value="dir" selected>by direction</option>
         <option value="accord">by dominant accord</option>
         <option value="brand">by brand</option>
@@ -410,7 +417,7 @@ function buildSidebar(){
   } else {
     PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
   }
-  const dirRender = d => `<span class="sw" style="background:${dirColor(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]}`;
+  const dirRender = d => `<span class="sw" style="background:${dirVar(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]}`;
   dirRender._color = d => dirColor(d);
   dirRender._title = () => 'click to toggle';
   buildChips('dirChips', DIR_ORDER.filter(d => cnt[d]), state.dirs, dirRender);
@@ -434,18 +441,29 @@ function gradRow(m){
   else if(m==='year'){ stops=YEAR_STOPS; pos=stops.map(s=>(s[0]-1930)/96*100); lo='1930'; mid='1995'; hi='2026'; }
   else { stops=VOTE_STOPS; pos=stops.map(s=>Math.log10(s[0])/Math.log10(5000)*100); lo='1'; mid='~70'; hi='5k+'; }
   const g = stops.map((s,i)=>`${s[1]} ${pos[i].toFixed(1)}%`).join(',');
-  return `<div class="lrow"><div style="flex:1;height:9px;border-radius:5px;background:linear-gradient(90deg,${g})"></div></div>`+
-    `<div class="lrow" style="justify-content:space-between;font-size:10.5px"><span>${lo}</span><span>${mid}</span><span>${hi}</span></div>`;
+  /* review-3: the year mid label sat at 50% (space-between) but 1995 maps to
+     67.7% of the scale — position labels at their actual stop */
+  const lab = m === 'year'
+    ? `<div class="lrow" style="position:relative;font-size:10.5px;height:14px"><span style="position:absolute;left:0">${lo}</span><span style="position:absolute;left:${((1995-1930)/96*100).toFixed(1)}%;transform:translateX(-50%)">${mid}</span><span style="position:absolute;right:0">${hi}</span></div>`
+    : `<div class="lrow" style="justify-content:space-between;font-size:10.5px"><span>${lo}</span><span>${mid}</span><span>${hi}</span></div>`;
+  return `<div class="lrow"><div style="flex:1;height:9px;border-radius:5px;background:linear-gradient(90deg,${g})"></div></div>` + lab;
 }
+/* review-3 ff6: DOM swatches emit var(--dir-*) instead of baked hex, so a
+   theme flip recolors legends/chips without re-rendering; the canvas keeps
+   hex from DIR_COLOR, which syncPalette() refreshes from the same vars */
+const DIR_VAR = {'восточный':'--dir-oriental','цветочный':'--dir-floral','фужерный':'--dir-fougere','древесный':'--dir-woody','гурманский':'--dir-gourmand','кожаный':'--dir-leather','шипр':'--dir-chypre','свежий':'--dir-fresh','другое':'--dir-other'};
+const GEN_VAR = {female:'--fem', male:'--male', unisex:'--unisex'};
+const dirVar = d => `var(${DIR_VAR[d] || '--dir-other'}, #646d7d)`;
+const genVar = g => `var(${GEN_VAR[g] || '--dir-other'}, #646d7d)`;
 function buildLegend(vis){
   const html = [];
   const cnt = {}; vis.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
   if(state.colorMode === 'dir'){
     DIR_ORDER.filter(d => cnt[d]).forEach(d => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${dirColor(d)}"></span>${DIR_EN[d]} <span style="color:var(--muted)">(${cnt[d]})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${dirVar(d)}"></span>${DIR_EN[d]} <span style="color:var(--muted)">(${cnt[d]})</span></div>`);
     });
   } else if(state.colorMode === 'gender'){
-    html.push(...GENDERS.map(g => `<div class="lrow"><span class="sw" style="background:${GENDER_COLOR[g]}"></span>${GENDER_EN[g]}</div>`));
+    html.push(...GENDERS.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
   } else if(state.colorMode === 'accord'){
@@ -458,12 +476,16 @@ function buildLegend(vis){
     html.push(gradRow(state.colorMode));
     if(state.colorMode !== 'votes') html.push(`<div class="lrow"><span class="sw" style="background:${C_NA};border-radius:5px"></span>no data</div>`);
   }
-  html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b"></span>smells like (votes)</div>');
-  html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b;opacity:.4"></span>contested (more down-votes)</div>');
+  /* review-3: the edge legend describes the votes layer — in the accord/note
+     spaces the edges are shared-accord/note links, not "smells like" votes */
+  if(state.space === 'sim'){
+    html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b"></span>smells like (votes)</div>');
+    html.push('<div class="lrow"><span class="ln" style="background:#5f8a8b;opacity:.4"></span>contested (more down-votes)</div>');
+  }
   html.push('<div class="lrow" style="color:var(--muted)">size = community votes</div>');
   if(state.bridges){
     const bd = computeBridges();
-    html.push(`<div class="lrow" style="font-size:10.5px;color:#e8c15a;margin-top:4px">⤨ gold ring = cross-direction votes · ${bd.crossEdges} bridge edges in view</div>`);
+    html.push(`<div class="lrow" style="font-size:10.5px;color:var(--gold);margin-top:4px">⤨ gold ring = cross-direction votes · ${bd.crossEdges} bridge edges in view</div>`);
   }
   document.getElementById('legend').innerHTML = html.join('');
 }
@@ -476,10 +498,10 @@ function buildLegendCloud(){
   const html = [];
   if(state.colorMode === 'dir'){
     DIR_ORDER.filter(d => cnt[d]).forEach(d => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${dirColor(d)}"></span>${DIR_EN[d]} <span style="color:var(--muted)">(${cnt[d].toLocaleString('en-US')})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${dirVar(d)}"></span>${DIR_EN[d]} <span style="color:var(--muted)">(${cnt[d].toLocaleString('en-US')})</span></div>`);
     });
   } else if(state.colorMode === 'gender'){
-    html.push(...GENDER_LIST.map(g => `<div class="lrow"><span class="sw" style="background:${GENDER_COLOR[g]}"></span>${GENDER_EN[g]}</div>`));
+    html.push(...GENDER_LIST.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
   } else if(state.colorMode === 'accord'){
@@ -579,7 +601,10 @@ function initGraph(vis, edg){
   bridgeCacheKey = null;
   const deg = {}; edges.forEach(e => { deg[e.a]=(deg[e.a]||0)+1; deg[e.b]=(deg[e.b]||0)+1; });
   nodes.forEach(n => n.deg = deg[n.id]||0);
-  alpha = Object.keys(old).length ? 0.4 : 1;
+  /* review-3: first load ran the sim from alpha 1 (~141 long tasks while it
+     settled); the phyllotaxis seats are already deterministic, so start at
+     the same alpha a filter-change relayout uses */
+  alpha = Object.keys(old).length ? 0.4 : 0.45;
   if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
   if(firstLoad){ fitView(true); firstLoad = false; }
   // duplicate brand+name pairs get a year/gender suffix so labels stay unique
@@ -681,7 +706,9 @@ function computeBridges(){
   for(const e of edges){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b || a.dir === b.dir) continue;
-    const w = (e.up||0) + (e.down||0);
+    const up = e.up||0, dn = e.down||0;
+    if(up <= dn) continue;              // review-3: contested edges are not bridges
+    const w = up;                       // count up-votes only
     crossEdges++;
     votes.set(e.a, (votes.get(e.a)||0)+w); votes.set(e.b, (votes.get(e.b)||0)+w);
     for(const pair of [[e.a, b.dir],[e.b, a.dir]]){
@@ -689,8 +716,12 @@ function computeBridges(){
       m[pair[1]] = (m[pair[1]]||0) + w;
     }
   }
+  /* review-3: ring only the top 10% of bridge nodes — ringing every node that
+     touches a cross-direction edge marked ~40% of the graph */
+  const sv = [...votes.values()].sort((x,y) => y-x);
+  const ringCut = sv.length ? sv[Math.max(0, Math.ceil(sv.length*0.1)-1)] : 0;
   bridgeCacheKey = key;
-  bridgeCacheData = {votes, dirs, crossEdges};
+  bridgeCacheData = {votes, dirs, crossEdges, ringCut};
   return bridgeCacheData;
 }
 function draw(){
@@ -805,6 +836,7 @@ function draw(){
     let cv = 0;
     if(bdBridges){
       cv = bdBridges.votes.get(n.id) || 0;
+      if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // review-3: ring top 10% only
       if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
     }
     ctx.globalAlpha = na;
@@ -866,8 +898,12 @@ function draw(){
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id) || hlMember(n.id);
     if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) continue;
+    /* review-3: in path/hop modes non-member labels are skipped (like the
+       isolating mode) instead of drawing at alpha 1 over the highlight */
+    const highlighting = !!(state.pathHl || state.hoodHl);
     let show;
-    if(hov) show = isFocus;
+    if(highlighting && !isFocus) show = false;
+    else if(hov) show = isFocus;
     else if(isFocus) show = true;
     else if(transform.k > 1.1) show = true;
     else if(transform.k > 0.5) show = n.r>6 || n.p.votes>400;
@@ -875,12 +911,22 @@ function draw(){
     if(!show) continue;
     const label = n.p.name + (dupLabel[n.id] || '');
     const pad = 3*fs/11, hh = fs+4;
-    const y = n.ry + n.r + fs*0.55 + hh/2;
+    let y = n.ry + n.r + fs*0.55 + hh/2;
     const w = ctx.measureText(label).width;
-    const rect = {x1:n.rx-w/2-pad, y1:y-hh/2, x2:n.rx+w/2+pad, y2:y+hh/2};
-    if(!isFocus && overlaps(rect)) continue;
+    let rect = {x1:n.rx-w/2-pad, y1:y-hh/2, x2:n.rx+w/2+pad, y2:y+hh/2};
+    if(overlaps(rect)){
+      if(!isFocus) continue;
+      /* review-3: focus labels skipped collision entirely — try 4 offsets,
+         then drop rather than pile alpha-1 text over other labels */
+      let moved = false;
+      for(const off of [[0,-hh],[0,hh*2],[-w*0.6,0],[w*0.6,0]]){
+        const r2 = {x1:rect.x1+off[0], y1:rect.y1+off[1], x2:rect.x2+off[0], y2:rect.y2+off[1]};
+        if(!overlaps(r2)){ rect = r2; y += off[1]; moved = true; break; }
+      }
+      if(!moved) continue;
+    }
     placed.push(rect);
-    ctx.globalAlpha = hov && !isFocus ? 0.15 : 1;
+    ctx.globalAlpha = (hov || highlighting) && !isFocus ? 0.25 : 1;
     ctx.fillStyle = CT.tipBg;
     ctx.fillRect(rect.x1, rect.y1, rect.x2-rect.x1, rect.y2-rect.y1);
     ctx.fillStyle = CT.tipFg;
@@ -1232,7 +1278,10 @@ function pickCloud(mx, my){
 function focusCluster(ci){
   const c = CLUSTERS && CLUSTERS[ci]; if(!c) return;
   if(state.noteMask && c.fcount && c.fcount < c.count){ fitMaskedMembers(c); return; }
-  const kFit = Math.min(CLOUD_KMAX, Math.max(0.05, (Math.min(W, H) * 0.46) / c.rad));
+  // review-3 ff10: floor the zoom at the expand threshold (like
+  // fitMaskedMembers) — big clusters used to fit below C_EXPAND_K and never
+  // reconstructed into nodes, so the click looked dead
+  const kFit = Math.min(CLOUD_KMAX, Math.max(C_EXPAND_K * 1.35, (Math.min(W, H) * 0.46) / c.rad));
   setCam(-c.cx * kFit, -c.cy * kFit, kFit);
 }
 // Fit the camera to the masked (note-filtered) members of a cluster instead of its full blob.
@@ -1274,7 +1323,7 @@ function showCloudTooltip(mx, my, i){
   tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
   tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
   tooltip.innerHTML = `<b>${cEsc(CLOUD.brands[i])} — ${cEsc(CLOUD.names[i])}</b>
-    <div class="tm">${CLOUD.years[i] || '—'} · ${GENDER_EN[g] || g} · ${DIR_EN[d] || d} · ${CLOUD.votes[i].toLocaleString('en-US')} votes${CLOUD.ratings[i] ? ` · ★${CLOUD.ratings[i]}` : ''}</div>`;
+    <div class="tm">${CLOUD.years[i] || '—'} · ${GENDER_EN[g] || g} · ${DIR_EN[d] || d} · ${CLOUD.votes[i].toLocaleString('en-US')} votes${CLOUD.ratings[i] ? ` · ★${Math.round(CLOUD.ratings[i]*100)/100}` : ''}</div>`;
 }
 function showClusterTooltip(mx, my, c){
   const d = DIR_ORDER[c.dir], g = GENDER_LIST[c.gen];
@@ -1297,15 +1346,15 @@ function selectCloudPoint(i){
   document.getElementById('detName').textContent = CLOUD.names[i];
   document.getElementById('detBadges').innerHTML =
     `${CLOUD.years[i] ? `<span class="badge">${CLOUD.years[i]}</span>` : ''}
-     <span class="badge" style="border-color:${GENDER_COLOR[g]};color:${GENDER_COLOR[g]}">${GENDER_EN[g] || g}</span>
-     <span class="badge" style="border-color:${dirColor(d)};color:${dirColor(d)}">${DIR_EN[d] || d}</span>
+     <span class="badge" style="border-color:${genVar(g)};color:${genVar(g)}">${GENDER_EN[g] || g}</span>
+     <span class="badge" style="border-color:${dirVar(d)};color:${dirVar(d)}">${DIR_EN[d] || d}</span>
      ${famBadge({id:CLOUD.ids[i]})}`;
   const famInfo = (DATA.fams && DATA.fams[CLOUD.ids[i]]) || null;
   const famEl = document.getElementById('detFam');
   if(famEl && famInfo) famEl.onclick = () => openFamily(famInfo[0]);
   const inGraph = byId[CLOUD.ids[i]];
   document.getElementById('detBody').innerHTML = `
-    <div class="sec"><h3>Community</h3><p>★ ${CLOUD.ratings[i] || '—'} · ${CLOUD.votes[i].toLocaleString('en-US')} votes</p></div>
+    <div class="sec"><h3>Community</h3><p>★ ${CLOUD.ratings[i] ? Math.round(CLOUD.ratings[i]*100)/100 : '—'} · ${CLOUD.votes[i].toLocaleString('en-US')} votes</p></div>
     <div class="sec"><p style="color:var(--muted);font-size:12px">Point cloud covers the full ${CLOUD.n.toLocaleString('en-US')}-perfume base.${inGraph ? ' This one is also in the Graph view (top-500) — full notes, accords and smells-like are there.' : ' Open it on Fragrantica for full notes and accords.'}</p></div>
     ${inGraph ? '<div class="sec"><button id="cloudToGraph" style="background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px">Open in Graph view</button></div>' : ''}
     <div class="sec"><p style="color:var(--muted);font-size:11px">id ${CLOUD.ids[i]} · <a href="${cloudUrl(i)}" target="_blank" style="color:var(--accent)">page on Fragrantica</a></p></div>`;
@@ -1437,9 +1486,14 @@ window.addEventListener('pointerup', e => {
   if(activePtrs.size < 2) pinchD0 = 0;
   if(state.view === 'cloud'){
     if(panning && !moved && lastM){
-      const i = pickCloud(lastM.mx, lastM.my);
+      const ci = clusterAt(lastM.mx, lastM.my);
+      const c = ci != null ? CLUSTERS[ci] : null;
+      /* review-3 ff10: a blob click must expand the cluster — picking points
+         first silently selected a hidden member instead of zooming in */
+      const blob = c && !(c.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K);
+      const i = blob ? null : pickCloud(lastM.mx, lastM.my);
       if(i != null) selectCloudPoint(i);
-      else { const ci = clusterAt(lastM.mx, lastM.my); if(ci != null) focusCluster(ci); }
+      else if(ci != null) focusCluster(ci);
     }
     dragNode = null; panning = false; lastM = null;
     return;
@@ -1447,7 +1501,7 @@ window.addEventListener('pointerup', e => {
   if(dragNode && !moved){ selectPerfume(dragNode.id); }
   else if(panning && !moved){                    // click on empty background: deselect
     const det = document.getElementById('details');
-    if(det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
+    if(det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; clearHL(); writeHashNow(); draw(); markTableSel(); }
   }
   dragNode = null; panning = false; lastM = null;
 });
@@ -1550,6 +1604,54 @@ document.getElementById('q').addEventListener('keydown', e => {
   lookupFocus(q);
 });
 
+/* review-3: the graph search box had no suggestion dropdown — /api/suggest
+   type=perfumes feeds it; picking a row runs the same lookup as Enter */
+(function initQsuggest(){
+  const qi = document.getElementById('q');
+  const box = document.createElement('div');
+  box.id = 'qSuggest';
+  box.setAttribute('role', 'listbox');
+  box.style.cssText = 'display:none;position:fixed;z-index:200;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.35)';
+  document.body.appendChild(box);
+  let timer = null, seq = 0;
+  const hide = () => { box.style.display = 'none'; box.innerHTML = ''; };
+  const open = items => {
+    if(!items.length){ hide(); return; }
+    const r = qi.getBoundingClientRect();
+    box.style.left = r.left + 'px';
+    box.style.width = r.width + 'px';
+    box.style.top = (r.bottom + 4) + 'px';
+    box.innerHTML = items.map(it =>
+      `<div class="sgRow" role="option" data-n="${cEsc(it.n)}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
+    box.style.display = 'block';
+    box.querySelectorAll('.sgRow').forEach(el => {
+      el.onmousedown = e => { e.preventDefault(); hide(); lookupFocus(el.dataset.n); };
+    });
+  };
+  qi.addEventListener('input', () => {
+    clearTimeout(timer);
+    const v = qi.value.trim();
+    if(v.length < 2){ hide(); return; }
+    const my = ++seq;
+    timer = setTimeout(() => {
+      fetch('/api/suggest?type=perfumes&q=' + encodeURIComponent(v.slice(0, 40)))
+        .then(r => r.ok ? r.json() : [])
+        .then(items => { if(my === seq) open(items || []); })
+        .catch(() => {});
+    }, 250);
+  });
+  qi.addEventListener('keydown', e => { if(e.key === 'Escape') hide(); });
+  qi.addEventListener('blur', () => setTimeout(hide, 150));
+})();
+
+/* review-3: clickable div rows were skipped by Tab — keyboard activation */
+document.addEventListener('keydown', e => {
+  if((e.key === 'Enter' || e.key === ' ') && e.target.matches &&
+     e.target.matches('.simrow[data-id],.simrow[data-rid],.simrow[data-dna],.famRow')){
+    e.preventDefault(); e.target.click();
+  }
+});
+
 // ---------- canvas highlights (review #7): path hops + calm 1-2-hop mode ----------
 function computeHoodHL(id, maxHops){
   const hop1 = new Set(), hop2 = new Set(), adj = srcAdj();
@@ -1588,6 +1690,14 @@ function setHoodHL(){
   draw();
 }
 function clearHL(){
+  /* review-3: path satellites live in `nodes` — drop them with the highlight */
+  if(state.pathHl && state.pathHl.satIds){
+    for(const sid of state.pathHl.satIds){
+      const ix = nodes.indexOf(nodeById[sid]);
+      if(ix >= 0) nodes.splice(ix, 1);
+      delete nodeById[sid];
+    }
+  }
   state.pathHl = null; state.hoodHl = null; hoodHops = 0;
   tooltip.style.display = 'none';
   const b = document.getElementById('detHops');
@@ -1618,10 +1728,27 @@ function setPathHL(d){
   const nodeIds = new Set(ids.filter(i => nodeById[i]));
   const segs = [];
   for(let i = 0; i + 1 < ids.length; i++) segs.push([ids[i], ids[i+1]]);
+  /* review-3: out-of-base waypoints were invisible — the highlighted chain
+     jumped across the canvas. Seat them as satellites next to their in-base
+     neighbours; clearHL() drops them again. */
+  const satIds = [];
+  d.path.forEach((nd, pos) => {
+    if(nodeById[nd.id]) return;
+    let ax = 0, ay = 0, cn = 0;
+    for(const j of [pos - 1, pos + 1]){
+      const nn = ids[j] != null ? nodeById[ids[j]] : null;
+      if(nn){ ax += (typeof nn.rx === 'number' ? nn.rx : nn.x); ay += (typeof nn.ry === 'number' ? nn.ry : nn.y); cn++; }
+    }
+    if(!cn){ for(const m of nodes){ if(!m.sat){ ax = m.x; ay = m.y; cn = 1; break; } } }
+    const sn = {id:nd.id, p:{id:nd.id, brand:nd.brand, name:nd.name, year:nd.year, votes:0, dir:0},
+      r:7, dir:0, x:(cn ? ax/cn : 0) + (Math.random()-0.5)*30, y:(cn ? ay/cn : 0) + (Math.random()-0.5)*30,
+      vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
+    nodes.push(sn); nodeById[nd.id] = sn; nodeIds.add(nd.id); satIds.push(nd.id);
+  });
   state.hoodHl = null; hoodHops = 0;
   const hb = document.getElementById('detHops');
   if(hb) hb.textContent = '👁 Show 1–2 hops';
-  state.pathHl = {ids, nodeIds, segs};
+  state.pathHl = {ids, nodeIds, segs, satIds};
   draw();
   fitViewToIds(ids);
 }
@@ -1705,9 +1832,9 @@ function simsHtml(id){
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
       if(sp !== 'sim')
-        return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
+        return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
 }
 function bindSimRows(){
@@ -1715,19 +1842,68 @@ function bindSimRows(){
     el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
   });
 }
+/* review-3 ff10: out-of-base ids (shared sel=/cmp= links, recs rows, cloud
+   points) used to dead-end in selectPerfume — resolve them from the cloud
+   payload or fetch the catalogue row into byId */
+const _idPending = new Set();
+let _cloudById = null;
+function cloudIndexOf(id){
+  if(!CLOUD || !CLOUD.ids) return -1;
+  if(!_cloudById){
+    _cloudById = new Map();
+    for(let i = 0; i < CLOUD.n; i++) _cloudById.set(CLOUD.ids[i], i);
+  }
+  const ix = _cloudById.get(id);
+  return ix == null ? -1 : ix;
+}
+function ensureById(id, cb, failCb){
+  if(byId[id]){ if(cb) cb(); return true; }
+  if(_idPending.has(id)) return false;
+  _idPending.add(id);
+  fetch('/api/perfume?id=' + encodeURIComponent(id))
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      _idPending.delete(id);
+      if(d && d.id){
+        byId[d.id] = {id: d.id, brand: d.brand || '', name: d.name || ('#' + d.id),
+                      year: d.year || null, gender: d.gender || '', dir: d.dir || '',
+                      family: d.family || null};
+        if(cb) cb();
+      } else if(failCb) failCb();
+    })
+    .catch(() => { _idPending.delete(id); if(failCb) failCb(); });
+  return false;
+}
 function selectPerfume(id){
   state.selected = id;
+  /* review-3 ff5: on phones the filter drawer stayed open under the panel —
+     Enter/🎲 never touch the canvas, so the pointerdown close never fired */
+  const _sb = document.getElementById('sidebar');
+  if(_sb && _sb.classList.contains('open')) _sb.classList.remove('open');
   if(state.hoodHl){ state.hoodHl = null; hoodHops = 0; const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
   const p = byId[id] || (nodeById[id] && nodeById[id].p);   // fallback: node-carried perfume (dyn/expand sources)
-  if(!p) return;
+  if(!p){
+    const ci = cloudIndexOf(id);
+    if(ci >= 0 && state.view === 'cloud'){ selectCloudPoint(ci); return; }
+    if(state.view === 'cloud' && cloudStatus !== 'ready'){
+      ensureCloud(() => {
+        const c2 = cloudIndexOf(id);
+        if(c2 >= 0 && state.selected === id) selectCloudPoint(c2);
+      });
+      return;
+    }
+    ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
+      () => { if(state.selected === id){ state.selected = null; writeHashNow(); } });
+    return;
+  }
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').innerHTML =
     `<a href="/brand/${encodeURIComponent(p.brand)}" title="Open brand dossier" style="color:var(--accent)">${cEsc(p.brand)}</a>`;
   document.getElementById('detName').textContent = p.name;
   document.getElementById('detBadges').innerHTML =
     `${p.year?`<span class="badge">${p.year}</span>`:''}
-     ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
-     <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</span>
+     ${p.gender?`<span class="badge" style="border-color:${genVar(p.gender)};color:${genVar(p.gender)}">${GENDER_EN[p.gender]}</span>`:''}
+     <span class="badge" style="border-color:${dirVar(p.dir)};color:${dirVar(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</span>
      ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}
      ${famBadge(p)}`;
   const famInfo = (DATA.fams && DATA.fams[p.id]) || null;
@@ -1744,7 +1920,7 @@ function selectPerfume(id){
     const m = computeBridges().dirs.get(p.id);
     if(m){
       const rows = Object.entries(m).sort((x,y) => y[1]-x[1]).slice(0,6).map(([d,w]) =>
-        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${cEsc(DIR_EN[d]||d)} <b style="margin-left:auto">⚡${w}</b></div>`).join('');
+        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${cEsc(DIR_EN[d]||d)} <b style="margin-left:auto">⤨${w}</b></div>`).join('');
       bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
     }
   }
@@ -1787,7 +1963,7 @@ function selectPerfume(id){
   const hopsBtn = document.getElementById('detHops');
   if(hopsBtn) hopsBtn.onclick = setHoodHL;
   draw();
-  renderTable();
+  markTableSel();          // review-3: selection no longer re-renders ~4500 rows
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
   const _sn = nodeById[id];
   if(_sn){
@@ -1801,7 +1977,9 @@ document.getElementById('detClose').onclick = () => {
   document.getElementById('details').classList.remove('open');
   state.selected = null;
   tooltip.style.display = 'none';
-  draw(); renderTable();
+  clearHL();            // review-3: closing the panel left the hop highlight on
+  writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
+  draw(); markTableSel();
 };
 
 // ---------- compare two perfumes side-by-side ----------
@@ -1834,7 +2012,10 @@ function renderCmpTray(){
   t.style.display = 'flex';
   const slot = id => {
     const p = byId[id];
-    return p ? `<span class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></span>` : '';
+    // review-3 ff10: cmp= ids outside the top-500 render nothing until the
+    // catalogue row is fetched — then the tray re-renders with the name
+    if(!p){ ensureById(id, renderCmpTray); return ''; }
+    return `<span class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></span>`;
   };
   t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
     state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
@@ -1916,7 +2097,10 @@ function drawAccordRadar(Ps){
   const n = axes.length, S = 300, cx = S/2, cy = S/2, R = 96;
   const ang = i => -Math.PI/2 + i*2*Math.PI/n;
   const pt = (i, r) => [cx + r*Math.cos(ang(i)), cy + r*Math.sin(ang(i))];
-  let svg = `<svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" style="max-width:100%" role="img" aria-label="Accord radar">`;
+  /* review-3: side labels at R+16 with 14-char text overflowed the 300px
+     viewBox ("avender") — pad it so labels fit */
+  const PADL = 88, PADT = 20;
+  let svg = `<svg viewBox="${-PADL} ${-PADT} ${S + 2*PADL} ${S + 2*PADT}" width="${S + 2*PADL}" height="${S + 2*PADT}" style="max-width:100%" role="img" aria-label="Accord radar">`;
   for(const ring of [0.5, 1]){
     const pts = axes.map((_, i) => pt(i, R*ring).map(v => v.toFixed(1)).join(',')).join(' ');
     svg += `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1"/>`;
@@ -2077,15 +2261,20 @@ async function openCompare(){
     const meta = {};
     lists.forEach(L => (L.nodes || []).forEach(n => { if(!meta[n[0]]) meta[n[0]] = n; }));
     // common = neighbors carried by EVERY selected perfume
-    let common = null; const firstVotes = {};
+    let common = null; const allVotes = {};
     lists.forEach((L, li) => {
       const s = new Set((L.edges || []).map(e => e[1]).filter(x => !selSet.has(x)));
-      if(li === 0) (L.edges || []).forEach(e => { firstVotes[e[1]] = [e[2], e[3]]; });
+      /* review-3: votes were read from the FIRST perfume only — sum across
+         all selected perfumes so a neighbour loved by everyone ranks top */
+      (L.edges || []).forEach(e => {
+        const v = allVotes[e[1]] || (allVotes[e[1]] = [0, 0]);
+        v[0] += e[2] || 0; v[1] += e[3] || 0;
+      });
       common = common ? new Set([...common].filter(x => s.has(x))) : s;
     });
     // review FIX1: rank shared neighbours by the Wilson lower bound, not raw
     // volume — a shared neighbour with more down- than up-votes must not top
-    const wsc = id => { const v = firstVotes[id] || [0, 0]; return [wilsonUp(v[0], v[1]), v[0] + v[1]]; };
+    const wsc = id => { const v = allVotes[id] || [0, 0]; return [wilsonUp(v[0], v[1]), v[0] + v[1]]; };
     const shared = [...(common || [])].sort((x, y) => {
       const A = wsc(x), B = wsc(y);
       return B[0] - A[0] || B[1] - A[1];
@@ -2093,11 +2282,15 @@ async function openCompare(){
     const dna = document.getElementById('cmpDna');
     if(!dna) return;
     dna.innerHTML = shared.length
-      ? shared.map(id => { const m = meta[id] || [], v = firstVotes[id] || [0, 0];
-          return `<div class="simrow"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${v[0]} ▼${v[1]}</span></div>`; }).join('')
+      ? shared.map(id => { const m = meta[id] || [], v = allVotes[id] || [0, 0];
+          return `<div class="simrow" data-dna="${id}" tabindex="0" role="button" title="open in graph"><span>${cEsc(m[1] || '?')} — ${cEsc(m[2] || '?')}</span><span class="v">▲${v[0]} ▼${v[1]}</span></div>`; }).join('')
       : (Ps.length === 2
           ? '<p>No shared "smells like" neighbors in the top-30 lists of both perfumes.</p>'
           : '<p>No neighbor appears in the top-30 lists of <i>all</i> compared perfumes.</p>');
+    /* review-3: DNA rows looked clickable but did nothing */
+    dna.querySelectorAll('[data-dna]').forEach(el => {
+      el.onclick = () => { const oid = +el.dataset.dna; closeCompare(); selectPerfume(oid); centerOn(oid); };
+    });
   } catch(err){
     const dna = document.getElementById('cmpDna');
     if(dna) dna.textContent = 'failed to load shared neighbors: ' + err;
@@ -2118,7 +2311,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   if(state.pathHl || state.hoodHl){ clearHL(); return; }
   const det = document.getElementById('details');
-  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; draw(); renderTable(); }
+  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; clearHL(); writeHashNow(); draw(); markTableSel(); }
 } });
 
 // ---------- table ----------
@@ -2127,6 +2320,17 @@ const COLS = [
   {k:'gender', t:'Gender'}, {k:'dir', t:'Direction'}, {k:'rating', t:'★'},
   {k:'votes', t:'Votes'}
 ];
+/* review-3: selection used to re-render all ~4500 table rows (134ms); toggle
+   the .sel class on the one matching row instead */
+function markTableSel(){
+  const tb = document.querySelector('#tbl tbody');
+  if(!tb) return;
+  tb.querySelectorAll('tr.sel').forEach(tr => tr.classList.remove('sel'));
+  if(state.selected != null){
+    const tr = tb.querySelector('tr[data-id="' + state.selected + '"]');
+    if(tr) tr.classList.add('sel');
+  }
+}
 function renderTable(){
   if(state.view !== 'table') return;                // the hidden table is never rebuilt per keystroke
   const vis = visiblePerfumes();
@@ -2243,16 +2447,24 @@ function focusExternal(n){
     let cx = 0, cy = 0, c = 0;
     for(const m of nodes){ if(!m.sat){ cx += m.x; cy += m.y; c++; } }
     if(c){ cx /= c; cy /= c; }
+    /* review-3 ff10: seeding at the centroid buried the satellite inside the
+       node mass — repulsion flung it off-screen mid-zoom. Seed it on the rim
+       and re-center twice while the layout settles. */
+    let R = 0;
+    for(const m of nodes){ if(!m.sat){ const d = Math.hypot(m.x - cx, m.y - cy); if(d > R) R = d; } }
+    const ang = Math.random() * Math.PI * 2, rr = c ? R + 70 : 0;
     const p = byId[pid];
     const nn = {id:pid, p, r:nodeR(p), dir:p.dir,
-      x:cx + (Math.random()-0.5)*90, y:cy + (Math.random()-0.5)*90,
+      x:cx + Math.cos(ang)*rr, y:cy + Math.sin(ang)*rr,
       vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
     nodes.push(nn); nodeById[pid] = nn;
-    alpha = Math.max(alpha, 0.4);
+    alpha = Math.max(alpha, 0.25);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
   }
   if(state.view !== 'graph') setView('graph');
   selectPerfume(pid); centerOn(pid);
+  setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 350);
+  setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 1200);
 }
 async function lookupFocus(q){
   const inp = document.getElementById('q');
@@ -2283,8 +2495,8 @@ document.getElementById('bridgeBtn').addEventListener('click', () => {
   state.bridges = !state.bridges;
   const b = document.getElementById('bridgeBtn');
   const on = state.bridges;
-  b.style.borderColor = on ? '#e8c15a' : '';
-  b.style.color = on ? '#e8c15a' : '';
+  b.style.borderColor = on ? 'var(--gold)' : '';
+  b.style.color = on ? 'var(--gold)' : '';
   b.textContent = on ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
   bridgeCacheKey = null;
   buildLegend(visiblePerfumes());
@@ -2419,8 +2631,11 @@ function toggleNotesAll(){
   btn.textContent = 'loading…';
   fetch('/api/notes?all=1').then(r => r.json()).then(list => {
     notesAllList = list;
-    renderNoteChips(list);
-    btn.textContent = 'Show top 12';
+    /* review-3: 2592 chips pushed everything below the fold — cap at 60 */
+    renderNoteChips(list.slice(0, 60));
+    btn.textContent = list.length > 60
+      ? `Top 60 of ${list.length.toLocaleString('en-US')} — refine with the note box`
+      : 'Show top 12';
   }).catch(() => { btn.textContent = 'Show all notes'; });
 }
 const DYN_MAX = 5000;
@@ -2515,6 +2730,9 @@ function closeFamOv(){ const ov = document.getElementById('famOverlay'); if(ov) 
 function openFamOv(){
   const ov = document.getElementById('famOverlay') || (buildFamOv(), document.getElementById('famOverlay'));
   ov.style.display = 'block';
+  /* review-3: dialogs lacked role + focus management */
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  const fc = document.getElementById('famClose'); if(fc) fc.focus();
   const list = document.getElementById('famList');
   list.innerHTML = '<div class="sub" style="padding:14px">loading…</div>';
   fetch('/api/families').then(r => r.json()).then(d => {
@@ -2522,7 +2740,7 @@ function openFamOv(){
     document.getElementById('famSub').textContent =
       `top ${rows.length} of ${d.totalFamilies.toLocaleString('en-US')} families by size · ${d.totalPerfumes.toLocaleString('en-US')} perfumes assigned`;
     list.innerHTML = rows.map((f, i) =>
-      `<div class="famRow" data-fami="${i}"><b>👪 ${cEsc(f.name)}</b><span class="famMeta">${f.size.toLocaleString('en-US')} members · top: ${cEsc(f.top.brand)} — ${cEsc(f.top.name)} (${f.top.votes.toLocaleString('en-US')} votes)</span></div>`).join('');
+      `<div class="famRow" data-fami="${i}" tabindex="0" role="button"><b>👪 ${cEsc(f.name)}</b><span class="famMeta">${f.size.toLocaleString('en-US')} members · top: ${cEsc(f.top.brand)} — ${cEsc(f.top.name)} (${f.top.votes.toLocaleString('en-US')} votes)</span></div>`).join('');
     list.querySelectorAll('.famRow').forEach(el => {
       el.addEventListener('click', () => { closeFamOv(); openFamily(rows[+el.dataset.fami].name); });
     });
@@ -2627,6 +2845,9 @@ document.getElementById('resetAll').onclick = () => {
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  /* review-3: Reset all left the family view half-on (status text + dyn graph) */
+  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
+  syncFamilyUi();
   document.getElementById('noteQ').value = '';
   paintNoteSel();
   updateNoteStatus(); recomputeClusterCounts();
@@ -2691,8 +2912,13 @@ function applyTheme(t, save){
   if(t === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
   CT = t === 'light' ? CANVAS_T.light : CANVAS_T.dark;
+  // review-3 ff6: refresh DIR_COLOR/GENDER_COLOR from the CSS vars BEFORE
+  // the redraw, and on a cold light load too (pg.js also watches the toggle)
+  if(window.syncPalette) syncPalette();
   const b = document.getElementById('themeBtn');
-  if(b) b.textContent = t === 'light' ? '☾' : '☀';
+  if(b){ b.textContent = t === 'light' ? '☾' : '☀';
+         b.setAttribute('aria-label', 'Switch to ' + (t === 'light' ? 'dark' : 'light') + ' theme');
+         b.setAttribute('aria-pressed', t === 'light' ? 'true' : 'false'); }
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
   if(state.view === 'cloud') drawCloud();
   else if(state.view === 'graph') draw();
@@ -2721,7 +2947,10 @@ function graphHashString(){
   if(state.selected != null && hoodHops) p.set('hops', hoodHops); // …and so is the 1–2-hop mode
   if(state.bridges) p.set('bridges', '1');
   if(state.noteQ) p.set('nq', state.noteQ);
-  if(state.noteSel.length) p.set('ns', state.noteSel.join(','));
+  /* review-3: note names can contain commas — one ns= per note so shared
+     links don't split a name into two halves */
+  state.noteSel.forEach(n => p.append('ns', n));
+  if(state.familyQ) p.set('fam', state.familyQ);
   const s = p.toString();
   return s ? '#/?' + s : '#/?';
 }
@@ -2729,7 +2958,7 @@ function stateSig(){
   return JSON.stringify([state.q, [...state.dirs].sort().join('|'), [...state.genders].sort().join('|'),
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
     state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
-    state.space, hoodHops]);
+    state.space, hoodHops, state.familyQ]);
 }
 let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0;
 function syncHash(){
@@ -2737,14 +2966,16 @@ function syncHash(){
   if(sig === _sig) return;
   _sig = sig;
   const h = graphHashString();
-  const selOpened = state.selected != null && _prevSel == null;
+  /* review-3: A→B selections used replaceState, so Back from B closed the
+     panel instead of returning to A — any selection change pushes */
+  const selChanged = state.selected != null && state.selected !== _prevSel;
   _prevSel = state.selected;
   if(h === _hash) return;
   _hash = h;
   if(_applying) return;
   if(h === '#/?' && !location.hash) return;      // keep a pristine URL pristine
   try{
-    if(selOpened) history.pushState(null, '', h);  // Back walks selection history
+    if(selChanged) history.pushState(null, '', h);  // Back walks selection history
     else history.replaceState(null, '', h);
   }catch(e){}
 }
@@ -2765,6 +2996,7 @@ function readGraphHash(){
     state.q = ''; state.selected = null; state.compare = []; state.bridges = false;
     state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0;
     state.noteLoading = false; state.dyn = null;
+    state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
@@ -2800,7 +3032,10 @@ function readGraphHash(){
       state.noteQ = get('nq').slice(0, 80);
       const nq = document.getElementById('noteQ'); if(nq) nq.value = state.noteQ;
     }
-    if(p.has('ns')) state.noteSel = get('ns').split(',').map(x => x.trim()).filter(Boolean).slice(0, 8);
+    /* review-3: ns= repeats per note (names may contain commas); old links
+       used one comma-joined param — split those too for backward compat */
+    if(p.has('ns')) state.noteSel = p.getAll('ns').flatMap(s => s.split(',')).map(x => x.trim()).filter(Boolean).slice(0, 8);
+    if(p.has('fam')) state.familyQ = get('fam').slice(0, 80);
   } finally { _applying = false; }
   return true;
 }
@@ -2810,11 +3045,13 @@ function applyGraphHashToUI(){
   const bb = document.getElementById('bridgeBtn');
   if(bb){
     bb.textContent = state.bridges ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
-    bb.style.borderColor = state.bridges ? '#e8c15a' : '';
-    bb.style.color = state.bridges ? '#e8c15a' : '';
+    bb.style.borderColor = state.bridges ? 'var(--gold)' : '';
+    bb.style.color = state.bridges ? 'var(--gold)' : '';
   }
   paintNoteSel();
   if(state.noteQ || state.noteSel.length) applyNoteFilter();
+  /* review-3: the family view is shareable now — fam= restores it */
+  if(state.familyQ) openFamily(state.familyQ);
   if(state.dyn && state.space !== 'sim') state.space = 'sim';  // dyn lock mirrors setSpace
   renderSpaceChips();
   updateNoteStatus(); recomputeClusterCounts();
@@ -2823,7 +3060,7 @@ function applyGraphHashToUI(){
   applyFilters();
   if(state.selected != null) selectPerfume(state.selected);
   // unknown id (dyn-only or typo) -> panel never opened; drop it from state+hash
-  if(state.selected != null && !document.getElementById('details').classList.contains('open')) state.selected = null;
+  if(state.selected != null && !_idPending.has(state.selected) && !document.getElementById('details').classList.contains('open')) state.selected = null;
   if(_hashHops && state.selected != null){        // restore the 1–2-hop mode from the link
     hoodHops = _hashHops;
     state.hoodHl = computeHoodHL(state.selected, hoodHops);

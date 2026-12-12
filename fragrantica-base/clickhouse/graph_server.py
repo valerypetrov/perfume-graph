@@ -1223,6 +1223,10 @@ SUG_TPL = {
     'perfumers': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
                  f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
+    # review-3: the graph search box got a suggestion dropdown; it needs perfume names
+    'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c FROM fragrances"
+                " WHERE positionCaseInsensitive(concat(brand, ' ', name), {h}) > 0"
+                " GROUP BY n ORDER BY c DESC LIMIT 8",
 }
 # Exclude-facet aliases (review #3): same suggestion vocabulary, negated state key
 SUG_TPL['xnotes'] = SUG_TPL['notes']
@@ -1790,9 +1794,13 @@ def build_path(a, b, depth=4):
         if not frontier:
             break
         ids = ','.join(map(str, frontier[:_PATH_FRONTIER_CAP]))
-        rows = ch(f"SELECT id, similar_id, kind FROM fragrance_similar"
+        rows = ch(f"SELECT id, similar_id, kind, up_votes, down_votes FROM fragrance_similar"
                   f" WHERE id IN ({ids}) OR similar_id IN ({ids})"
                   f" LIMIT {_PATH_EDGE_CAP}")
+        # review-3: BFS expanded every kind unweighted — a contested 1-vote
+        # link could route the whole path. Expand strong reminds edges first.
+        rows.sort(key=lambda r: 0 if (r['kind'] == 'reminds'
+                    and (r['up_votes'] or 0) > (r['down_votes'] or 0)) else 1)
         nxt = []
         for r in rows:
             s, t, k = r['id'], r['similar_id'], r['kind']

@@ -9,7 +9,7 @@ var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фуж
 // light themes). The values below are only fallbacks for reads before the DOM
 // exists; syncPalette() replaces them with the CSS var values on DOMContentLoaded
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
-var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#a04f38', шипр:'#3d7a7c', свежий:'#56b7d6', другое:'#646d7d'};
+var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
