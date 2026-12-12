@@ -1727,7 +1727,7 @@ function selectPerfume(id){
   document.getElementById('detBadges').innerHTML =
     `${p.year?`<span class="badge">${p.year}</span>`:''}
      ${p.gender?`<span class="badge" style="border-color:${GENDER_COLOR[p.gender]};color:${GENDER_COLOR[p.gender]}">${GENDER_EN[p.gender]}</span>`:''}
-     <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</span>
+     <span class="badge" style="border-color:${dirColor(p.dir)};color:${dirColor(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</span>
      ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}
      ${famBadge(p)}`;
   const famInfo = (DATA.fams && DATA.fams[p.id]) || null;
@@ -1744,7 +1744,7 @@ function selectPerfume(id){
     const m = computeBridges().dirs.get(p.id);
     if(m){
       const rows = Object.entries(m).sort((x,y) => y[1]-x[1]).slice(0,6).map(([d,w]) =>
-        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${DIR_EN[d]||d} <b style="margin-left:auto">⚡${w}</b></div>`).join('');
+        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${cEsc(DIR_EN[d]||d)} <b style="margin-left:auto">⚡${w}</b></div>`).join('');
       bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
     }
   }
@@ -1776,7 +1776,7 @@ function selectPerfume(id){
       }
       if(d.url){
         const sp = document.getElementById('detUrlSpan');
-        if(sp && !sp.textContent.trim()) sp.innerHTML = ' · <a href="' + cEsc(d.url) + '" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>';
+        if(sp && !sp.textContent.trim()) sp.innerHTML = ' · <a href="' + cEsc(d.url.startsWith('http') ? d.url : 'https://www.fragrantica.com' + d.url) + '" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>';
       }
     });
   }
@@ -2028,8 +2028,8 @@ async function openCompare(){
     <div style="overflow-x:auto"><table class="cmpTable">
       <tr><th></th>${Ps.map((p, i) => `<th style="color:${CMP_COLORS[i]}">${cEsc(p.brand)} — <b>${cEsc(p.name)}</b></th>`).join('')}</tr>
       ${row('Year', p => p.year)}
-      ${row('Gender', p => GENDER_EN[p.gender] || p.gender)}
-      ${row('Direction', p => `<span style="color:${dirColor(p.dir)}">●</span> ${DIR_EN[p.dir] || p.dir}`)}
+      ${row('Gender', p => cEsc(GENDER_EN[p.gender] || p.gender))}
+      ${row('Direction', p => `<span style="color:${dirColor(p.dir)}">●</span> ${cEsc(DIR_EN[p.dir] || p.dir)}`)}
       ${row('Family', p => cEsc(p.family))}
       ${row('Rating', p => p.rating ? `★ ${p.rating} <span style="color:var(--muted)">(${(p.rvotes||0).toLocaleString('en-US')})</span>` : '')}
       ${row('Votes', p => (p.votes||0).toLocaleString('en-US'))}
@@ -2165,8 +2165,8 @@ function renderTable(){
   tbody.innerHTML = vis.map(p =>
     `<tr data-id="${p.id}" class="${p.id===state.selected?'sel':''}">
       <td>${cEsc(p.brand)}</td><td>${cEsc(p.name)}</td><td>${p.year||'—'}</td>
-      <td>${GENDER_EN[p.gender]||p.gender}</td>
-      <td style="color:${dirColor(p.dir)}">${DIR_EN[p.dir]||p.dir}</td>
+      <td>${cEsc(GENDER_EN[p.gender]||p.gender)}</td>
+      <td style="color:${dirColor(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</td>
       <td>${p.rating||'—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
   tbody.querySelectorAll('tr').forEach(tr => {
     tr.onclick = () => {
