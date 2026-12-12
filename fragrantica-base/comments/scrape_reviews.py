@@ -35,10 +35,12 @@ import argparse
 import html as H
 import json
 import os
+import random
 import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -164,6 +166,52 @@ def pid_queue(limit: int, use_filter: bool = True, order: str = 'popular') -> li
     return [int(x) for x in ch_query(sql).split() if x.strip()]
 
 
+# ---------------------------------------------------------------- identity ---
+# Real browser identities; curl_cffi emits a consistent UA + sec-ch-ua +
+# header order per target. One identity per worker process (a real device
+# keeps its UA); restarts rotate it naturally.
+IDENTITIES = ['chrome', 'chrome124', 'chrome120', 'chrome116', 'chrome110',
+              'chrome99', 'safari15_5', 'edge101', 'firefox135']
+
+LANG_POOL_RU = ['ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+                'ru-RU,ru;q=0.9,en;q=0.8',
+                'ru,en-US;q=0.9,en;q=0.8',
+                'ru-RU,ru;q=0.8,en-US;q=0.6']
+LANG_POOL_EN = ['en-US,en;q=0.9', 'en-GB,en;q=0.9',
+                'en-US,en;q=0.8', 'en']
+
+_NAME_CACHE: dict[int, str] = {}
+
+
+def _perfume_name(pid: int) -> str:
+    """Cached name lookup, used for realistic Google-search referrers."""
+    if pid not in _NAME_CACHE:
+        try:
+            _NAME_CACHE[pid] = ch_query(
+                f'SELECT any(name) FROM fragrantica.fragrances WHERE id = {pid}').strip()
+        except SystemExit:
+            _NAME_CACHE[pid] = ''
+    return _NAME_CACHE[pid]
+
+
+def _referer(pid: int | None, domain: str) -> tuple[str | None, str]:
+    """Human-like referrer + the Sec-Fetch-Site a real browser would send."""
+    r = random.random()
+    if r < 0.40 and pid is not None:
+        name = _perfume_name(pid)
+        if name:
+            q = urllib.parse.quote(f'{name} fragrantica')
+            return f'https://www.google.com/search?q={q}', 'cross-site'
+    if r < 0.55:
+        return ('https://www.google.com/search?q='
+                + urllib.parse.quote('fragrantica')), 'cross-site'
+    if r < 0.75:
+        return f'https://{domain}/', 'same-site'
+    if r < 0.85:
+        return f'https://{domain}/new_perfumes/', 'same-site'
+    return None, 'none'
+
+
 # ------------------------------------------------------------------- main ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
@@ -180,6 +228,11 @@ def main():
                     help='queue order: popular = rating_votes DESC (default), or id')
     ap.add_argument('--start-delay', type=float, default=0,
                     help='force the pacer to open at this delay (warm-up); 0 = persisted/base')
+    ap.add_argument('--shard', default='0/1', help='shard i/n of the queue (fan-out: run n processes)')
+    ap.add_argument('--state', default=os.path.join(HERE, 'scrape_state.json'),
+                    help='pacer state file (give each shard its own)')
+    ap.add_argument('--out', default=ic.JSONL,
+                    help='JSONL output file (give each shard its own; merge later)')
     a = ap.parse_args()
 
     if a.pids:
@@ -191,24 +244,41 @@ def main():
 
     skip = set() if a.dry_run else saved_pids(a.lang)
     todo = [p for p in pids if p not in skip]
-    print(f'queue={len(pids)} already_saved={len(skip)} todo={len(todo)} '
-          f'domain={a.domain} lang={a.lang} dry_run={a.dry_run}', flush=True)
+    sh_i, _, sh_n = a.shard.partition('/')
+    sh_i, sh_n = int(sh_i), max(1, int(sh_n or 1))
+    if sh_n > 1:
+        todo = todo[sh_i::sh_n]
+    print(f'queue={len(pids)} already_saved={len(skip)} shard={sh_i}/{sh_n} todo={len(todo)} '
+          f'domain={a.domain} lang={a.lang} dry_run={a.dry_run} out={a.out}', flush=True)
     if not todo:
         print('nothing to do'); return
 
     from curl_cffi import requests as creqs
-    session = creqs.Session(impersonate='chrome')
+    identity = random.choice(IDENTITIES)
+    session = creqs.Session(impersonate=identity)
+    print(f'identity={identity}', flush=True)
+
+    ctx = {'pid': None}
+    lang_pool = LANG_POOL_RU if a.domain.endswith('.ru') else LANG_POOL_EN
 
     def fetch(url):
-        r = session.get(url, timeout=45)
+        # per-request human noise: rotated referer (+ matching Sec-Fetch-Site),
+        # domain-matched Accept-Language; UA/sec-ch-ua stay identity-stable
+        ref, site = _referer(ctx['pid'], a.domain)
+        headers = {'Accept-Language': random.choice(lang_pool),
+                   'Sec-Fetch-Site': site}
+        if ref:
+            headers['Referer'] = ref
+        r = session.get(url, timeout=45, headers=headers)
         return r.status_code, r.text
 
-    fetcher = PoliteFetcher(fetch, state_path=os.path.join(HERE, 'scrape_state.json'),
+    fetcher = PoliteFetcher(fetch, state_path=a.state,
                             start_delay=a.start_delay if a.start_delay > 0 else None)
-    seen = set() if a.dry_run else {e.get('comment_id') for e in ic.read_jsonl(ic.JSONL)}
+    seen = set() if a.dry_run else {e.get('comment_id') for e in ic.read_jsonl(a.out)}
 
     stats = {'ok': 0, 'skip': 0, 'err': 0, 'empty': 0, 'reviews': 0, 'new_jsonl': 0}
     batch: list[dict] = []
+    consec_err = 0
     t0 = time.time()
 
     def flush():
@@ -218,7 +288,7 @@ def main():
             batch.clear(); return
         new = [r for r in batch if r['comment_id'] not in seen]
         if new:
-            with open(ic.JSONL, 'a', encoding='utf-8') as f:
+            with open(a.out, 'a', encoding='utf-8') as f:
                 for r in new:
                     f.write(json.dumps(r, ensure_ascii=False) + '\n')
             seen.update(r['comment_id'] for r in new)
@@ -230,6 +300,7 @@ def main():
 
     for n, pid in enumerate(todo):
         url = f'https://{a.domain}/p/{pid}'
+        ctx['pid'] = pid
         try:
             res = fetcher.get(url, key=str(pid))
             if res is None:
@@ -237,12 +308,23 @@ def main():
             status, text = res
         except Exception as e:  # network blip — record and continue
             stats['err'] += 1
+            consec_err += 1
             print(f'[{n}] pid={pid} EXC {repr(e)[:100]}', flush=True)
+            if consec_err >= 15:   # DNS/network outage — pause instead of burning the queue
+                print(f'NETWORK DOWN? {consec_err} consecutive errors — pausing 300s', flush=True)
+                time.sleep(300)
+                consec_err = 0
             continue
         if status != 200:
             stats['err'] += 1
+            consec_err += 1
             print(f'[{n}] pid={pid} status={status}', flush=True)
+            if consec_err >= 15:
+                print(f'NETWORK DOWN? {consec_err} consecutive errors — pausing 300s', flush=True)
+                time.sleep(300)
+                consec_err = 0
             continue
+        consec_err = 0
         reviews = parse_reviews(text, pid, a.lang)
         if not reviews:
             stats['empty'] += 1

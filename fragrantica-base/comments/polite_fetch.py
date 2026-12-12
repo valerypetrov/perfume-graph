@@ -67,7 +67,7 @@ class PoliteFetcher:
         backoff: float = 2.0,
         add: float = 1.0,
         max_retries: int = 3,
-        cool_down: float = 1200.0,
+        cool_down: float = 600.0,
         start_delay: float | None = None,
     ):
         self.fetch = fetch
@@ -81,6 +81,7 @@ class PoliteFetcher:
         self.cool_down = cool_down
         self.delay = base_lo
         self.done: set[str] = set()
+        self._succ = 0  # consecutive successes since last block
         self._load()
         if start_delay is not None:
             self.delay = start_delay
@@ -110,6 +111,8 @@ class PoliteFetcher:
         delay = self.delay + jitter
         if random.random() < self.long_pause_p:
             delay += random.uniform(self.long_pause_lo, self.long_pause_hi)
+        # heavy-tailed dwell multiplier: real browsing gaps are skewed, not uniform
+        delay = max(2.0, delay * random.lognormvariate(0.0, 0.4))
         time.sleep(delay)
 
     # ---- public --------------------------------------------------------
@@ -129,16 +132,22 @@ class PoliteFetcher:
             status, text = self.fetch(url)
             if not _blocked(status, text):
                 # success: reset to baseline after a block that recovered,
-                # otherwise gentle additive recovery toward the floor
+                # otherwise gentle additive recovery toward the floor; every
+                # 25 clean pages also halve the delay so a deep cool-down
+                # (which makes additive -1s recovery take days) unwinds fast
                 self.delay = (self.base_lo if was_blocked
                               else max(self.min_delay, self.delay - self.add))
+                self._succ += 1
+                if not was_blocked and self._succ % 25 == 0 and self.delay > self.base_lo:
+                    self.delay = max(self.min_delay, self.delay * 0.5)
                 if key is not None:
                     self.done.add(key)
-                self._save()
+                    self._save()
                 return status, text
-            # blocked: circuit-breaker cool-down — a real ~20 min pause, not a
+            # blocked: circuit-breaker cool-down — a real pause, not a
             # naive doubling that keeps hammering an active rate limit
             was_blocked = True
+            self._succ = 0
             self.delay = min(self.max_delay,
                              max(self.delay * self.backoff, self.cool_down))
             self._save()
