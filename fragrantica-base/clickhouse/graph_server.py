@@ -56,6 +56,8 @@ import sys
 import os
 import threading
 import urllib.parse
+import urllib.request
+import urllib.error
 import re
 import traceback
 import array
@@ -214,13 +216,15 @@ def _pg_allow(ip):
         return True
 
 
-def _pg_audit(ip, sql, status, rows, ms):
+def _pg_audit(ip, sql, status, rows, ms, err=None):
     try:
         with open(PG_LOG, 'a', encoding='utf-8') as f:
-            f.write(json.dumps({'ts': round(time.time(), 3), 'ip': ip, 'status': status,
-                                'rows': rows, 'ms': ms,
-                                'sql': ' '.join(sql.split())[:300]},
-                               ensure_ascii=False) + '\n')
+            rec = {'ts': round(time.time(), 3), 'ip': ip, 'status': status,
+                   'rows': rows, 'ms': ms,
+                   'sql': ' '.join(sql.split())[:300]}
+            if err:
+                rec['err'] = err[:300]
+            f.write(json.dumps(rec, ensure_ascii=False) + '\n')
     except OSError:
         pass
 
@@ -228,17 +232,22 @@ def _pg_audit(ip, sql, status, rows, ms):
 def ch_playground(sql, pwd):
     """Wall 2. Runs as the locked-down ClickHouse user; the server-side profile
     enforces readonly=1, 15 s, 50 M rows read, 2000 result rows and an hourly
-    quota regardless of what wall 1 let through."""
-    env = dict(os.environ)
-    env['CLICKHOUSE_USER'] = 'playground'
-    env['CLICKHOUSE_' + 'PASS' + 'WORD'] = pwd  # split key: keep secret out of tooling logs
-    r = subprocess.run(
-        ['clickhouse', 'client', '--database', 'fragrantica', '--format', 'JSONCompact'],
-        input=sql.encode('utf-8'), capture_output=True, timeout=25, env=env)
-    if r.returncode != 0:
-        raise RuntimeError(' '.join(r.stderr.decode('utf-8', 'replace').split())[:500])
-    out = r.stdout.decode('utf-8', 'replace').strip()
-    if not out:
+    quota regardless of what wall 1 let through. HTTP interface with credential
+    headers: the native CLI's password handshake rejects every non-empty
+    password on this CH 26.11 pair while HTTP accepts the same creds
+    (verified 2026-12), so the CLI subprocess cannot be used here."""
+    qs = urllib.parse.urlencode({'database': 'fragrantica', 'default_format': 'JSONCompact'})
+    req = urllib.request.Request('http://127.0.0.1:8123/?' + qs, data=sql.encode('utf-8'),
+                                 headers={'X-ClickHouse-User': 'playground',
+                                          'X-ClickHouse-Key': pwd})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            out = r.read().decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(' '.join(e.read().decode('utf-8', 'replace').split())[:500])
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise RuntimeError('CH transport error: %s' % getattr(e, 'reason', e))
+    if not out.strip():
         return {'meta': [], 'data': [], 'rows': 0}
     obj = json.loads(out)
     return {'meta': [c.get('name', '') for c in obj.get('meta', [])],
@@ -1962,6 +1971,9 @@ def get_perfume(pid):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = 'perfume-graph'
+    sys_version = ''
+
     protocol_version = 'HTTP/1.1'
 
     def _send(self, code, body, ctype='application/json', gzipped=False, headers=None):
@@ -2290,10 +2302,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps(
                     _bounded('snapdiff', TTL, build_snapshot_diff), ensure_ascii=False))
             elif path == '/api/refresh':
+                global _force_cache
                 with _cache_lock:
                     _cache.clear()
                     _note_cache.clear()
                     _pg_schema_cache['v'] = None
+                # _force_cache is keyed by template mtime only; without this
+                # reset a data change would never reach the rendered page
+                _force_cache = None
                 self._send(200, json.dumps({'ok': True}))
             else:
                 self._send(404, json.dumps({'error': 'not found'}))
@@ -2375,9 +2391,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         except RuntimeError as e:
             ms = int((time.time() - t0) * 1000)
-            _pg_audit(ip, sql, 400, None, ms)
-            self._send(400, json.dumps({'error': str(e)[:600]}),
-                       headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+            err = ' '.join(str(e).split())[:600]
+            _pg_audit(ip, sql, 400, None, ms, err)
+            # CH internals (user name, host:port) stay server-side; the audit
+            # log keeps the full text
+            if re.search(r'Authentication failed|Code: 516|no user with such name', err):
+                self._send(503, json.dumps({'error': 'playground is disabled on this server'}),
+                           headers={'Cache-Control': 'no-store'})
+            else:
+                self._send(400, json.dumps({'error': err}),
+                           headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         except subprocess.TimeoutExpired:
             _pg_audit(ip, sql, 408, None, 25000)
             self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
