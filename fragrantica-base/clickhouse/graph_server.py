@@ -487,6 +487,7 @@ SELECT id, brand, name, ifNull(year,0) year, gender, direction dir,
        ifNull(have,0)+ifNull(had,0)+ifNull(want,0) votes,
        arrayElement(accords,1) AS acc
 FROM fragrances
+ORDER BY id
 """
 
 # undirected "smells like" edges across the full 140k base (votes >= 2),
@@ -498,6 +499,7 @@ SELECT least(id, similar_id) AS a, greatest(id, similar_id) AS b,
 FROM fragrance_similar
 WHERE kind = 'reminds' AND up_votes + down_votes >= 2
 GROUP BY a, b
+ORDER BY a, b
 """
 
 # ---- note filtering ----
@@ -2034,6 +2036,29 @@ _item_cache = OrderedDict()
 ITEM_CACHE_MAX = 1024
 _cache_lock = threading.Lock()
 
+# memoized gzip bytes (review-3 server: the 2.5MB graph page and 1.95MB
+# chsql.js were re-gzipped on every request, 25-68 ms each)
+_gz_cache = OrderedDict()
+
+
+def _gzip_cached(body):
+    k = hashlib.sha1(body).digest()[:16]
+    with _cache_lock:
+        e = _gz_cache.get(k)
+        if e is not None:
+            _gz_cache.move_to_end(k)
+            return e
+    g = gzip.compress(body, 6)
+    with _cache_lock:
+        _gz_cache[k] = g
+        while len(_gz_cache) > 24:
+            _gz_cache.popitem(last=False)
+    return g
+
+
+# single-flight: concurrent misses on one key rebuild once, not once per thread
+_rebuild_locks = {}
+
 
 def _snap_tag():
     try:
@@ -2059,11 +2084,19 @@ def cached(key, fn):
         e = _agg_cache.get(key)
         if e and e[1] == tag:
             return e[2]
-    val = fn()
-    with _cache_lock:
-        _agg_cache[key] = (time.time(), tag, val)
-        for k in [k for k, v in _agg_cache.items() if v[1] and v[1] != tag]:
-            _agg_cache.pop(k, None)
+        lk = _rebuild_locks.get(key)
+        if lk is None:
+            lk = _rebuild_locks[key] = threading.Lock()
+    with lk:
+        with _cache_lock:  # another thread may have rebuilt while we waited
+            e = _agg_cache.get(key)
+            if e and e[1] == tag:
+                return e[2]
+        val = fn()
+        with _cache_lock:
+            _agg_cache[key] = (time.time(), tag, val)
+            for k in [k for k, v in _agg_cache.items() if v[1] and v[1] != tag]:
+                _agg_cache.pop(k, None)
     return val
 
 
@@ -2165,13 +2198,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     protocol_version = 'HTTP/1.1'
 
+    # review-3 server: keep-alive sockets never timed out (a handler thread
+    # stayed held 95 s on an idle socket); 30 s releases it
+    timeout = 30
+
     def _send(self, code, body, ctype='application/json', gzipped=False, headers=None):
         if isinstance(body, str):
             body = body.encode('utf-8')
+        ae = self.headers.get('Accept-Encoding') or ''
+        # pre-gzipped endpoints (cloud, note_filter, note_perfumes) must not
+        # advertise gzip to clients that never asked for it
+        if gzipped and 'gzip' not in ae:
+            try:
+                body = gzip.decompress(body)
+            except Exception:
+                pass
+            else:
+                gzipped = False
         # transparent gzip for bodies >1KB when the client supports it —
-        # the 3MB graph page drops to ~0.6MB on the wire
-        if not gzipped and len(body) > 1024 and 'gzip' in (self.headers.get('Accept-Encoding') or ''):
-            body = gzip.compress(body, 6)
+        # the 3MB graph page drops to ~0.6MB on the wire; the compressed
+        # bytes are memoized so the 2.5MB page is not re-gzipped per request
+        if not gzipped and len(body) > 1024 and 'gzip' in ae:
+            body = _gzip_cached(body)
             gzipped = True
         headers = dict(headers or {})
         etag = headers.pop('ETag', None)
@@ -2205,7 +2253,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Encoding', 'gzip')
             self.send_header('Vary', 'Accept-Encoding')
         self.end_headers()
-        self.wfile.write(body)
+        if not getattr(self, '_head_only', False):
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        # review-3 server: HEAD used to fall through to a 501
+        self._head_only = True
+        try:
+            self.do_GET()
+        finally:
+            self._head_only = False
+
+    def do_OPTIONS(self):
+        self._send(204, b'', headers={
+            'Allow': 'GET, HEAD, POST, OPTIONS', 'Cache-Control': 'no-store'})
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
@@ -2317,7 +2378,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 t = (qs.get('type') or [''])[0]
                 q = (qs.get('q') or [''])[0].strip()[:40]
-                if t not in SUG_TPL or not q:
+                if t not in SUG_TPL:
+                    self._send(400, json.dumps(
+                        {'error': 'type must be one of: ' + ', '.join(sorted(SUG_TPL))}))
+                elif not q:
                     self._send(200, '[]')
                 else:
                     self._send(200, json.dumps(get_suggest(t, q), ensure_ascii=False))
@@ -2421,6 +2485,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = [int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
                        if _dig(x.strip()) and 0 < int(x.strip()) < 10 ** 7][:3]
+                if qs.get('ids') is not None and not ids:
+                    self._send(400, json.dumps({'error': 'ids must be comma-separated perfume ids'}))
+                    return
                 key = 'rec:' + ','.join(map(str, sorted(set(ids))))
                 self._send(200, json.dumps(
                     _bounded(key, TTL, lambda: build_recommend(ids)), ensure_ascii=False))
@@ -2476,9 +2543,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad ids'}))
                 else:
                     lo, hi = min(int(a), int(b)), max(int(a), int(b))
-                    self._send(200, json.dumps(
-                        _bounded('pth:%d:%d' % (lo, hi), TTL,
-                                 lambda: build_path(lo, hi)), ensure_ascii=False))
+                    res = _bounded('pth:%d:%d' % (lo, hi), TTL,
+                                   lambda: build_path(lo, hi))
+                    # unknown/disconnected ids -> 404, not an empty 200
+                    self._send(200 if res.get('found') else 404, json.dumps(res))
             elif path == '/favicon.ico':
                 self._send(200, FAVICON_PNG, 'image/png',
                            headers={'Cache-Control': 'public, max-age=86400'})
@@ -2524,7 +2592,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _force_cache = None
                 self._send(200, json.dumps({'ok': True}))
             else:
-                self._send(404, json.dumps({'error': 'not found'}))
+                # HTML paths get an HTML 404, APIs keep the JSON one
+                if path.startswith('/api/'):
+                    self._send(404, json.dumps({'error': 'not found'}))
+                else:
+                    self._send(404, '<!doctype html><meta charset="utf-8">'
+                                '<title>404 — Perfume Graph</title>'
+                                '<p style="font:16px system-ui;margin:40px">'
+                                'Nothing here. <a href="/">Back to the graph</a>.</p>',
+                               'text/html; charset=utf-8')
         except BrokenPipeError:
             pass
         except Exception as e:  # surface errors to the client instead of hanging
@@ -2537,6 +2613,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         if path != '/api/playground':
+            # wrong method on a known API path -> 405, not 404 (review-3 server)
+            if path.startswith('/api/'):
+                self.close_connection = True
+                self._send(405, json.dumps({'error': 'method not allowed'}),
+                           headers={'Allow': 'GET, HEAD, OPTIONS',
+                                    'Cache-Control': 'no-store'})
+                return
             # early replies skip the body: close the connection so leftover
             # bytes cannot desync keep-alive into answering a smuggled second
             # request (review 3 ff9)
@@ -2627,13 +2710,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             _pg_sem.release()
 
-    def log_message(self, *a):
-        pass
+    def log_message(self, format, *args):
+        # one access-log line per request (review-3 server: there was none)
+        try:
+            sys.stderr.write('%s %s\n' % (self.log_date_time_string(), format % args))
+        except Exception:
+            pass
 
 
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # client resets and keep-alive idle timeouts are normal LAN noise —
+        # one log line each; full tracebacks only for real bugs
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError,
+                            ConnectionAbortedError, TimeoutError)):
+            sys.stderr.write('%s %s from %s\n' % (
+                time.strftime('%d/%b/%Y:%H:%M:%S %z'), type(exc).__name__,
+                client_address))
+        else:
+            socketserver.ThreadingTCPServer.handle_error(
+                self, request, client_address)
 
 
 def prewarm():
