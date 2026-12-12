@@ -8,6 +8,26 @@
 --
 -- After two snapshots exist, /analytics shows new releases, rising "want"
 -- counts and rating movers between the two most recent ones.
+CREATE TABLE IF NOT EXISTS fragrantica.fragrance_snapshots
+(
+    snapshot_date Date,
+    id UInt32,
+    brand LowCardinality(String),
+    name String,
+    direction String,
+    year Nullable(Int16),
+    gender String,
+    rating_avg Nullable(Float32),
+    rating_votes UInt32,
+    want Nullable(UInt32),
+    have Nullable(UInt32),
+    had Nullable(UInt32),
+    popularity Float64
+)
+ENGINE = MergeTree
+PARTITION BY snapshot_date
+ORDER BY (id);
+
 ALTER TABLE fragrantica.fragrance_snapshots DELETE WHERE
   snapshot_date = (SELECT max(toDate(scraped_at)) FROM fragrantica.fragrances);
 
