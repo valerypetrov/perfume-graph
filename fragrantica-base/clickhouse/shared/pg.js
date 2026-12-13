@@ -27,13 +27,80 @@ function checkStatus(d){
     if(bad.length) msg = 'Empty data table' + (bad.length > 1 ? 's' : '') + ': ' +
       bad.join(', ') + ' — run the pipeline (import.sh).';
   }
-  if(!msg) return;
-  var b = document.createElement('div');
-  b.setAttribute('role', 'alert');
-  b.style.cssText = 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
-    'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center';
-  b.textContent = '⚠ ' + msg;
-  document.body.insertBefore(b, document.body.firstChild);
+  /* review-5 :68 — data age is part of trust: a calm note with the scrape
+     date, age in days, pack date and partiality, not just pipeline liveness */
+  var ageTxt = '';
+  var ageD = d.last_scrape || d.snapshot;
+  if(ageD && d.ok !== false && !msg){
+    var t = Date.parse(ageD.length === 10 ? ageD + 'T00:00:00Z' : String(ageD).replace(' ', 'T') + 'Z');
+    if(isFinite(t)){
+      var days = Math.floor((Date.now() - t) / 86400000);
+      if(days >= 30){
+        var partial = !!(d.snapshot_rows && d.tables && d.tables.fragrances &&
+                         d.snapshot_rows < d.tables.fragrances);
+        ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
+                 ' days old' + (partial ? ' and partial' : '') +
+                 '; recent releases may be missing.' +
+                 (d.pack && d.pack.snapshot ? ' Static pack: ' + d.pack.snapshot + '.' : '');
+      }
+    }
+  }
+  if(msg || ageTxt){
+    var b = document.createElement('div');
+    b.setAttribute('role', msg ? 'alert' : 'status');
+    b.style.cssText = msg
+      ? 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
+        'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center'
+      : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
+        'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
+    b.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    document.body.insertBefore(b, document.body.firstChild);
+  }
+}
+/* review-5 :20 — clipboard blocked over plain HTTP: show the URL in a
+   selectable, focused field instead of a bare "Copy failed" */
+function showUrlField(url){
+  var ov = document.createElement('div');
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', 'Copy this link');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);' +
+    'display:flex;align-items:center;justify-content:center;padding:16px';
+  var box = document.createElement('div');
+  box.style.cssText = 'background:var(--panel);border:1px solid var(--border);border-radius:12px;' +
+    'padding:16px;max-width:520px;width:100%';
+  var p = document.createElement('div');
+  p.textContent = 'Clipboard unavailable — copy this link:';
+  p.style.cssText = 'font:13px/1.4 -apple-system,sans-serif;color:var(--text);margin-bottom:8px';
+  var inp = document.createElement('input');
+  inp.value = url; inp.readOnly = true;
+  inp.style.cssText = 'width:100%;box-sizing:border-box;background:var(--panel2);' +
+    'border:1px solid var(--border);color:var(--text);border-radius:8px;padding:8px;' +
+    'font:12px/1.4 ui-monospace,monospace';
+  var row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  function mkBtn(label, fn){
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);' +
+      'border-radius:7px;padding:6px 12px;cursor:pointer;font-size:12.5px';
+    b.onclick = fn;
+    row.appendChild(b);
+    return b;
+  }
+  mkBtn('Select all', function(){ inp.focus(); inp.select(); });
+  var closer = mkBtn('Close', function(){ close(); });
+  function close(){
+    document.removeEventListener('keydown', onKey);
+    ov.remove();
+    var sb = document.getElementById('shareBtn');
+    if(sb) sb.focus();
+  }
+  function onKey(e){ if(e.key === 'Escape') close(); }
+  document.addEventListener('keydown', onKey);
+  ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
+  box.appendChild(p); box.appendChild(inp); box.appendChild(row);
+  ov.appendChild(box); document.body.appendChild(ov);
+  inp.focus(); inp.select();
 }
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
@@ -98,6 +165,50 @@ document.addEventListener('DOMContentLoaded', function(){
   // review-3 phone nav: only .tn-links scrolls now — reveal the active link
   var onLink = document.querySelector('.tn-link.on');
   if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
+  /* review-5 :20 — mark the active page for AT, and fade the link strip's
+     edge while more tabs sit off-screen (the strip hides its scrollbar) */
+  document.querySelectorAll('.tn-link.on').forEach(function(a){ a.setAttribute('aria-current', 'page'); });
+  var tl = document.querySelector('.tn-links');
+  if(tl){
+    function navCue(){ tl.classList.toggle('hasMore', tl.scrollWidth - tl.clientWidth - tl.scrollLeft > 4); }
+    navCue();
+    tl.addEventListener('scroll', navCue, {passive: true});
+    window.addEventListener('resize', navCue);
+  }
+  /* review-5 :20 — one Share action on every page; when the clipboard is
+     unavailable (plain HTTP) the URL shows in a selectable field */
+  if(!document.getElementById('shareBtn')){
+    var sb = document.createElement('button');
+    sb.className = 'tn-btn'; sb.id = 'shareBtn';
+    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.textContent = '🔗 Share';
+    var tr = document.querySelector('.tn-right');
+    if(tr) tr.appendChild(sb);
+  }
+  var sbtn = document.getElementById('shareBtn');
+  if(sbtn && !sbtn._pgShare){
+    sbtn._pgShare = true;
+    sbtn.onclick = function(){
+      var btn = this;
+      try{ if(typeof writeHashNow === 'function') writeHashNow(); }catch(e){}
+      var url = location.href;
+      var done = function(ok){
+        btn.textContent = ok ? '✓ Copied' : 'Copy failed';
+        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.textContent = '🔗 Share'; }, 1600);
+        if(!ok) showUrlField(url);
+      };
+      var fallback = function(){
+        try{
+          var ta = document.createElement('textarea');
+          ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand('copy'); ta.remove(); done(ok);
+        }catch(e){ done(false); }
+      };
+      if(navigator.clipboard && navigator.clipboard.writeText)
+        navigator.clipboard.writeText(url).then(function(){ done(true); }, fallback);
+      else fallback();
+    };
+  }
   // review-3 feature 2: /api/status check, cached 10 min per tab session
   try{
     var _sc = null;
