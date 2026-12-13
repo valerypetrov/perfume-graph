@@ -29,8 +29,11 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
    horizontally scrollable row; pg.js publishes the real height as --nav-h so fixed
    elements below it position from the measurement instead of guessing 51/58px. */
 @media(max-width:760px){
-  .topnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-  .topnav::-webkit-scrollbar{display:none}
-  .tn-links{flex-wrap:nowrap}
+  /* review-3: the whole row used to scroll .tn-right (Back/theme) out of
+     view — only .tn-links scrolls now, the right side stays pinned */
+  .topnav{flex-wrap:nowrap;overflow:hidden}
+  .tn-links{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tn-links::-webkit-scrollbar{display:none}
   .tn-link,.tn-brand{flex:0 0 auto}
+  .tn-right{flex:0 0 auto}
 }

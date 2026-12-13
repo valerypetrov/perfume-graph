@@ -68,7 +68,7 @@ svg text{fill:var(--muted);font-size:11px}
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
-    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
   </div>
 </nav>
 <header>
@@ -200,7 +200,9 @@ function load(){
     if(d.signature && d.signature.length){
       $('sigChips').innerHTML = d.signature.map(x =>
         `<a class="chip" href="${FACET_URL}&notes=${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open in Search">` +
-        `${esc(x.n)}<span class="cnt">×${fmt(x.c)}</span><span class="lift">${x.lift}×</span></a>`).join('');
+        `${esc(x.n)}<span class="cnt">×${fmt(x.c)}</span><span class="lift">${x.lift}×</span></a>` +
+        /* review-3: note names link to their note pages too */
+        `<a class="chip" href="/note/${encodeURIComponent(x.n)}" title="Open the ${esc(x.n)} note page" style="padding:5px 9px">↗</a>`).join('');
       $('sigCard').style.display = '';
     }
     mixChart($('dirChart'), d.dirs, r => dirColor(r.d), r => DIR_EN[r.d] || r.d);

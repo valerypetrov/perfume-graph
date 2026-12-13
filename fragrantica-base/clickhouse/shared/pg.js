@@ -26,10 +26,19 @@ document.addEventListener('DOMContentLoaded', function(){
   syncPalette();
   // Theme toggles differ per page: playground/graph set data-theme on <html>,
   // timeline/analytics toggle body.light — watch both so the maps stay in sync.
+  // review-3: the ☀/☾ button also gets an accessible name + pressed state.
+  var tb = document.getElementById('themeBtn');
+  function syncThemeAria(){
+    if(!tb) return;
+    var light = (document.body && document.body.classList.contains('light')) ||
+                document.documentElement.getAttribute('data-theme') === 'light';
+    tb.setAttribute('aria-pressed', light ? 'true' : 'false');
+  }
   try{
-    new MutationObserver(syncPalette).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
-    if(document.body) new MutationObserver(syncPalette).observe(document.body, {attributes:true, attributeFilter:['class']});
+    new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});
   }catch(e){}
+  syncThemeAria();
   // Review-2 FIX10: publish the nav's real height so pages can place fixed
   // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
   var navEl = document.querySelector('.topnav');
@@ -37,13 +46,25 @@ document.addEventListener('DOMContentLoaded', function(){
   syncNavH();
   window.addEventListener('resize', syncNavH);
   var nb = document.getElementById('navBack');
-  if(nb) nb.onclick = function(){
+  if(nb){
     // Review server-misc: history.length counts other sites too — only trust
     // it when we actually arrived from within this app.
-    var ref = document.referrer;
-    var sameSite = false;
-    try{ sameSite = ref && new URL(ref).host === location.host; }catch(e){}
-    if(sameSite && history.length > 1) history.back();
-    else location.href = '/';
-  };
+    function cameFromApp(){
+      var ref = document.referrer;
+      try{ return !!ref && new URL(ref).host === location.host && history.length > 1; }catch(e){ return false; }
+    }
+    if(!cameFromApp()){
+      /* review-3: in a fresh tab "← Back" silently went to / — relabel it so
+         it never lies about what it does */
+      nb.textContent = '⌂ Graph';
+      nb.title = 'Go to the Graph home page';
+    }
+    nb.onclick = function(){
+      if(cameFromApp()) history.back();
+      else location.href = '/';
+    };
+  }
+  // review-3 phone nav: only .tn-links scrolls now — reveal the active link
+  var onLink = document.querySelector('.tn-link.on');
+  if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
 });

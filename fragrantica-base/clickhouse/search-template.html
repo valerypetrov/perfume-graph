@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Perfume search — Fragrantica base</title>
+<title>Perfume Search — Fragrantica Graph</title>
 <link rel="icon" href="/favicon.ico">
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--tip-bg:rgba(22,27,35,.96);--star:#e0b252;--bad:#c0564a;--sel:#e0b252;--sel-text:#241a05;--sel-border:#c99a3a}
@@ -281,7 +281,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
-    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
   </div>
 </nav>
 <div id="topbar">
@@ -1006,9 +1006,9 @@ function openDetail(id, isBack){
 function renderDetail(d){
   const p = d.p;
   const pyr = (p.flat_notes && p.flat_notes.length)
-    ? '<div class="pyr" style="grid-template-columns:1fr"><div class="col"><h4>Notes</h4>' + p.flat_notes.map(n => '<div>' + esc(n) + '</div>').join('') + '</div></div>'
+    ? '<div class="pyr" style="grid-template-columns:1fr"><div class="col"><h4>Notes</h4>' + p.flat_notes.map(n => '<div><a href="/note/' + encodeURIComponent(n) + '">' + esc(n) + '</a></div>').join('') + '</div></div>'
     : '<div class="pyr">' + [['Top', p.top_notes], ['Middle', p.middle_notes], ['Base', p.base_notes]].map(([t, ns]) =>
-        '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div>' + esc(n) + '</div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
+        '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div><a href="/note/' + encodeURIComponent(n) + '">' + esc(n) + '</a></div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
   const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
   const perf = (p.perfumers || []).map(x => '<span class="chip" data-pf="' + esc(x) + '" style="cursor:pointer" title="Open perfumer profile">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
   // "What people say" — community opinion phrases with vote bars (green pros / red cons)
