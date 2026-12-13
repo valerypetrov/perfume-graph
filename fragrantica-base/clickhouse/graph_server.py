@@ -98,6 +98,24 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground',
                 '/api/families', '/api/family_perfumes'}
 
 
+API_PASS_FILE = os.environ.get('PERFUME_API_PASS_FILE',
+                               os.path.expanduser('~/.perfume-graph/api.pass'))
+
+
+def _api_headers():
+    """Review-3: run as the dedicated loopback-only 'api' ClickHouse user
+    instead of the password-less default; fall back to default when the pass
+    file is absent so a fresh checkout still works."""
+    try:
+        with open(API_PASS_FILE, encoding='utf-8') as f:
+            pwd = f.read().strip()
+        if pwd:
+            return {'X-ClickHouse-User': 'api', 'X-ClickHouse-Key': pwd}
+    except OSError:
+        pass
+    return None
+
+
 def ch(sql):
     """Query ClickHouse over HTTP with a per-thread keep-alive connection.
 
@@ -112,9 +130,10 @@ def ch(sql):
         conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=300)
         _ch_local.conn = conn
     qs = '/?database=fragrantica&default_format=JSONEachRow&max_execution_time=300'
+    hdrs = _api_headers() or {}
     for attempt in (0, 1):
         try:
-            conn.request('POST', qs, body=sql.encode('utf-8'))
+            conn.request('POST', qs, body=sql.encode('utf-8'), headers=hdrs)
             r = conn.getresponse()
             out = r.read().decode('utf-8', 'replace')   # never split a multi-byte char
             if r.status != 200:

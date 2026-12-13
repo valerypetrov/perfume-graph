@@ -11,8 +11,18 @@ CFGDIR="${CLICKHOUSE_CFG_DIR:-$DIR/../../clickhouse-server}"
 USERS_XML="$CFGDIR/users.xml"
 [ -r "$PWFILE" ] || { echo "password file not readable: $PWFILE" >&2; exit 1; }
 [ -f "$CFGDIR/config.xml" ] || { echo "config dir not found: $CFGDIR" >&2; exit 1; }
-HASH=$(tr -d ' \t\r\n' < "$PWFILE" | shasum -a 256 | cut -d' ' -f1)
-sed "s|__PW_SHA256__|$HASH|" "$DIR/playground_users.xml.template" > "$USERS_XML.tmp"
+# Hash exactly like the server does (graph_server._pg_password): strip() the
+# file, keep inner whitespace. tr -d ' \t\r\n' used to eat inner spaces, so a
+# passphr**se with them could never authenticate (review-3).
+HASH=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read().strip()).hexdigest())' "$PWFILE")
+APIPW="${API_PASS_FILE:-$HOME/.perfume-graph/api.pass}"
+if [ ! -r "$APIPW" ]; then
+  umask 077; openssl rand -hex 32 > "$APIPW"
+  echo "generated $APIPW"
+fi
+APIHASH=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read().strip()).hexdigest())' "$APIPW")
+sed -e "s|__PW_SHA256__|$HASH|" -e "s|__API_PW_SHA256__|$APIHASH|" \
+  "$DIR/playground_users.xml.template" > "$USERS_XML.tmp"
 chmod 600 "$USERS_XML.tmp"
 mv "$USERS_XML.tmp" "$USERS_XML"
 clickhouse client --query "SYSTEM RELOAD CONFIG" >/dev/null

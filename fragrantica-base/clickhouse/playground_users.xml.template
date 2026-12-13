@@ -34,6 +34,12 @@
                 <query>GRANT SELECT ON fragrantica.perfume_opinions</query>
             </grants>
         </playground>
+        <api>
+            <password_sha256_hex>__API_PW_SHA256__</password_sha256_hex>
+            <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+        </api>
     </users>
     <quotas>
         <default></default>
