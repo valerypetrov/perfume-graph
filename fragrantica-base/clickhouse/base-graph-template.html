@@ -1680,6 +1680,7 @@ document.getElementById('q').addEventListener('keydown', e => {
 /* review-3: the graph search box had no suggestion dropdown — /api/suggest
    type=perfumes feeds it; picking a row runs the same lookup as Enter */
 (function initQsuggest(){
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;   // review-5 :66
   const qi = document.getElementById('q');
   const box = document.createElement('div');
   box.id = 'qSuggest';
@@ -2070,6 +2071,9 @@ function cloudIndexOf(id){
 function ensureById(id, cb, failCb){
   if(byId[id]){ if(cb) cb(); return true; }
   if(_idPending.has(id)) return false;
+  /* review-5 :66 — offline artifact: the dossier is live-only; the offline
+     banner already says so, don't fire a doomed file:///api/ fetch */
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
   _idPending.add(id);
   fetch('/api/perfume?id=' + encodeURIComponent(id))
     .then(r => r.ok ? r.json() : null)
@@ -3060,6 +3064,12 @@ function openFamOv(){
   }).catch(() => { list.innerHTML = '<div class="sub" style="padding:14px">failed to load families</div>'; });
 }
 function buildNoteChips(){
+  /* review-5 :66 — offline artifact: no note vocabulary to fetch, say so */
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
+    const el = document.getElementById('noteChips');
+    if(el) el.innerHTML = '<span style="color:var(--muted);font-size:12px">note filters need the live server</span>';
+    return;
+  }
   fetch('/api/notes').then(r => r.json()).then(list => {
     if(!Array.isArray(list) || !list.length) return;
     notesTopList = list;
@@ -3446,11 +3456,20 @@ try{
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
 // Cloud tab + corpus size come from /api/snapshot. In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
+/* review-5 :66 — offline artifact: label the live-only controls and skip
+   the status/snapshot probes that would hit file:///api/ */
+if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
+  var _lb = document.getElementById('luckyBtn');
+  if(_lb){ _lb.disabled = true; _lb.title = 'Random picks need the live server — the artifact embeds the graph only'; _lb.textContent = '🎲 Lucky (needs server)'; }
+  var _qi = document.getElementById('q');
+  if(_qi){ _qi.disabled = true; _qi.placeholder = 'Search needs the live server'; }
+} else {
 fetch('/api/snapshot').then(r => r.ok ? r.json() : null).then(d => {
   if(!d) return;
   document.getElementById('tabCloud').style.display = '';
   if(d.rows){ SNAP_ROWS = d.rows; buildSidebar(); }
 }).catch(() => {});
+}
 buildNoteChips();
 </script>
 </body>

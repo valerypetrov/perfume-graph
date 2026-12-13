@@ -137,6 +137,10 @@ tr.sel td{background:var(--row-sel)}
 .tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
 .tn-link:hover{color:var(--text);background:var(--panel2)}
 .tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
+/* review-5 :20 — scroll cue: fade the strip's trailing edge while more tabs
+   sit off-screen (the scrollbar itself is hidden on phones) */
+.tn-links.hasMore{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);
+                  mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
 .tn-right{margin-left:auto;display:flex;gap:7px;align-items:center}
 .tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
   border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
@@ -188,6 +192,10 @@ var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фуж
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
 var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
+/* review-5 :66 — the standalone artifact opens from disk: live-only features
+   (status, cloud, dossiers, refresh) get labelled instead of firing doomed
+   file:///api/ fetches */
+var PG_OFFLINE = location.protocol === 'file:';
 /* review-3 feature 2: pipeline-status banner — an empty core table (the
    fix-first-1 failure mode) or an offline pipeline shows site-wide instead
    of being discovered through mysteriously empty pages */
@@ -204,13 +212,80 @@ function checkStatus(d){
     if(bad.length) msg = 'Empty data table' + (bad.length > 1 ? 's' : '') + ': ' +
       bad.join(', ') + ' — run the pipeline (import.sh).';
   }
-  if(!msg) return;
-  var b = document.createElement('div');
-  b.setAttribute('role', 'alert');
-  b.style.cssText = 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
-    'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center';
-  b.textContent = '⚠ ' + msg;
-  document.body.insertBefore(b, document.body.firstChild);
+  /* review-5 :68 — data age is part of trust: a calm note with the scrape
+     date, age in days, pack date and partiality, not just pipeline liveness */
+  var ageTxt = '';
+  var ageD = d.last_scrape || d.snapshot;
+  if(ageD && d.ok !== false && !msg){
+    var t = Date.parse(ageD.length === 10 ? ageD + 'T00:00:00Z' : String(ageD).replace(' ', 'T') + 'Z');
+    if(isFinite(t)){
+      var days = Math.floor((Date.now() - t) / 86400000);
+      if(days >= 30){
+        var partial = !!(d.snapshot_rows && d.tables && d.tables.fragrances &&
+                         d.snapshot_rows < d.tables.fragrances);
+        ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
+                 ' days old' + (partial ? ' and partial' : '') +
+                 '; recent releases may be missing.' +
+                 (d.pack && d.pack.snapshot ? ' Static pack: ' + d.pack.snapshot + '.' : '');
+      }
+    }
+  }
+  if(msg || ageTxt){
+    var b = document.createElement('div');
+    b.setAttribute('role', msg ? 'alert' : 'status');
+    b.style.cssText = msg
+      ? 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
+        'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center'
+      : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
+        'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
+    b.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    document.body.insertBefore(b, document.body.firstChild);
+  }
+}
+/* review-5 :20 — clipboard blocked over plain HTTP: show the URL in a
+   selectable, focused field instead of a bare "Copy failed" */
+function showUrlField(url){
+  var ov = document.createElement('div');
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', 'Copy this link');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);' +
+    'display:flex;align-items:center;justify-content:center;padding:16px';
+  var box = document.createElement('div');
+  box.style.cssText = 'background:var(--panel);border:1px solid var(--border);border-radius:12px;' +
+    'padding:16px;max-width:520px;width:100%';
+  var p = document.createElement('div');
+  p.textContent = 'Clipboard unavailable — copy this link:';
+  p.style.cssText = 'font:13px/1.4 -apple-system,sans-serif;color:var(--text);margin-bottom:8px';
+  var inp = document.createElement('input');
+  inp.value = url; inp.readOnly = true;
+  inp.style.cssText = 'width:100%;box-sizing:border-box;background:var(--panel2);' +
+    'border:1px solid var(--border);color:var(--text);border-radius:8px;padding:8px;' +
+    'font:12px/1.4 ui-monospace,monospace';
+  var row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  function mkBtn(label, fn){
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);' +
+      'border-radius:7px;padding:6px 12px;cursor:pointer;font-size:12.5px';
+    b.onclick = fn;
+    row.appendChild(b);
+    return b;
+  }
+  mkBtn('Select all', function(){ inp.focus(); inp.select(); });
+  var closer = mkBtn('Close', function(){ close(); });
+  function close(){
+    document.removeEventListener('keydown', onKey);
+    ov.remove();
+    var sb = document.getElementById('shareBtn');
+    if(sb) sb.focus();
+  }
+  function onKey(e){ if(e.key === 'Escape') close(); }
+  document.addEventListener('keydown', onKey);
+  ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
+  box.appendChild(p); box.appendChild(inp); box.appendChild(row);
+  ov.appendChild(box); document.body.appendChild(ov);
+  inp.focus(); inp.select();
 }
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
@@ -275,8 +350,60 @@ document.addEventListener('DOMContentLoaded', function(){
   // review-3 phone nav: only .tn-links scrolls now — reveal the active link
   var onLink = document.querySelector('.tn-link.on');
   if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
+  /* review-5 :20 — mark the active page for AT, and fade the link strip's
+     edge while more tabs sit off-screen (the strip hides its scrollbar) */
+  document.querySelectorAll('.tn-link.on').forEach(function(a){ a.setAttribute('aria-current', 'page'); });
+  var tl = document.querySelector('.tn-links');
+  if(tl){
+    function navCue(){ tl.classList.toggle('hasMore', tl.scrollWidth - tl.clientWidth - tl.scrollLeft > 4); }
+    navCue();
+    tl.addEventListener('scroll', navCue, {passive: true});
+    window.addEventListener('resize', navCue);
+  }
+  /* review-5 :20 — one Share action on every page; when the clipboard is
+     unavailable (plain HTTP) the URL shows in a selectable field */
+  if(!document.getElementById('shareBtn')){
+    var sb = document.createElement('button');
+    sb.className = 'tn-btn'; sb.id = 'shareBtn';
+    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.textContent = '🔗 Share';
+    var tr = document.querySelector('.tn-right');
+    if(tr) tr.appendChild(sb);
+  }
+  var sbtn = document.getElementById('shareBtn');
+  if(sbtn && !sbtn._pgShare){
+    sbtn._pgShare = true;
+    sbtn.onclick = function(){
+      var btn = this;
+      try{ if(typeof writeHashNow === 'function') writeHashNow(); }catch(e){}
+      var url = location.href;
+      var done = function(ok){
+        btn.textContent = ok ? '✓ Copied' : 'Copy failed';
+        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.textContent = '🔗 Share'; }, 1600);
+        if(!ok) showUrlField(url);
+      };
+      var fallback = function(){
+        try{
+          var ta = document.createElement('textarea');
+          ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand('copy'); ta.remove(); done(ok);
+        }catch(e){ done(false); }
+      };
+      if(navigator.clipboard && navigator.clipboard.writeText)
+        navigator.clipboard.writeText(url).then(function(){ done(true); }, fallback);
+      else fallback();
+    };
+  }
   // review-3 feature 2: /api/status check, cached 10 min per tab session
   try{
+    if(PG_OFFLINE){
+      var ob = document.createElement('div');
+      ob.setAttribute('role', 'status');
+      ob.style.cssText = 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
+        'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
+      ob.textContent = 'ℹ Offline artifact — embedded data only; live status, cloud, dossiers and refresh need the server.';
+      document.body.insertBefore(ob, document.body.firstChild);
+    } else {
     var _sc = null;
     try{ _sc = JSON.parse(sessionStorage.getItem('pgStatus') || 'null'); }catch(e){}
     if(_sc && _sc.ts && Date.now() - _sc.ts < 600000) checkStatus(_sc.data);
@@ -284,6 +411,7 @@ document.addEventListener('DOMContentLoaded', function(){
       try{ sessionStorage.setItem('pgStatus', JSON.stringify({ts: Date.now(), data: d})); }catch(e){}
       checkStatus(d);
     }).catch(function(){});
+    }
   }catch(e){}
 });</script>
 </head>
@@ -1838,6 +1966,7 @@ document.getElementById('q').addEventListener('keydown', e => {
 /* review-3: the graph search box had no suggestion dropdown — /api/suggest
    type=perfumes feeds it; picking a row runs the same lookup as Enter */
 (function initQsuggest(){
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;   // review-5 :66
   const qi = document.getElementById('q');
   const box = document.createElement('div');
   box.id = 'qSuggest';
@@ -2228,6 +2357,9 @@ function cloudIndexOf(id){
 function ensureById(id, cb, failCb){
   if(byId[id]){ if(cb) cb(); return true; }
   if(_idPending.has(id)) return false;
+  /* review-5 :66 — offline artifact: the dossier is live-only; the offline
+     banner already says so, don't fire a doomed file:///api/ fetch */
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
   _idPending.add(id);
   fetch('/api/perfume?id=' + encodeURIComponent(id))
     .then(r => r.ok ? r.json() : null)
@@ -3218,6 +3350,12 @@ function openFamOv(){
   }).catch(() => { list.innerHTML = '<div class="sub" style="padding:14px">failed to load families</div>'; });
 }
 function buildNoteChips(){
+  /* review-5 :66 — offline artifact: no note vocabulary to fetch, say so */
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
+    const el = document.getElementById('noteChips');
+    if(el) el.innerHTML = '<span style="color:var(--muted);font-size:12px">note filters need the live server</span>';
+    return;
+  }
   fetch('/api/notes').then(r => r.json()).then(list => {
     if(!Array.isArray(list) || !list.length) return;
     notesTopList = list;
@@ -3583,25 +3721,8 @@ window.addEventListener('hashchange', () => {
   setView('graph');
   _sig = stateSig(); _prevSel = null;
 });
-document.getElementById('shareBtn').onclick = function(){
-  writeHashNow();
-  const btn = this;
-  const done = ok => {
-    btn.textContent = ok ? '✓ Copied' : 'Copy failed';
-    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔗 Share'; }, 1600);
-  };
-  const fallback = () => {
-    try{
-      const ta = document.createElement('textarea');
-      ta.value = location.href; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      const ok = document.execCommand('copy'); ta.remove(); done(ok);
-    }catch(e){ done(false); }
-  };
-  if(navigator.clipboard && navigator.clipboard.writeText)
-    navigator.clipboard.writeText(location.href).then(() => done(true), fallback);
-  else fallback();
-};
+// shareBtn: handled by shared/pg.js (review-5 :20 — one implementation,
+// with the selectable-URL fallback for plain-HTTP clipboard failures)
 
 // ---------- init ----------
 const _fromUrl = readGraphHash();          // URL state (review #1) wins over defaults
@@ -3621,11 +3742,20 @@ try{
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
 // Cloud tab + corpus size come from /api/snapshot. In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
+/* review-5 :66 — offline artifact: label the live-only controls and skip
+   the status/snapshot probes that would hit file:///api/ */
+if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
+  var _lb = document.getElementById('luckyBtn');
+  if(_lb){ _lb.disabled = true; _lb.title = 'Random picks need the live server — the artifact embeds the graph only'; _lb.textContent = '🎲 Lucky (needs server)'; }
+  var _qi = document.getElementById('q');
+  if(_qi){ _qi.disabled = true; _qi.placeholder = 'Search needs the live server'; }
+} else {
 fetch('/api/snapshot').then(r => r.ok ? r.json() : null).then(d => {
   if(!d) return;
   document.getElementById('tabCloud').style.display = '';
   if(d.rows){ SNAP_ROWS = d.rows; buildSidebar(); }
 }).catch(() => {});
+}
 buildNoteChips();
 </script>
 </body>

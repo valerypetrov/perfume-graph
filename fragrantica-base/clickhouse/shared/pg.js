@@ -11,6 +11,10 @@ var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фуж
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
 var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
+/* review-5 :66 — the standalone artifact opens from disk: live-only features
+   (status, cloud, dossiers, refresh) get labelled instead of firing doomed
+   file:///api/ fetches */
+var PG_OFFLINE = location.protocol === 'file:';
 /* review-3 feature 2: pipeline-status banner — an empty core table (the
    fix-first-1 failure mode) or an offline pipeline shows site-wide instead
    of being discovered through mysteriously empty pages */
@@ -211,6 +215,14 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   // review-3 feature 2: /api/status check, cached 10 min per tab session
   try{
+    if(PG_OFFLINE){
+      var ob = document.createElement('div');
+      ob.setAttribute('role', 'status');
+      ob.style.cssText = 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
+        'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
+      ob.textContent = 'ℹ Offline artifact — embedded data only; live status, cloud, dossiers and refresh need the server.';
+      document.body.insertBefore(ob, document.body.firstChild);
+    } else {
     var _sc = null;
     try{ _sc = JSON.parse(sessionStorage.getItem('pgStatus') || 'null'); }catch(e){}
     if(_sc && _sc.ts && Date.now() - _sc.ts < 600000) checkStatus(_sc.data);
@@ -218,5 +230,6 @@ document.addEventListener('DOMContentLoaded', function(){
       try{ sessionStorage.setItem('pgStatus', JSON.stringify({ts: Date.now(), data: d})); }catch(e){}
       checkStatus(d);
     }).catch(function(){});
+    }
   }catch(e){}
 });
