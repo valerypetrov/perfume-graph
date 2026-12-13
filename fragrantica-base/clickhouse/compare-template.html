@@ -95,7 +95,7 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
 </nav>
 <header>
   <h1>⚖ House vs House</h1>
-  <span class="sub" id="sub">compare up to 4 houses: releases, direction mix, signature notes, similar houses</span>
+  <span class="sub" id="sub">compare up to six houses: releases, direction mix, signature notes, similar houses</span>
 </header>
 <main>
   <div id="err"></div>
@@ -181,8 +181,11 @@ function readBrands(){
 }
 function syncURL(brands){
   try{
-    history.replaceState(null, '', brands.length
-      ? '/compare?brands=' + encodeURIComponent(brands.join(',')) : '/compare');
+    /* review-5 :50 — repeated brands= params: a brand name containing a
+       comma survives the round trip (old comma-joined links still parse —
+       the reader comma-splits every value too) */
+    var q = brands.map(function(b){ return 'brands=' + encodeURIComponent(b); }).join('&');
+    history.replaceState(null, '', brands.length ? '/compare?' + q : '/compare');
   }catch(e){}
 }
 function decLabel(d){ return d + 's'; }
@@ -206,8 +209,12 @@ function renderHouse(h, simList, gMax, gMin){
     '<div class="dirRow"><span class="nm" title="' + esc(x.d) + '">' + esc(DIR_EN[x.d] || x.d) + '</span>' +
     '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirVar(x.d) + '"></span></span>' +
     '<span class="ct">' + x.pct + '% · ' + x.c + '</span></div>').join('');
+  /* review-5 :50 — sample size beside each signature note (the mention
+     count behind the share), same muted-number language as the note chips */
   var sigHtml = h.sigNotes.map(x =>
-    '<div class="sigRow"><span class="nm">' + esc(x.note) + '</span>' +
+    '<div class="sigRow"><span class="nm">' + esc(x.note) +
+    ' <span style="opacity:.55;font-weight:400;font-size:11px" title="sample size: ' + x.c +
+    ' mentions of this note in this house">' + (x.c >= 1000 ? (x.c/1000).toFixed(1) + 'k' : x.c) + '</span></span>' +
     '<span class="sh">' + x.share + '%</span>' +
     '<span class="lf" title="share vs the whole corpus">×' + x.lift + '</span></div>').join('') ||
     '<div class="hint">no note stands out enough</div>';
@@ -272,7 +279,13 @@ function run(){
     .then(d => {
       loading.style.display = 'none';
       grid.innerHTML = '';
-      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared';
+      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared' +
+        (rows().length > 6 ? ' — the comparison caps at six houses' : '');
+      /* review-5 :50 — say why nothing rendered instead of an empty grid */
+      if(!(d.houses || []).length){
+        errBox.textContent = 'Nothing to compare: none of these names resolved to a house in the corpus. Check the spelling, or replace a column with a similar house.';
+        errBox.style.display = 'block';
+      }
       // review-4 #6: columns follow the INPUT order (the server returns them
       // sorted so the set-keyed response cache stays order-independent)
       var hs = (d.houses || []).slice();
@@ -310,18 +323,52 @@ function run(){
 }
 (function init(){
   buildCtrls();
-  var m = location.search.match(/[?&]brands=([^&]*)/);
-  var brands;
-  try{
-    // review-4 #6: decodeURIComponent leaves "+" alone ("Tom+Ford" was
-    // never found), and a truncated %E0%A4 sequence threw URIError and
-    // blanked the page — form-decode the plus and catch malformed input
-    brands = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).split(',')
-                 .map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 6)
-               : ['Chanel', 'Dior'];   // the review's example pair — useful first paint
-  }catch(e){ brands = ['Chanel', 'Dior']; }
+  var raw = [];
+  /* review-5 :50 — accept repeated brands= params (old comma-joined links
+     still parse: every value is comma-split too) */
+  var mm, re = /[?&]brands=([^&]*)/g;
+  while((mm = re.exec(location.search))){
+    try{ raw = raw.concat(decodeURIComponent(mm[1].replace(/\+/g, ' ')).split(',')); }catch(e){}
+  }
+  var seen = {}, brands = [];
+  raw.map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(b){
+    var k = b.toLowerCase();          // review-5 :50 — dedupe canonical
+    if(seen[k]) return;               // names: ?brands=Chanel,Chanel used
+    seen[k] = 1; brands.push(b);      // to build two identical columns
+  });
+  /* review-4 #6: decodeURIComponent leaves "+" alone ("Tom+Ford" was
+     never found), and a truncated %E0%A4 sequence threw URIError */
+  if(!brands.length) brands = ['Chanel', 'Dior'];   // the review's example pair — useful first paint
   setInputs(brands);
   run();
+  /* review-5 :50 — save or share the exact order: the URL shares it, a
+     local view reopens it */
+  var ctrlStyle = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px';
+  var saveBtn = document.createElement('button');
+  saveBtn.type = 'button'; saveBtn.textContent = '💾 Save view'; saveBtn.style.cssText = ctrlStyle;
+  var savedSel = document.createElement('select');
+  savedSel.style.cssText = ctrlStyle; savedSel.title = 'Saved comparison views';
+  function savedViews(){ try{ return JSON.parse(localStorage.getItem('pgCompareViews') || '[]'); }catch(e){ return []; } }
+  function refreshSaved(){
+    var vs = savedViews();
+    savedSel.innerHTML = '<option value="">saved views…</option>' + vs.map(function(v, i){
+      return '<option value="' + i + '">' + esc(v.name) + '</option>'; }).join('');
+    savedSel.style.display = vs.length ? '' : 'none';
+  }
+  saveBtn.onclick = function(){
+    var bs = readBrands();
+    if(!bs.length) return;
+    var vs = savedViews().filter(function(v){ return v.name !== bs.join(' vs '); });
+    vs.unshift({name: bs.join(' vs '), brands: bs});
+    try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs.slice(0, 12))); }catch(e){}
+    refreshSaved();
+  };
+  savedSel.onchange = function(){
+    var vs = savedViews(), i = +savedSel.value;
+    if(vs[i]){ setInputs(vs[i].brands); run(); }
+  };
+  ctrlRow.appendChild(saveBtn); ctrlRow.appendChild(savedSel);
+  refreshSaved();
 })();
 (function(){
   var tb = document.getElementById('themeBtn');
