@@ -1719,9 +1719,17 @@ def build_note_page(name):
         "SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
         " WHERE year >= 1900 AND year <= 2027 GROUP BY d"))
     totm = {r['d']: r['n'] for r in tot}
-    decades = [{'d': r['d'], 'n': r['n'], 'tot': totm.get(r['d'], 0),
-                'pct': round(100.0 * r['n'] / totm[r['d']], 2) if totm.get(r['d']) else 0}
-               for r in dec]
+    # review-3: empty decades were dropped (the axis jumped 1950 → 1970) —
+    # fill the span with zero-share decades
+    decm = {r['d']: r for r in dec}
+    decades = []
+    if dec:
+        d0, d1 = min(decm), max(decm)
+        for d in range(d0, d1 + 10, 10):
+            r = decm.get(d)
+            decades.append({'d': d, 'n': r['n'] if r else 0,
+                            'tot': totm.get(d, 0),
+                            'pct': round(100.0 * r['n'] / totm[d], 2) if r and totm.get(d) else 0})
     top = ch(f"SELECT id, brand, name, ifNull(year,0) AS year, rating_avg AS rating,"
              f" ifNull(rating_votes,0) AS votes, ifNull(want,0) AS want, url"
              f" FROM fragrances WHERE arrayExists(x -> x = {h}, {_NOTE_ARR})"

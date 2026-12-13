@@ -115,8 +115,10 @@ svg text{fill:var(--muted);font-size:11px}
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fail(msg){ $('loading').style.display = 'none'; $('err').style.display = 'block';
-    $('err').textContent = msg; }
-  function searchUrl(p){ return '/search?q=' + encodeURIComponent(p); }
+    $('err').textContent = msg;
+    /* review-3: on an unknown note the header stayed "…" and "loading…" */
+    $('nTitle').textContent = '🌸 Note';
+    $('nSub').textContent = '—'; }
 
   fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
     return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
@@ -143,19 +145,34 @@ svg text{fill:var(--muted);font-size:11px}
       return '<div class="stat"><div class="v">' + esc(s[1]) + '</div><div class="k">' + esc(s[0]) + '</div></div>';
     }).join('');
     // decade share chart (SVG bars, % of decade launches)
-    var W = 460, H = 170, pad = 26, ds = d.decades.filter(function(x){ return x.tot > 0; });
+    var W = 460, H = 170, pad = 30, ds = d.decades.filter(function(x){ return x.tot > 0; });
     if(ds.length){
       var maxP = Math.max.apply(null, ds.map(function(x){ return x.pct; })) || 1;
+      /* review-3: y-axis with clean % steps (there was none), 4-digit decade
+         labels (2-digit "00 10 … 90 00 10 20" read ambiguously across eras)
+         and thousands separators in the tooltips */
+      var rawStep = maxP / 4;
+      var step = [1, 2, 2.5, 5, 10, 15, 20, 25, 50].filter(function(v){ return v >= rawStep; })[0] || 100;
+      var top = step * 4;
       var bw = (W - pad * 2) / ds.length;
       var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img">';
+      for(var g = 0; g <= 4; g++){
+        var gy = H - 24 - (H - 44) * (g * step) / top;
+        svg += '<line x1="' + pad + '" y1="' + gy.toFixed(1) + '" x2="' + (W - pad) +
+               '" y2="' + gy.toFixed(1) + '" stroke="var(--border)" stroke-width="0.6"/>';
+        svg += '<text x="' + (pad - 4) + '" y="' + (gy + 3).toFixed(1) +
+               '" text-anchor="end">' + (g * step) + '%</text>';
+      }
       ds.forEach(function(x, i){
-        var h = Math.max(1, (H - 44) * x.pct / maxP);
+        var h = Math.max(1, (H - 44) * x.pct / top);
         var bx = pad + i * bw, by = H - 24 - h;
         svg += '<rect class="bar" x="' + (bx + 2).toFixed(1) + '" y="' + by.toFixed(1) +
                '" width="' + (bw - 4).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2"><title>' +
-               esc(x.d + 's: ' + x.pct + '% of ' + x.tot + ' launches (' + x.n + ')') + '</title></rect>';
-        svg += '<text x="' + (bx + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' +
-               String(x.d).slice(2) + '</text>';
+               esc(x.d + 's: ' + x.pct + '% of ' + x.tot.toLocaleString() + ' launches (' +
+               x.n.toLocaleString() + ')') + '</title></rect>';
+        if(bw >= 28 || i % 2 === 0)
+          svg += '<text x="' + (bx + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' +
+                 x.d + '</text>';
         if(i === ds.length - 1 || bw > 34)
           svg += '<text x="' + (bx + bw / 2).toFixed(1) + '" y="' + (by - 4).toFixed(1) +
                  '" text-anchor="middle">' + x.pct + '</text>';
@@ -169,10 +186,12 @@ svg text{fill:var(--muted);font-size:11px}
              '<span class="cnt">' + p.c + '</span>' +
              (p.lift >= 1.15 ? '<span class="lift">×' + p.lift + '</span>' : '') + '</a>';
     }).join('') || '<span class="hint">no companions found</span>';
-    // top perfumes table
+    // top perfumes table — review-3: deep links (/search#/p/<id>) instead of
+    // text search ("La Vie Est Belle" gave 33 hits); brand is a link now
     $('topTable').querySelector('tbody').innerHTML = d.top.map(function(p){
-      return '<tr><td><span class="pname"><a href="' + searchUrl(p.brand + ' ' + p.name) + '">' +
-             esc(p.name) + '</a></span><br><span class="pbrand">' + esc(p.brand) + '</span></td>' +
+      return '<tr><td><span class="pname"><a href="/search#/p/' + p.id + '">' +
+             esc(p.name) + '</a></span><br><span class="pbrand"><a href="/brand/' +
+             encodeURIComponent(p.brand) + '">' + esc(p.brand) + '</a></span></td>' +
              '<td class="num">' + (p.year || '–') + '</td>' +
              '<td class="num">' + (p.rating != null ? p.rating.toFixed(2) : '–') + '</td>' +
              '<td class="num">' + p.votes.toLocaleString() + '</td>' +
