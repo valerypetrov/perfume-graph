@@ -461,11 +461,11 @@ function gradRow(m){
 }
 /* review-3 ff6: DOM swatches emit var(--dir-*) instead of baked hex, so a
    theme flip recolors legends/chips without re-rendering; the canvas keeps
-   hex from DIR_COLOR, which syncPalette() refreshes from the same vars */
-const DIR_VAR = {'восточный':'--dir-oriental','цветочный':'--dir-floral','фужерный':'--dir-fougere','древесный':'--dir-woody','гурманский':'--dir-gourmand','кожаный':'--dir-leather','шипр':'--dir-chypre','свежий':'--dir-fresh','другое':'--dir-other'};
-const GEN_VAR = {female:'--fem', male:'--male', unisex:'--unisex'};
-const dirVar = d => `var(${DIR_VAR[d] || '--dir-other'}, #646d7d)`;
-const genVar = g => `var(${GEN_VAR[g] || '--dir-other'}, #646d7d)`;
+   hex from DIR_COLOR, which syncPalette() refreshes from the same vars.
+   review-4 #8: dirVar()/genVar() now live in shared/pg.js — the local
+   const copies here collided with pg.js's function declarations (V8:
+   "Identifier 'dirVar' has already been declared") and killed the whole
+   graph script in real browsers */
 function buildLegend(vis){
   const html = [];
   const cnt = {}; vis.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
@@ -3294,7 +3294,10 @@ function applyGraphHashToUI(){
   if(state.selected != null){
     const ti = state.trail.indexOf(state.selected);
     state.trail = ti >= 0 ? state.trail.slice(0, ti + 1) : [state.selected];
-  } else state.trail = [];
+  }
+  // review-4: a trail-only shared link (no sel=) keeps its crumbs — the bar
+  // renders and clicking a crumb selects it; the old else-clause silently
+  // dropped them (state.trail = [] whenever selected was null)
   if(_hashHops && state.selected != null){        // restore the 1–2-hop mode from the link
     hoodHops = _hashHops;
     state.hoodHl = computeHoodHL(state.selected, hoodHops);
