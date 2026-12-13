@@ -102,6 +102,21 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <div id="ntChart"></div>
     <div class="legend" id="ntLegend"></div>
   </div>
+  <!-- review-3 feature 7: rising & fading notes, ranked automatically -->
+  <div class="card" id="shiftCard" style="display:none">
+    <h2>Rising &amp; fading notes</h2>
+    <div class="hint" id="shiftHint"></div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">
+      <div style="flex:1;min-width:240px">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">▲ Rising</div>
+        <div id="shiftUp"></div>
+      </div>
+      <div style="flex:1;min-width:240px">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">▼ Fading</div>
+        <div id="shiftDown"></div>
+      </div>
+    </div>
+  </div>
   <div id="decadeGrid">
     <div class="card" id="accCard" style="display:none">
       <h2 id="accTitle">Top accords</h2>
@@ -165,7 +180,7 @@ function renderLaunches(){
   });
   s += '</svg>';
   $('launchChart').innerHTML = s;
-  const pick = g => { const dec = g.dataset.d; SEL = +dec; render();
+  const pick = g => { const dec = g.dataset.d; SEL = +dec; TL_YEAR = null; render();
     /* review-3: render() replaced the focused bar — focus dropped to <body> */
     const nb = $('launchChart').querySelector('.bar[data-d="' + dec + '"]');
     if(nb) nb.focus({preventScroll:true});
@@ -211,11 +226,16 @@ function renderDecade(){
     `<div class="accRow"><span class="nm" title="${esc(a[0])}">${esc(a[0])}</span>` +
     `<span class="tr"><span class="fl" style="width:${Math.round(100 * a[1] / max)}%"></span></span>` +
     `<span class="ct">${fmt(a[1])}</span></div>`).join('');
-  $('notTitle').textContent = 'Notable launches — ' + d.decade + 's';
-  $('notList').innerHTML = d.notable.map(n =>
+  $('notTitle').textContent = TL_YEAR != null ? 'Notable launches — ' + TL_YEAR
+                                              : 'Notable launches — ' + d.decade + 's';
+  const nots = TL_YEAR != null ? d.notable.filter(n => n.year === TL_YEAR) : d.notable;
+  $('notList').innerHTML =
+    (nots.length ? nots : d.notable).map(n =>
     `<a class="notable" href="/search#/p/${n.id}">` +
     `<span class="nm">${esc(n.brand)} — <b>${esc(n.name)}</b> <span style="color:var(--muted)">(${n.year})</span></span>` +
-    `<span class="mt">${n.rating != null ? '★ ' + (+n.rating).toFixed(2) + ' · ' : ''}${fmt(n.votes)} votes</span></a>`).join('');
+    `<span class="mt">${n.rating != null ? '★ ' + (+n.rating).toFixed(2) + ' · ' : ''}${fmt(n.votes)} votes</span></a>`).join('') +
+    (TL_YEAR != null && !nots.length
+      ? `<div class="hint">no notable launches recorded for ${TL_YEAR} — showing the whole ${d.decade}s instead</div>` : '');
   $('accCard').style.display = $('notCard').style.display = '';
 }
 
@@ -258,11 +278,15 @@ let NT_MORE = false, NT_DATA = null;
 /* review-3: the selected decade and notes weren't shareable — keep them in
    the hash; TL_* hold the pre-load values read from it */
 let TL_DEC = null, TL_NOTES = null;
+/* review-3 feature 7: year drill-down — /timeline?y=2024 focuses the decade
+   and narrows the notable list to that year */
+let TL_YEAR = null;
 function tlSyncHash(){
   try{
     const p = new URLSearchParams();
     if(SEL != null) p.set('dec', String(SEL));
     if(NT_SEL.length) p.set('notes', NT_SEL.join(','));
+    if(TL_YEAR != null) p.set('y', String(TL_YEAR));
     const h = '#/?' + p.toString();
     if(location.hash !== h) history.replaceState(null, '', h);
   }catch(e){}
@@ -274,6 +298,8 @@ function tlReadHash(){
     const p = new URLSearchParams(m[1]);
     const dec = parseInt(p.get('dec'), 10);
     if(!isNaN(dec)) TL_DEC = dec;
+    const y = parseInt(p.get('y'), 10);
+    if(y >= 1900 && y <= 2100) TL_YEAR = y;
     const notes = (p.get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
     if(notes.length) TL_NOTES = notes.slice(0, 8);
   }catch(e){}
@@ -398,6 +424,26 @@ fetch('/api/timeline').then(r => {
   $('err').style.display = 'block';
   $('err').textContent = 'failed to load timeline: ' + (e.message || e);
 });
+
+/* review-3 feature 7: rising & fading notes — automatic ranking by the change
+   in each note's share of launches per decade (server: /api/note_shifts) */
+function loadShifts(){
+  fetch('/api/note_shifts').then(r => r.json()).then(d => {
+    if(!d || !d.ready) return;
+    $('shiftCard').style.display = '';
+    $('shiftHint').textContent = 'change in share of launches, ' + d.d0 + 's → ' + d.d1 +
+      's (notes on 100+ launches) — click a note for its page';
+    const row = x =>
+      '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:13px">' +
+      '<a href="/note/' + encodeURIComponent(x.note) + '">' + esc(x.note) + '</a>' +
+      '<span style="color:var(--muted);white-space:nowrap">' + x.s0.toFixed(1) + '% → ' + x.s1.toFixed(1) + '% · ' +
+      '<b style="color:' + (x.d >= 0 ? 'var(--up, #4caf7d)' : 'var(--down, #e07a5f)') + '">' +
+      (x.d >= 0 ? '+' : '') + x.d.toFixed(1) + ' pp</b></span></div>';
+    $('shiftUp').innerHTML = d.rising.map(row).join('');
+    $('shiftDown').innerHTML = d.fading.map(row).join('');
+  }).catch(() => {});
+}
+loadShifts();
 
 /* review-3: trend colours are hardcoded hex — re-render on theme toggle so
    the light-theme palette applies (CSS-var charts update themselves) */

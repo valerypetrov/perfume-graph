@@ -91,6 +91,7 @@ GENDER_IDX = {'female': 0, 'male': 1, 'unisex': 2}
 _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground',
                 '/api/search', '/api/result_stats', '/api/facets', '/api/suggest',
                 '/api/perfume', '/api/timeline', '/api/analytics', '/api/note_trend',
+                '/api/note_shifts',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
                 '/api/lookup', '/api/notes', '/api/note',
@@ -1099,10 +1100,20 @@ def search_clauses(p):
     # perfumers stays table-qualified: the SEARCH_COLS output alias of the same name shadows the Array column in WHERE (CH Code 43).
     # values arrive pre-split (_raw_list_params / repeated params) — one
     # decoded comma inside a value is part of the name, not a separator
+    # review-3 feature 3: nvar=1 adds "include variants" matching for notes
+    nvar = (p.get('nvar') or ['0'])[0] == '1'
     for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'fragrances.perfumers')):
         vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
         if vals:
-            w.append(f"hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
+            clauses = ["hasAny(" + arr + ", [" + ','.join(_hl(v) for v in vals) + "])"]
+            if nvar and key == 'notes':
+                # 5-char stem: Vanilla → Vanille / Vanila / Madagascar Vanilla;
+                # short names (Oud, Rose) stay exact to avoid false positives
+                for v in vals:
+                    if len(v) >= 5:
+                        clauses.append("arrayExists(n -> positionCaseInsensitive(n, "
+                                       + _hl(v[:5]) + ") > 0, " + arr + ")")
+            w.append('(' + ' OR '.join(clauses) + ')')
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
         w.append("brand IN (" + ','.join(_hl(v) for v in bvals) + ")")
@@ -1986,6 +1997,45 @@ def build_csv(p):
 
 
 # ---- corpus timeline (E-backlog) ----
+def build_note_shifts():
+    """Review-3 feature 7: rank notes by the change in their share of launches
+    per decade, automatically. Share is normalised per decade (notes of that
+    decade's note-listing launches), so a growing catalogue cannot fake a
+    decline; the last two decades with data are compared, volume-filtered."""
+    try:
+        counts = ch("SELECT n AS note, intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+                    " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
+                    " WHERE year IS NOT NULL AND year >= 1900 AND length(n) > 2"
+                    " GROUP BY n, d")
+        tots = ch("SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+                  " WHERE year IS NOT NULL AND year >= 1900"
+                  " AND length(arrayConcat(top_notes, middle_notes, base_notes, flat_notes)) > 0"
+                  " GROUP BY d")
+    except Exception as e:
+        return {'ready': False, 'reason': str(e)[:200]}
+    tot = {r['d']: r['c'] for r in tots}
+    decs = sorted(tot)
+    if len(decs) < 2:
+        return {'ready': False, 'reason': 'need at least two decades with data'}
+    d1, d0 = decs[-1], decs[-2]
+    per = {}
+    for r in counts:
+        per.setdefault(r['note'], {})[r['d']] = r['c']
+    out = []
+    for note, m in per.items():
+        n_tot = sum(m.values())
+        if n_tot < 100 or not tot.get(d0) or not tot.get(d1):
+            continue
+        s0 = 100.0 * m.get(d0, 0) / tot[d0]
+        s1 = 100.0 * m.get(d1, 0) / tot[d1]
+        out.append({'note': note, 's0': round(s0, 2), 's1': round(s1, 2),
+                    'd': round(s1 - s0, 2), 'n': n_tot})
+    out.sort(key=lambda x: -x['d'])
+    return {'ready': True, 'd0': d0, 'd1': d1,
+            'rising': out[:10],
+            'fading': sorted(out, key=lambda x: x['d'])[:10]}
+
+
 def build_timeline():
     """Launches per decade + direction mix + top accords + notable releases."""
     dec = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
@@ -2639,6 +2689,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/timeline':
                 self._send(200, json.dumps(cached('timeline', build_timeline),
                                            ensure_ascii=False))
+            elif path == '/api/note_shifts':
+                # review-3 feature 7: automatic rising/fading note ranking
+                self._send(200, json.dumps(
+                    cached('noteshifts', build_note_shifts), ensure_ascii=False))
             elif path == '/api/note_trend':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 raw = (qs.get('notes') or [''])[0]

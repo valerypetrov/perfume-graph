@@ -322,6 +322,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       <label>Price value<input id="mpv" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
     </div></div>
     <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
+      <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
       <div class="sugwrap"><input class="sugin" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="accords"><div class="fhead">Accords<button class="fclear" title="Clear">clear</button></div>
@@ -375,11 +376,11 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-           xnotes:[], xaccords:[], xsay:'', sortUser:false};
+           xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-  xnotes:[], xaccords:[], xsay:'', sortUser:false}); }
+  xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -444,7 +445,7 @@ function fixLoadedImgs(root){
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
   ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say',
-  xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay',
+  xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay', nvar:'nvar',
   family:'family', collection:'collection'};
 const DEFAULTS = {mv:'100', sort:'rating'};
 /* review-3: the hash the current search state reflects — var (hoisted) so
@@ -468,6 +469,9 @@ function syncHash(){
   const h = '#/?' + p.toString();
   if(location.hash !== h) history.replaceState(null, '', h);
   _appliedHash = location.hash;
+  /* review-3 feature 3: the variants switch only means something while notes
+     are selected — syncHash runs after every filter change */
+  const nl = $('nvarLab'); if(nl) nl.style.display = F.notes.length ? 'flex' : 'none';
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
@@ -530,6 +534,9 @@ function applyStateToUI(){
   $('sort').value = F.sort;
   $('mv').value = F.mv;
   for(const id of NUM_KEYS) $(id).value = F[id] || '';
+  /* review-3 feature 3: variants switch state + visibility */
+  const nck = $('nvarCk'); if(nck) nck.checked = F.nvar === '1';
+  const nl = $('nvarLab'); if(nl) nl.style.display = F.notes.length ? 'flex' : 'none';
   renderStaticChips();
   $('xsayIn').value = F.xsay.indexOf(':') >= 0 ? F.xsay.slice(F.xsay.indexOf(':') + 1) : F.xsay;
   $('xsayKind').value = F.xsay.indexOf('pros:') === 0 ? 'pros' : 'cons';
@@ -550,6 +557,7 @@ function params(){
   if(F.xsay) p.set('xsay', F.xsay);
   if(F.family) p.set('family', F.family);
   if(F.collection) p.set('collection', F.collection);
+  if(F.nvar) p.set('nvar', F.nvar);
   for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
   p.set('sort', F.sort);
   p.set('limit', LIMIT);
@@ -894,6 +902,8 @@ $('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUse
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
 }
+/* review-3 feature 3: "include variants" — Vanilla also matches Vanille/Vanila */
+$('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1' : ''; syncHash(); doSearch(true); });
 /* ---------- exclude-phrase input (review #3) ---------- */
 function renderXsay(){
   const box = $('chXsay');

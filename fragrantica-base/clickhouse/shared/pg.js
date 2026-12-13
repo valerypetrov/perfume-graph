@@ -11,6 +11,30 @@ var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фуж
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
 var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
+/* review-3 feature 2: pipeline-status banner — an empty core table (the
+   fix-first-1 failure mode) or an offline pipeline shows site-wide instead
+   of being discovered through mysteriously empty pages */
+function checkStatus(d){
+  if(!d) return;
+  var msg = '';
+  if(d.ok === false){
+    msg = 'Data pipeline offline — pages may show stale or empty data.';
+  }else{
+    var bad = [];
+    ['fragrances', 'perfume_opinions', 'scent_families'].forEach(function(t){
+      if(!d.tables || !d.tables[t]) bad.push(t);
+    });
+    if(bad.length) msg = 'Empty data table' + (bad.length > 1 ? 's' : '') + ': ' +
+      bad.join(', ') + ' — run the pipeline (import.sh).';
+  }
+  if(!msg) return;
+  var b = document.createElement('div');
+  b.setAttribute('role', 'alert');
+  b.style.cssText = 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
+    'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center';
+  b.textContent = '⚠ ' + msg;
+  document.body.insertBefore(b, document.body.firstChild);
+}
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
 var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
@@ -67,4 +91,14 @@ document.addEventListener('DOMContentLoaded', function(){
   // review-3 phone nav: only .tn-links scrolls now — reveal the active link
   var onLink = document.querySelector('.tn-link.on');
   if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
+  // review-3 feature 2: /api/status check, cached 10 min per tab session
+  try{
+    var _sc = null;
+    try{ _sc = JSON.parse(sessionStorage.getItem('pgStatus') || 'null'); }catch(e){}
+    if(_sc && _sc.ts && Date.now() - _sc.ts < 600000) checkStatus(_sc.data);
+    else fetch('/api/status').then(function(r){ return r.json(); }).then(function(d){
+      try{ sessionStorage.setItem('pgStatus', JSON.stringify({ts: Date.now(), data: d})); }catch(e){}
+      checkStatus(d);
+    }).catch(function(){});
+  }catch(e){}
 });
