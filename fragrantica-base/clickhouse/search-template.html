@@ -251,7 +251,11 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   #cmpTray{left:8px;right:8px;transform:none;max-width:none;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
   #cmpTray .slot{max-width:55vw;flex:none}
 }
-@media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}}
+@media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}
+  /* review-4 #3: the full-width bottle box painted over ☆ ⚖ × and ← back —
+     lift the buttons above it and push the head below the button row */
+  .dhead{padding-top:40px}
+  #dBack,#dWatch,#dCmp,#dClose{z-index:3}}
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
@@ -632,7 +636,7 @@ function cardHtml(p){
     '<div class="cinfo">' +
       '<div class="cbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
       '<div class="cname">' + esc(p.name) + '</div>' +
-      '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
+      '<div class="cmeta"><span class="dot" style="background:' + dirVar(p.dir) + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
       '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
         (p.rstd >= 1.4 ? ' <span class="divisive" style="font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
@@ -1066,7 +1070,7 @@ function renderDetail(d){
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
     '<div class="dname">' + esc(p.name) + '</div>' +
     '<div class="dbadges">' +
-      '<span class="badge"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '"></span>' + esc(DIR_EN[p.dir] || p.dir) + '</span>' +
+      '<span class="badge"><span class="dot" style="background:' + dirVar(p.dir) + '"></span>' + esc(DIR_EN[p.dir] || p.dir) + '</span>' +
       (p.year ? '<span class="badge">' + p.year + '</span>' : '') +
       '<span class="badge">' + esc(GENDER_EN[p.gender] || p.gender) + '</span>' +
       (p.collection ? '<span class="badge">' + esc(p.collection) + '</span>' : '') +

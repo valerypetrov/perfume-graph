@@ -37,9 +37,18 @@ ORDER BY (id);
 
 ALTER TABLE fragrantica.fragrance_snapshots DELETE WHERE snapshot_date = today();
 
+-- review-4 pipeline: date by the data's own scrape date (the server's
+-- _snap_tag uses toDate(max(scraped_at))); dating the same scrape by
+-- today() added an identical second snapshot the diff reported as
+-- "ready, 0 changes". Skip when that date is already captured — a re-run
+-- over the same scrape is then a no-op.
 INSERT INTO fragrantica.fragrance_snapshots
   (snapshot_date, id, brand, name, direction, year, gender,
    rating_avg, rating_votes, want, have, had, popularity)
-SELECT today(), id, brand, name, toString(direction), year, toString(gender),
-       rating_avg, rating_votes, want, have, had, popularity
-FROM fragrantica.fragrances FINAL;
+SELECT toDate(max(scraped_at)), id, brand, name, toString(direction), year,
+       toString(gender), rating_avg, rating_votes, want, have, had, popularity
+FROM fragrantica.fragrances FINAL
+WHERE (SELECT count() FROM fragrantica.fragrances) > 0
+  AND (SELECT count() FROM fragrantica.fragrance_snapshots
+       WHERE snapshot_date = (SELECT toDate(max(scraped_at))
+                              FROM fragrantica.fragrances)) = 0;

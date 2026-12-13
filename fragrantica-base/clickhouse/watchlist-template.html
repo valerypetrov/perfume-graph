@@ -48,6 +48,9 @@ padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .stbtn:hover{border-color:var(--accent);color:var(--accent)}
 .stbtn.on{border-color:var(--accent);color:var(--accent);background:var(--panel2);font-weight:600}
 .wltools{float:right;display:inline-flex;gap:6px}
+/* review-4 #3: .wltools floats inside the h2 — without containment the h2
+   collapses and the table renders ~96px wide on phones */
+.card h2{display:flow-root}
 .wchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none;margin:0 6px 6px 0}
 .wchip .x{color:var(--muted);cursor:pointer;font-weight:700}
@@ -186,7 +189,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      (want flag → want, stars → have) so nothing is lost on migration. */
   var ST_KEYS = ['have', 'want', 'tried'];
   function itemStatus(it){
-    return it.status || (it.want ? 'want' : ((it.stars || 0) > 0 ? 'have' : ''));
+    /* review-4 #7: '' means "explicitly cleared by the user" — the legacy
+       stars/want derive must NOT relight Have after clearing; null/absent
+       means "never touched" and still derives for legacy imports */
+    if(it.status === '') return '';
+    if(it.status) return it.status;
+    return (it.want ? 'want' : ((it.stars || 0) > 0 ? 'have' : ''));
   }
   function statusHtml(it){
     var st = itemStatus(it);
@@ -237,19 +245,29 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     $('feedCard').style.display = 'block';
     $('feedChips').innerHTML = '<span class="hint">loading…</span>';
     var out = [], done = 0;
+    var perItem = [];
     items.forEach(function(it){
       fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
         var rows = (d.dupes || []).concat((d.reminds || []).slice(0, 4));
+        var lst = [];
         rows.forEach(function(p){
           /* review-3: the feed claims "cross-brand" but listed Creed relations
              under Absolu Aventus — skip same-brand rows */
-          if(!p || seen[p.id] || p.id === it.id || out.length >= 24) return;
+          if(!p || seen[p.id] || p.id === it.id) return;
           if(String(p.brand || '').trim().toLowerCase() === String(it.brand || '').trim().toLowerCase()) return;
           seen[p.id] = 1;
-          out.push({id: p.id, brand: p.brand, name: p.name, via: it.name});
+          lst.push({id: p.id, brand: p.brand, name: p.name, via: it.name});
         });
+        perItem.push(lst);
       }).catch(function(){}).then(function(){
         if(++done === items.length){
+          /* review-4 #7: round-robin across the sources — first-to-fetch
+             first-filled showed 24 of 24 chips "via Sauvage" */
+          var maxLen = 0;
+          perItem.forEach(function(l){ if(l.length > maxLen) maxLen = l.length; });
+          for(var rr = 0; rr < maxLen && out.length < 24; rr++)
+            for(var pi = 0; pi < perItem.length && out.length < 24; pi++)
+              if(rr < perItem[pi].length) out.push(perItem[pi][rr]);
           $('feedChips').innerHTML = out.length ? out.map(function(p){
             return '<span class="wchip"><a href="' + detailUrl(p.id) + '">' +
                    esc(p.name) + '</a><span class="cnt" style="color:var(--muted);font-size:11px">via ' +
@@ -291,7 +309,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       var idS = parseInt(t.parentElement.getAttribute('data-id'), 10);
       var k = t.dataset.k;
       mutate(idS, function(it){
-        it.status = itemStatus(it) === k ? null : k;
+        it.status = itemStatus(it) === k ? '' : k;
         it.want = it.status === 'want';   // keep the legacy flag in sync
       }, 'status');
       return;
@@ -302,7 +320,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       render(); return; }
     if(t.classList.contains('x') && t.dataset.id){
       var id2 = parseInt(t.dataset.id, 10);
-      mutate(id2, function(it){ it.want = false; it.status = null; }, 'status'); return; }
+      mutate(id2, function(it){ it.want = false; it.status = ''; }, 'status'); return; }
     if(t.classList.contains('addb') && t.dataset.id){
       var idA = parseInt(t.dataset.id, 10);
       var lst = load();
@@ -392,17 +410,19 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       ids[x.id] = 1; added++;
       var it = {id: x.id, brand: x.brand || '', name: x.name || '', year: x.year || null,
                 rating: x.rating != null ? x.rating : null, stars: x.stars || 0,
-                want: !!x.want, status: x.status || null, added: x.added || Date.now()};
+                want: !!x.want, status: (x.status != null ? x.status : null),
+                added: x.added || Date.now()};
       list.unshift(it);
       if(!it.name || !it.brand) need.push(it);
     });
     save(list); render();
     function doneMsg(){
-      $('addMsg').textContent = srcLabel + ' ' + added + ' item(s)';
+      $('addMsg').textContent = srcLabel + ' ' + added + ' item(s)' +
+        (dropped ? ' — ' + dropped + ' not found in the corpus' : '');
       buildForYou(load()); buildDiff(load());
     }
     if(!need.length){ doneMsg(); return; }
-    var doneN = 0;
+    var doneN = 0, dropped = 0;
     need.forEach(function(it){
       fetch('/api/perfume?id=' + it.id).then(function(r){ if(!r.ok) throw new Error('404'); return r.json(); })
       .then(function(d){
@@ -417,6 +437,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       }).catch(function(){
         /* review-3: an id that resolves to nothing (bad share link, deleted
            perfume) is dropped instead of leaving an empty row */
+        dropped++;
         save(load().filter(function(x){ return x.id !== it.id; }));
       }).then(function(){
         if(++doneN === need.length){ render(); doneMsg(); }
@@ -478,7 +499,14 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      hidden until a second snapshot exists (the endpoint reports ready=false) */
   function buildDiff(list){
     fetch('/api/snapshot_diff').then(function(r){ return r.json(); }).then(function(d){
-      if(!d || !d.ready || !list.length) return;
+      if(!d || !list.length) return;
+      if(!d.ready){
+        /* review-4 #7: say WHY the diff is empty instead of hiding the card */
+        $('diffCard').style.display = 'block';
+        $('diffHint').textContent = 'Needs a second snapshot — the diff compares two scrape dates and only one exists so far. It fills in automatically once a new snapshot is captured.';
+        $('diffChips').innerHTML = '';
+        return;
+      }
       var byId = {}; list.forEach(function(it){ byId[it.id] = it; });
       var hits = [];
       (d.new || []).forEach(function(p){ if(byId[p.id]) hits.push({p: p, what: 'new on Fragrantica'}); });
@@ -502,6 +530,18 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported');
     }
   }catch(e){}
+
+  /* review-4 #7: a #ids= link pasted while /watchlist is ALREADY open fires
+     hashchange — the init copy above only runs once, so listen too */
+  window.addEventListener('hashchange', function(){
+    try{
+      var _m2 = /#ids=([\d,]+)/.exec(location.hash || '');
+      if(!_m2) return;
+      var _ids2 = _m2[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
+      history.replaceState(null, '', location.pathname + location.search);
+      mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported');
+    }catch(e){}
+  });
 
   render();
   refreshRatings(load());

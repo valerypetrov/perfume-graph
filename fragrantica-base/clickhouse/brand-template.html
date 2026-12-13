@@ -206,9 +206,9 @@ function load(){
         `<a class="chip" href="/note/${encodeURIComponent(x.n)}" title="Open the ${esc(x.n)} note page" style="padding:5px 9px">↗</a>`).join('');
       $('sigCard').style.display = '';
     }
-    mixChart($('dirChart'), d.dirs, r => dirColor(r.d), r => DIR_EN[r.d] || r.d);
+    mixChart($('dirChart'), d.dirs, r => dirVar(r.d), r => DIR_EN[r.d] || r.d);
     if((d.dirs || []).length) $('dirCard').style.display = '';
-    mixChart($('genChart'), d.genders, r => GENDER_COLOR[r.g] || '#6b7280', r => GENDER_EN[r.g] || r.g);
+    mixChart($('genChart'), d.genders, r => genVar(r.g), r => GENDER_EN[r.g] || r.g);
     if((d.genders || []).length) $('genCard').style.display = '';
     if(d.accords && d.accords.length){
       $('accChips').innerHTML = d.accords.map(x =>
@@ -233,7 +233,7 @@ function load(){
           `<td class="num">${p.year || '—'}</td>` +
           `<td class="num">${p.rating != null ? (+p.rating).toFixed(2) : '—'}</td>` +
           `<td class="num">${fmt(p.rvotes)}</td>` +
-          `<td><span class="dot" style="background:${dirColor(p.dir || '')}"></span> ${esc(DIR_EN[p.dir] || p.dir || '—')}</td></tr>`).join('');
+          `<td><span class="dot" style="background:${dirVar(p.dir || '')}"></span> ${esc(DIR_EN[p.dir] || p.dir || '—')}</td></tr>`).join('');
       $('perfCard').style.display = '';
     }
   }).catch(fail);

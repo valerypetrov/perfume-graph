@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Review-3 feature 10: snapshot-time static pack.
+"""Review-3 feature 10: snapshot-time static pack (review-4 #1 rework).
 
-Writes the graph page's DATA payload and the cloud blob to immutable
-per-snapshot files under pack/ (cloud-<snap>.bin.gz, force-<snap>.json.gz,
-manifest.json). The graph server serves them with `immutable` cache headers
-when the pack matches the live snapshot — a restart then never re-queries
-ClickHouse for the two heaviest blobs, and browsers keep them forever.
+Writes the graph page's DATA payload and the cloud blob under pack/ with
+CONTENT-HASH file names (cloud-<snap>-<hash12>.bin.gz,
+force-<snap>-<hash12>.json.gz) plus manifest.json pointing at the current
+pair. The graph server serves the files it names; the force DATA carries
+cloudUrl so browsers cache the hashed cloud file and never the bare
+/api/cloud URL (which the server sends as no-cache + ETag).
 
-Same-day reruns are safe: a file is rewritten only when its content hash
-changed. Older snapshots' files are pruned (latest 3 kept). Run from
-import.sh after capture_snapshot.sql, with ClickHouse up.
+Same-day reruns are safe and cheap: unchanged content keeps its name (the
+hash is IN the name), so an immutable browser cache stays valid; changed
+content gets a NEW name instead of rewriting an immutable one. Prune drops
+files the current manifest does not reference. Run from import.sh after
+capture_snapshot.sql, with ClickHouse up.
 """
 import glob
 import gzip
@@ -21,7 +24,6 @@ import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.join(BASE, 'pack')
-KEEP = 3   # snapshots whose pack files stay on disk
 
 
 def write_if_changed(path, raw):
@@ -39,11 +41,11 @@ def write_if_changed(path, raw):
 
 
 def prune(current):
-    """Keep the newest KEEP snapshots' pack files; drop the rest."""
-    snaps = sorted({os.path.basename(p).split('-', 1)[1].rsplit('.', 2)[0]
-                    for p in glob.glob(os.path.join(PACK, '*.gz'))}, reverse=True)
-    for s in snaps[KEEP:]:
-        for p in glob.glob(os.path.join(PACK, '*-' + s + '.*')):
+    """Drop pack files the current manifest does not reference. Content-hashed
+    names mean a rewritten file gets a NEW name, so anything unreferenced is
+    dead weight (review-4 #1)."""
+    for p in glob.glob(os.path.join(PACK, '*.gz')):
+        if os.path.basename(p) not in current:
             os.remove(p)
             print('pack: pruned ' + os.path.basename(p))
 
@@ -57,23 +59,32 @@ def main():
         return 1
     os.makedirs(PACK, exist_ok=True)
     t0 = time.time()
-    # identical recipes to the server's live builders => byte-identical blobs
-    # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
-    force_raw = json.dumps(gs.build_force(), ensure_ascii=False,
-                           separators=(',', ':')).encode('utf-8')
+    # cloud first: the force payload's cloudUrl must name the content-hashed
+    # cloud file (review-4 #1), so the hash has to exist before force is built
     _etag, cloud_raw = gs.get_cloud_gz()   # the exact bytes /api/cloud serves
     framed_len = len(gzip.decompress(cloud_raw))
+    cloud_name = 'cloud-%s-%s.bin.gz' % (snap,
+                                         hashlib.sha256(cloud_raw).hexdigest()[:12])
+    # identical recipes to the server's live builders => byte-identical blobs
+    # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
+    force_payload = gs.build_force()
+    force_payload['cloudUrl'] = '/static/' + cloud_name
+    force_raw = json.dumps(force_payload, ensure_ascii=False,
+                           separators=(',', ':')).encode('utf-8')
+    force_name = 'force-%s-%s.json.gz' % (snap,
+                                          hashlib.sha256(force_raw).hexdigest()[:12])
     files = {}
     for name, raw, uncompressed in (
-            ('force-%s.json.gz' % snap, gzip.compress(force_raw, 9, mtime=0), len(force_raw)),
-            ('cloud-%s.bin.gz' % snap, cloud_raw, framed_len)):
+            (cloud_name, cloud_raw, framed_len),
+            (force_name, gzip.compress(force_raw, 9, mtime=0), len(force_raw))):
         changed, digest = write_if_changed(os.path.join(PACK, name), raw)
         files[name] = {'sha256': digest, 'bytes': len(raw), 'uncompressed': uncompressed}
         print(('pack: wrote  ' if changed else 'pack: unchanged ') + name)
-    manifest = {'snapshot': snap, 'written': int(time.time()), 'files': files}
+    manifest = {'snapshot': snap, 'written': int(time.time()),
+                'cloud': cloud_name, 'force': force_name, 'files': files}
     write_if_changed(os.path.join(PACK, 'manifest.json'),
                      json.dumps(manifest, indent=1).encode('utf-8'))
-    prune(snap)
+    prune(files)
     print('pack: snapshot %s done in %.1fs' % (snap, time.time() - t0))
     return 0
 

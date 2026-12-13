@@ -112,7 +112,6 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
 'use strict';
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-var DIRS = ['oriental','floral','fougere','woody','gourmand','leather','chypre','fresh','other'];
 var ctrlRow = document.getElementById('ctrlRow');
 var grid = document.getElementById('houseGrid');
 var loading = document.getElementById('loading');
@@ -161,7 +160,12 @@ function buildCtrls(){
   addBtn = document.createElement('button');
   addBtn.className = 'btn'; addBtn.type = 'button'; addBtn.textContent = '+ Add house';
   addBtn.onclick = () => {
-    if(rows().length >= 4) return;
+    if(rows().length >= 6){
+      errBox.textContent = 'Six houses is the maximum — remove one first.';
+      errBox.style.display = 'block';
+      return;
+    }
+    errBox.style.display = 'none';
     var span = document.createElement('span');
     span.style.cssText = 'display:inline-flex;gap:8px;align-items:center';
     span.appendChild(makeInputRow(''));
@@ -173,7 +177,7 @@ function buildCtrls(){
   ctrlRow.appendChild(addBtn); ctrlRow.appendChild(runBtn);
 }
 function readBrands(){
-  return rows().map(i => i.value.trim()).filter(Boolean).slice(0, 4);
+  return rows().map(i => i.value.trim()).filter(Boolean).slice(0, 6);
 }
 function syncURL(brands){
   try{
@@ -181,23 +185,26 @@ function syncURL(brands){
       ? '/compare?brands=' + encodeURIComponent(brands.join(',')) : '/compare');
   }catch(e){}
 }
-function dirColor(d){
-  var key = DIRS.indexOf(d) >= 0 ? d : 'other';
-  return 'var(--dir-' + key + ')';
-}
 function decLabel(d){ return d + 's'; }
-function renderHouse(h, simList){
+function renderHouse(h, simList, gMax, gMin){
   var el = document.createElement('div');
   el.className = 'house';
   var bUrl = '/brand/' + encodeURIComponent(h.brand.trim());
-  var maxDec = Math.max(1, ...h.decades.map(x => x.c));
-  var decHtml = h.decades.map(x =>
-    '<div class="decRow"><span class="lb">' + decLabel(x.d) + '</span>' +
-    '<span class="tr"><span class="fl" style="width:' + Math.round(100 * x.c / maxDec) + '%"></span></span>' +
-    '<span class="ct">' + x.c + '</span></div>').join('');
+  // review-4 #6: one shared axis — every column scales by the GLOBAL max and
+  // draws the full decade range, so empty decades stay visible and columns
+  // of different houses can actually be compared
+  var byD = {};
+  h.decades.forEach(x => { byD[x.d] = x.c; });
+  var decHtml = '';
+  for(var d = gMin; d <= 2020; d += 10){
+    var dc = byD[d] || 0;
+    decHtml += '<div class="decRow"><span class="lb">' + decLabel(d) + '</span>' +
+      '<span class="tr"><span class="fl" style="width:' + Math.round(100 * dc / gMax) + '%"></span></span>' +
+      '<span class="ct">' + dc + '</span></div>';
+  }
   var dirHtml = h.dirs.map(x =>
-    '<div class="dirRow"><span class="nm" title="' + esc(x.d) + '">' + esc(x.d) + '</span>' +
-    '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirColor(x.d) + '"></span></span>' +
+    '<div class="dirRow"><span class="nm" title="' + esc(x.d) + '">' + esc(DIR_EN[x.d] || x.d) + '</span>' +
+    '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirVar(x.d) + '"></span></span>' +
     '<span class="ct">' + x.pct + '% · ' + x.c + '</span></div>').join('');
   var sigHtml = h.sigNotes.map(x =>
     '<div class="sigRow"><span class="nm">' + esc(x.note) + '</span>' +
@@ -220,9 +227,16 @@ function renderHouse(h, simList){
   el.querySelectorAll('.simChip').forEach(ch => {
     ch.onclick = () => {
       var bs = readBrands();
-      var i = bs.indexOf(h.brand);
-      if(i >= 0) bs[i] = ch.dataset.brand; else bs.push(ch.dataset.brand);
-      setInputs(bs.slice(0, 4));
+      // review-4 #6: fold-compare — the typed column ("creed") and the
+      // canonical response ("Creed") never matched, so chips appended
+      // instead of swapping; dedupe the target too
+      var i = -1;
+      for(var j = 0; j < bs.length; j++)
+        if(bs[j].toLowerCase() === h.brand.toLowerCase()){ i = j; break; }
+      var dup = bs.some(function(b){ return b.toLowerCase() === ch.dataset.brand.toLowerCase(); });
+      if(i >= 0) bs[i] = ch.dataset.brand;
+      else if(!dup) bs.push(ch.dataset.brand);
+      setInputs(bs.slice(0, 6));
       run();
     };
   });
@@ -258,14 +272,34 @@ function run(){
     .then(d => {
       loading.style.display = 'none';
       grid.innerHTML = '';
-      (d.houses || []).forEach(h => grid.appendChild(renderHouse(h, (d.similar || {})[h.brand])));
+      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared';
+      // review-4 #6: columns follow the INPUT order (the server returns them
+      // sorted so the set-keyed response cache stays order-independent)
+      var hs = (d.houses || []).slice();
+      hs.sort(function(a, b){
+        var ia = -1, ib = -1, j;
+        for(j = 0; j < brands.length; j++)
+          if(brands[j].toLowerCase() === a.brand.toLowerCase()){ ia = j; break; }
+        for(j = 0; j < brands.length; j++)
+          if(brands[j].toLowerCase() === b.brand.toLowerCase()){ ib = j; break; }
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      var gMax = 1, gMin = 2030;
+      hs.forEach(function(h){
+        (h.decades || []).forEach(function(x){
+          if(x.c > gMax) gMax = x.c;
+          if(x.d < gMin) gMin = x.d;
+        });
+        if(h.firstDecade && h.firstDecade < gMin) gMin = h.firstDecade;
+      });
+      if(gMin > 2020) gMin = 1900;
+      hs.forEach(h => grid.appendChild(renderHouse(h, (d.similar || {})[h.brand], gMax, gMin)));
       (d.missing || []).forEach(m => {
         var el = document.createElement('div');
         el.className = 'house';
         el.innerHTML = '<h2>' + esc(m) + '</h2><div class="missing">not found in the corpus — check the spelling</div>';
         grid.appendChild(el);
       });
-      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared';
       foot.textContent = 'Cosine pool: ' + (d.pool || 0) + ' houses with ≥ 30 launches · note profiles from top/middle/base/flat notes';
     })
     .catch(e => {
@@ -277,10 +311,29 @@ function run(){
 (function init(){
   buildCtrls();
   var m = location.search.match(/[?&]brands=([^&]*)/);
-  var brands = m ? decodeURIComponent(m[1]).split(',').map(s => s.trim()).filter(Boolean).slice(0, 4)
-                 : ['Chanel', 'Dior'];   // the review's example pair — useful first paint
+  var brands;
+  try{
+    // review-4 #6: decodeURIComponent leaves "+" alone ("Tom+Ford" was
+    // never found), and a truncated %E0%A4 sequence threw URIError and
+    // blanked the page — form-decode the plus and catch malformed input
+    brands = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).split(',')
+                 .map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 6)
+               : ['Chanel', 'Dior'];   // the review's example pair — useful first paint
+  }catch(e){ brands = ['Chanel', 'Dior']; }
   setInputs(brands);
   run();
+})();
+(function(){
+  var tb = document.getElementById('themeBtn');
+  if(!tb) return;
+  tb.addEventListener('click', function(){
+    // review-4 #6: the button existed but nothing toggled — compare uses
+    // the body.light class like timeline/analytics do
+    var light = document.body.classList.toggle('light');
+    try{ localStorage.setItem('pgTheme', light ? 'light' : 'dark'); }catch(e){}
+    tb.setAttribute('aria-pressed', light ? 'true' : 'false');
+    tb.textContent = light ? '☾' : '☀';
+  });
 })();
 </script>
 </body>

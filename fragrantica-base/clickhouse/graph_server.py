@@ -72,7 +72,9 @@ import subprocess
 import time
 import sys
 import os
+import secrets
 import threading
+import unicodedata
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -474,6 +476,43 @@ _NOT_FLAGGED = ("(ifNull(rating_votes,0) >= 1000 OR ifNull(rating_hist['5'],0) <
                 "+ifNull(rating_hist['4'],0)+ifNull(rating_hist['5'],0)))")
 
 
+# review-4 #4: ClickHouse lower()/positionCaseInsensitive() are ASCII-only —
+# "hermes" missed "Hermès", lower(brand) left "Ésika" unfolded. Fold
+# precomposed Latin accents (NFKD-derived; ligatures/ß skipped) so SQL
+# translate() and the Python token fold agree character-for-character.
+_FOLD_MAP = {}
+for _cp in range(0x00C0, 0x0250):
+    _ch = chr(_cp)
+    _dec = unicodedata.normalize('NFKD', _ch)
+    if len(_dec) > 1 and unicodedata.combining(_dec[-1]):
+        _base = ''.join(c for c in _dec if not unicodedata.combining(c))
+        if len(_base) == 1:
+            _FOLD_MAP[_ch] = _base
+_FOLD_SRC = ''.join(_FOLD_MAP)
+_FOLD_DST = ''.join(_FOLD_MAP[c] for c in _FOLD_SRC)
+# str.translate() keys are ORDNALS, not strings — a separate ordinal map
+_FOLD_PY = {ord(c): _FOLD_MAP[c] for c in _FOLD_SRC}
+# ClickHouse translate() demands ASCII from/to sets — the SQL side folds
+# with one replaceRegexpAll per base character. lowerUTF8() runs first, so
+# uppercase sources can never appear and stay out of the classes.
+_FOLD_GROUPS = {}
+for _c, _b in _FOLD_MAP.items():
+    if _c.lower() == _c:
+        _FOLD_GROUPS.setdefault(_b, [])
+        _FOLD_GROUPS[_b].append(_c)
+
+
+def _fold(t):
+    return t.translate(_FOLD_PY)
+
+
+def _fold_sql(col):
+    out = "lowerUTF8(%s)" % col
+    for _b, _chars in _FOLD_GROUPS.items():
+        out = "replaceRegexpAll(%s, %s, %s)" % (out, _hl('[' + ''.join(_chars) + ']'), _hl(_b))
+    return out
+
+
 def _make_favicon():
     """16x16 PNG: teal disc, pink centre — the app palette, no external asset."""
     rows = []
@@ -828,12 +867,18 @@ def lookup_perfume(q):
     toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
     if not toks:
         toks = [q.lower()[:40]]
-    conds = ' AND '.join("positionCaseInsensitive(concat(brand, ' ', name), %s) > 0" % _hl(t)
-                         for t in toks)
-    qh = _hl(' '.join(toks))
+    # review-4 #4: accent-folded UTF-8 matching; exact brand match ranks
+    # above token counts ("hermes" now finds Terre d'Hermès)
+    ftoks = [_fold(t) for t in toks]
+    qh = _hl(_fold(' '.join(ftoks)))
+    conds = ' AND '.join("positionCaseInsensitiveUTF8(%s, %s) > 0"
+                         % (_fold_sql("concat(brand, ' ', name)"), _hl(t))
+                         for t in ftoks)
     rows = ch("SELECT " + TOP_COLS + " FROM fragrances WHERE " + conds +
-              f" ORDER BY (lower(name) = {qh}) DESC, startsWith(lower(name), {qh}) DESC,"
-              f" (positionCaseInsensitive(name, {qh}) > 0) DESC,"
+              f" ORDER BY ({_fold_sql('brand')}) = {qh} DESC,"
+              f" ({_fold_sql('name')}) = {qh} DESC,"
+              f" startsWith({_fold_sql('name')}, {qh}) DESC,"
+              f" (positionCaseInsensitiveUTF8({_fold_sql('name')}, {qh}) > 0) DESC,"
               " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
     return {'nodes': [_node_row(r) for r in rows]}
 
@@ -1063,7 +1108,9 @@ SORT_SQL = {
     'longevity': _shrunk_col('longevity_avg', 'longevity_hist') + " DESC, id ASC",
     'sillage': _shrunk_col('sillage_avg', 'sillage_hist') + " DESC, id ASC",
     'price': _shrunk_col('price_value_avg', 'price_value_hist') + " DESC, id ASC",
-    'controversial': 'rstd DESC, votes DESC, id ASC',
+    'controversial': 'if(ifNull(rating_votes,0) >= 300, rstd, -1) DESC, votes DESC, id ASC',
+    # review-4 #5: a vote floor — 78-vote rstd outliers (SpongeBob for
+    # Girls) topped the sort before
 }
 
 
@@ -1115,9 +1162,11 @@ def search_clauses(p):
             # query instead of dropping the filter (q=香水 used to return all)
             toks = [q.lower()]
         for t in toks:
-            h = _hl(t)
-            w.append(f"(positionCaseInsensitive(brand, {h}) > 0 OR positionCaseInsensitive(name, {h}) > 0"
-                     f" OR arrayExists(x -> positionCaseInsensitive(x, {h}) > 0, {_NOTE_ARR}))")
+            # review-4 #4: accent-folded UTF-8 matching on all three fields
+            h = _hl(_fold(t))
+            w.append(f"(positionCaseInsensitiveUTF8({_fold_sql('brand')}, {h}) > 0"
+                     f" OR positionCaseInsensitiveUTF8({_fold_sql('name')}, {h}) > 0"
+                     f" OR arrayExists(x -> positionCaseInsensitiveUTF8({_fold_sql('x')}, {h}) > 0, {_NOTE_ARR}))")
     genders = [g for v in p.get('genders', []) for g in re.split(r'[,\s]+', v)
                if g in ('female', 'male', 'unisex')]
     if genders:
@@ -1336,19 +1385,20 @@ def build_facets():
 
 SUG_TPL = {
     'brands': "SELECT brand AS n, count() AS c FROM fragrances"
-              " WHERE positionCaseInsensitive(brand, {h}) > 0 GROUP BY brand ORDER BY c DESC LIMIT 8",
+              " WHERE positionCaseInsensitiveUTF8(" + _fold_sql('brand') + ", {h}) > 0"
+              " GROUP BY brand ORDER BY c DESC LIMIT 8",
     'notes': f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
-             f" ARRAY JOIN ns AS note WHERE positionCaseInsensitive(note, {{h}}) > 0"
+             f" ARRAY JOIN ns AS note WHERE positionCaseInsensitiveUTF8(" + _fold_sql('note') + ", {{h}}) > 0"
              f" GROUP BY note ORDER BY c DESC LIMIT 8",
     'accords': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, accords FROM fragrances)"
-               f" ARRAY JOIN accords AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
+               f" ARRAY JOIN accords AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {{h}}) > 0"
                f" GROUP BY x ORDER BY c DESC LIMIT 8",
     'perfumers': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
-                 f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitive(x, {{h}}) > 0"
+                 f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {{h}}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
     # review-3: the graph search box got a suggestion dropdown; it needs perfume names
     'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c FROM fragrances"
-                " WHERE positionCaseInsensitive(concat(brand, ' ', name), {h}) > 0"
+                " WHERE positionCaseInsensitiveUTF8(" + _fold_sql("concat(brand, ' ', name)") + ", {h}) > 0"
                 " GROUP BY n ORDER BY c DESC LIMIT 8",
 }
 # Exclude-facet aliases (review #3): same suggestion vocabulary, negated state key
@@ -1357,7 +1407,8 @@ SUG_TPL['xaccords'] = SUG_TPL['accords']
 
 
 def build_suggest(t, q):
-    return ch(SUG_TPL[t].format(h=_hl(q[:40])))
+    # review-4 #4: fold the query so accented/case variants stop caching []
+    return ch(SUG_TPL[t].format(h=_hl(_fold(q[:40]))))
 
 
 DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_norm AS family,
@@ -1401,7 +1452,7 @@ def build_perfume(pid):
         # (Khamrah Qahwa/Dukhan) outranked real dupes. Now: BOTH directions of
         # the "smells like" edge, up-votes strictly over down-votes, a different
         # brand, similar rating, and a real price-value margin (>= 0.3).
-        return ch(f"""
+        rows = ch(f"""
             SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
                    f.price_value_avg AS pv, s.up AS up, s.down AS down,
                    s.up + s.down AS v
@@ -1419,7 +1470,12 @@ def build_perfume(pid):
               AND abs(f.rating_avg - (SELECT rating_avg FROM fragrances WHERE id = {pid})) <= 0.2
               AND f.price_value_avg IS NOT NULL
               AND f.price_value_avg >= ifNull((SELECT price_value_avg FROM fragrances WHERE id = {pid}), 0) + 0.3
-            ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 24""")
+            ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 120""")
+        # review-4 #5: rank by Wilson confidence first, then price-value —
+        # price-value-first let a ▲21/▼19 edge top a ▲7,739 dupe (Aventus)
+        rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0),
+                                 -(r['pv'] or 0), r['id']))
+        return rows[:24]
 
     p = rows[0]
     cons_rows = opinions('cons')
@@ -1437,7 +1493,8 @@ def build_perfume(pid):
         low = (wts['1'] + wts['2']) / hv
         risk = {'votes': hv, 'rstd': round(rstd, 2), 'low_share': round(low, 3),
                 'safe': bool(hv >= 300 and rstd <= 0.95 and low <= 0.12),
-                'cons': [c['t'] for c in cons_rows if (c['u'] or 0) >= 3][:2]}
+                'cons': [c['t'] for c in cons_rows
+                         if (c['u'] or 0) >= 3 and (c['u'] or 0) > (c['d'] or 0)][:2]}
     p['risk'] = risk
     rem = carousel('reminds')
     dup = dupes()
@@ -1498,7 +1555,7 @@ def build_wear_today(season, daypart, genders, dirs):
         FROM fragrances
         WHERE {' AND '.join(w)} AND ({stot}) >= 300 AND ({dtot}) >= 50
           AND ifNull(seasons['{season}'],0) >= 30 AND ifNull(daypart['{daypart}'],0) >= 10
-          AND ifNull(daypart['{daypart}'],0) * 4 >= ({dtot})
+          AND ifNull(daypart['{daypart}'],0) * 2 >= ({dtot})
         ORDER BY {score} DESC, id ASC
         LIMIT 80""")
     out, per_brand = [], {}
@@ -1578,11 +1635,13 @@ def _catalog_note_counts():
     return {r['n']: r['c'] for r in rows}
 
 
-def _signature(notes, cat):
+def _signature(notes, cat, slice_tot=None):
     """Signature notes measured against the whole catalogue (review #10):
     lift = slice's share of note occurrences / catalogue's share — not raw
-    counts. Guard: >= 3 occurrences in the slice so tiny slices don't top it."""
-    tot = sum(x['c'] for x in notes) or 1
+    counts. Guard: >= 3 occurrences in the slice so tiny slices don't top it.
+    review-4 #5: slice_tot = the slice's WHOLE note occurrences — the old
+    top-40-only denominator inflated lifts (Chanel ×1.34)."""
+    tot = slice_tot or sum(x['c'] for x in notes) or 1
     cat_tot = sum(cat.values()) or 1
     out = []
     for x in notes:
@@ -1629,16 +1688,19 @@ def build_perfumer(name):
     accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
                  f" WHERE has(perfumers, {h})) ARRAY JOIN a AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 12")
-    notes40 = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-                 f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
-                 f" GROUP BY x ORDER BY c DESC LIMIT 40")
+    # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
+    notes_all = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+                   f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
+                   f" GROUP BY x ORDER BY c DESC")
+    slice_tot = sum(x['c'] for x in notes_all) or 1
+    notes40 = notes_all[:40]
     timeline = ch(f"SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
                   f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
     cat = cached('cat_notes', _catalog_note_counts)
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'accords': accords, 'notes': notes40[:10],
-            'signature': _signature(notes40, cat),
+            'signature': _signature(notes40, cat, slice_tot),
             'timeline': _fill_timeline(timeline), 'perfumes': rows}
 
 
@@ -1669,9 +1731,12 @@ def build_brand(name):
     perfumers = ch(f"SELECT x AS n, count() AS c FROM (SELECT perfumers AS ps FROM fragrances"
                    f" WHERE {w}) ARRAY JOIN ps AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC LIMIT 8")
-    notes40 = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-                 f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
-                 f" GROUP BY x ORDER BY c DESC LIMIT 40")
+    # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
+    notes_all = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
+                   f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
+                   f" GROUP BY x ORDER BY c DESC")
+    slice_tot = sum(x['c'] for x in notes_all) or 1
+    notes40 = notes_all[:40]
     accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
                  f" WHERE {w}) ARRAY JOIN a AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 12")
@@ -1684,19 +1749,21 @@ def build_brand(name):
     cat = cached('cat_notes', _catalog_note_counts)
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'perfumers': perfumers, 'notes': notes40[:12], 'accords': accords,
-            'signature': _signature(notes40, cat),
+            'signature': _signature(notes40, cat, slice_tot),
             'timeline': _fill_timeline(timeline), 'perfumes': rows}
 
 
 # ---- review-2 builders: occasion picker, 3-favourite recommendations,
 # ---- per-note dossiers -----------------------------------------------------
+# review-4 #5: word-bounded — bare substrings put "transports" (sPORT) in
+# Gym and "blend of dates" (DATE) in Date night
 OCC_ASPECTS = {
-    'office': ('office|work|business|professional|subtle enough|classroom|meeting',
-               'office|work|business'),
-    'date': ('date|romantic|seduct|intimat|night out|sexy|charm',
-             'date|romantic|seduct'),
-    'gym': ('gym|sport|workout|shower|sweat',
-            'gym|sport|workout'),
+    'office': (r'\\b(office|work|business|professional|classroom|meeting)s?\\b|\\bsubtle enough\\b',
+               r'\\b(office|work|business)s?\\b'),
+    'date': (r'\\b(date|romantic|night out|sexy|charm)s?\\b|\\b(seduct|intimat)',
+             r'\\b(date|romantic)s?\\b|\\b(seduct|intimat)'),
+    'gym': (r'\\b(gym|sport|workout|shower|sweat)s?\\b',
+            r'\\b(gym|sport|workout)s?\\b'),
 }
 
 
@@ -1764,10 +1831,12 @@ def build_recommend(ids):
           AND (s.id IN ({in_set}) OR s.similar_id IN ({in_set}))""")
     agg = {}
     for r in rows:
-        a = agg.setdefault(r['oid'], [0, 0, set()])
+        a = agg.setdefault(r['oid'], [0, 0, {}])
         a[0] += r['up']
         a[1] += r['down']
-        a[2].add(r['src'])
+        se = a[2].setdefault(r['src'], [0, 0])
+        se[0] += r['up']
+        se[1] += r['down']
     if not agg:
         return []
     oids = ','.join(map(str, list(agg)[:500]))
@@ -1777,13 +1846,18 @@ def build_recommend(ids):
         f" WHERE id IN ({oids}) AND {_TROLL_GATE} AND rating_avg IS NOT NULL"
         f"  AND ifNull(rating_votes,0) >= 20")}
     out = []
-    for oid, (up, down, srcs) in agg.items():
+    for oid, (up, down, srcmap) in agg.items():
         m = meta.get(oid)
         if not m:
             continue
         w = _wilson(up, down)
-        score = 100 * len(srcs) + 40 * w + math.log(1 + m['votes'])
-        out.append((score, oid, m, up, down, w, sorted(srcs)))
+        # review-4 #5: a source counts only when its own edge is agreed
+        # (up > down, up >= 10); score sums those edges' Wilson scores
+        qual = [(u, d) for u, d in srcmap.values() if u > d and u >= 10]
+        score = (100 * len(qual)
+                 + 40 * sum(_wilson(u, d) for u, d in qual)
+                 + math.log(1 + m['votes']))
+        out.append((score, oid, m, up, down, w, sorted(srcmap)))
     out.sort(key=lambda t: (-t[0], t[1]))
     return [{'id': m['id'], 'brand': m['brand'], 'name': m['name'], 'year': m['year'],
              'rating': round(m['rating'], 2), 'votes': m['votes'], 'up': up, 'down': down,
@@ -2032,7 +2106,9 @@ def build_note_shifts():
     decade's note-listing launches), so a growing catalogue cannot fake a
     decline; the last two decades with data are compared, volume-filtered."""
     try:
-        counts = ch("SELECT n AS note, intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+        # review-4 #5: count PERFUMES per note-decade, not occurrences (a
+        # perfume listing a note in three layers used to count three times)
+        counts = ch("SELECT n AS note, intDiv(year,10)*10 AS d, uniqExact(id) AS c FROM fragrances"
                     " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
                     " WHERE year IS NOT NULL AND year >= 1900 AND length(n) > 2"
                     " GROUP BY n, d")
@@ -2047,9 +2123,16 @@ def build_note_shifts():
     if len(decs) < 2:
         return {'ready': False, 'reason': 'need at least two decades with data'}
     d1, d0 = decs[-1], decs[-2]
+    # review-4 #5 / feature-1 seed: merge the dictionary's spelling variants
+    # (Cedarwood = Cedar, Vanille = Vanilla, Oud = Agarwood (Oud)) so a
+    # renamed note ranks as one note, not two opposing movers
+    merge = {'cedarwood': 'Cedar', 'vanille': 'Vanilla',
+             'oud': 'Agarwood (Oud)', 'agarwood': 'Agarwood (Oud)'}
     per = {}
     for r in counts:
-        per.setdefault(r['note'], {})[r['d']] = r['c']
+        canon = merge.get(r['note'].strip().lower(), r['note'])
+        dd = per.setdefault(canon, {})
+        dd[r['d']] = dd.get(r['d'], 0) + r['c']
     out = []
     for note, m in per.items():
         n_tot = sum(m.values())
@@ -2072,23 +2155,26 @@ def build_compare_houses(brands):
     profiles, so house size cannot dominate; pool = brands with >= 30
     launches). Brand names keep trailing spaces — canonical spellings are
     resolved case-insensitively and reported back."""
-    want = [b.strip()[:60] for b in brands if b.strip()][:4]
+    want = [b.strip()[:60] for b in brands if b.strip()][:6]
     if not want:
         return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0}
-    rows = ch("SELECT DISTINCT brand FROM fragrances WHERE lower(brand) IN (%s)"
-              % ', '.join(_hl(b.lower()) for b in want))
+    # review-4 #4: accent-folded UTF-8 matching — ASCII lower() left
+    # "Ésika" unfolded on both sides (É stays É), so Compare missed it
+    rows = ch("SELECT DISTINCT brand FROM fragrances WHERE %s IN (%s)"
+              % (_fold_sql('brand'),
+                 ', '.join(_hl(_fold(b.lower())) for b in want)))
     canon = {}
     for r in rows:
-        canon.setdefault(r['brand'].strip().lower(), r['brand'])
+        canon.setdefault(_fold(r['brand'].strip().lower()), r['brand'])
     # sorted: the response cache is keyed by the brand SET, so the column
     # order must not depend on which request computed it first
     found = []
     for b in want:
-        cb = canon.get(b.lower())
+        cb = canon.get(_fold(b.lower()))
         if cb:
             found.append(cb)
     found.sort()
-    missing = [b for b in want if b.lower() not in canon]
+    missing = [b for b in want if _fold(b.lower()) not in canon]
     if not found:
         return {'brands': [], 'missing': missing, 'houses': [], 'similar': {}, 'pool': 0}
     hf = ', '.join(_hl(b) for b in found)
@@ -2140,7 +2226,9 @@ def build_compare_houses(brands):
     similar = {}
     for b in found:
         sims = sorted(((cos(b, o), o) for o in vecs if o != b), reverse=True)
-        similar[b] = [{'brand': o, 'cos': round(c, 3)} for c, o in sims[:5]]
+        # review-4 #6: a ~0% cosine is noise (Clash → "Nankeji 0%") — hide
+        # anything under 5%; an empty list renders "no comparable houses"
+        similar[b] = [{'brand': o, 'cos': round(c, 3)} for c, o in sims[:5] if c >= 0.05]
     dmap, dirmap = {}, {}
     for r in decades:
         dmap.setdefault(r['brand'], []).append({'d': r['d'], 'c': r['c']})
@@ -2152,7 +2240,10 @@ def build_compare_houses(brands):
         t = sum(nb.values()) or 1
         sig = []
         for note, c in nb.items():
-            if c < 25:
+            # review-4 #6: the flat c<25 floor gave mid-size houses (MFK,
+            # Le Labo) zero signature notes — the >=1% share gate below is
+            # the real noise filter and it scales with house size
+            if c < 5:
                 continue
             g = gshare.get(note, 0.0)
             if g <= 0 or c / t < 0.01:
@@ -2291,6 +2382,7 @@ def build_analytics():
                          " " + _FIVE +
                          " FROM fragrances WHERE ifNull(rating_votes,0) BETWEEN 20 AND 400"
                          "  AND ifNull(rating_avg,0) >= 4.0 AND " + _TROLL_GATE +
+                         "  AND " + _NOT_FLAGGED +
                          "  AND brand NOT IN (SELECT brand FROM (SELECT brand,"
                          "   sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v FROM fragrances"
                          "   GROUP BY brand ORDER BY v DESC LIMIT 25))"
@@ -2388,24 +2480,82 @@ def _pack_manifest():
         mt = os.path.getmtime(p)
     except OSError:
         return None
-    if _pack_cache and _pack_cache[0] == mt:
+    now = time.time()
+    # review-4 #1: re-check the snapshot tag when the entry is older than 60 s
+    # too — a new snapshot without a rewritten manifest must not keep the old
+    # pack serving
+    if _pack_cache and _pack_cache[0] == mt and now - _pack_cache[2] < 60:
         return _pack_cache[1]
     try:
         m = json.load(open(p, encoding='utf-8'))
         ok = m.get('snapshot') == _snap_tag() and isinstance(m.get('files'), dict)
     except Exception:
         ok = False
-    _pack_cache = (mt, m if ok else None)
+    _pack_cache = (mt, m if ok else None, now)
     return _pack_cache[1]
+
+
+REFRESH_TOKEN_FILE = os.path.expanduser('~/.perfume-graph/refresh.token')
+
+
+def _do_refresh():
+    """Clear every server-side cache (audit-2 F6: the _force_cache reset needs
+    _force_lock so a refresh landing mid-build cannot be overwritten by the
+    building thread's stale write)."""
+    global _force_cache
+    with _cache_lock:
+        _agg_cache.clear()
+        _item_cache.clear()
+        _note_cache.clear()
+        _pg_schema_cache['v'] = None
+    with _force_lock:
+        _force_cache = None
+    return json.dumps({'ok': True})
+
+
+def _refresh_allowed(h):
+    """review-4 #9: refresh is pipeline-only. Behind tailscale serve / nginx
+    every client arrives as loopback, so trust X-Forwarded-For for the real
+    peer; proxied callers present the token from refresh.token (0600)."""
+    peer = h.client_address[0]
+    xff = h.headers.get('X-Forwarded-For') or ''
+    real = xff.split(',')[0].strip() if xff and peer in ('127.0.0.1', '::1') else peer
+    if real in ('127.0.0.1', '::1'):
+        return True
+    try:
+        with open(REFRESH_TOKEN_FILE, encoding='utf-8') as f:
+            tok = f.read().strip()
+    except OSError:
+        return False
+    given = h.headers.get('X-Refresh-Token') or ''
+    if not given:
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query)
+        given = (qs.get('token') or [''])[0]
+    return bool(tok) and tok == given
+
+
+def _ensure_refresh_token():
+    """Create the pipeline token at startup if missing (review-4 #9)."""
+    try:
+        os.makedirs(os.path.dirname(REFRESH_TOKEN_FILE), exist_ok=True)
+        if not os.path.exists(REFRESH_TOKEN_FILE):
+            with open(REFRESH_TOKEN_FILE, 'w', encoding='utf-8') as f:
+                f.write(secrets.token_hex(16))
+            os.chmod(REFRESH_TOKEN_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def cached(key, fn):
     """Aggregate cache: snapshot-keyed ('snap*' entries exempt), pruned when
     the snapshot advances; /api/refresh clears everything."""
     if key.startswith('snap'):
+        # review-4 #1: the snapshot tag was memoized forever, so a failed
+        # post-import refresh pinned stale aggregates indefinitely; entries
+        # older than 60 s re-read from ClickHouse
         with _cache_lock:
             e = _agg_cache.get(key)
-            if e:
+            if e and time.time() - e[0] < 60:
                 return e[2]
         val = fn()
         with _cache_lock:
@@ -2449,7 +2599,9 @@ def get_force_html():
         # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
         # read replaces the multi-second ClickHouse cold start after a restart
         m = _pack_manifest()
-        fn = 'force-%s.json.gz' % (m['snapshot'] if m else '')
+        # review-4 #1: pack file names carry a content hash; the manifest's
+        # 'force' pointer names the current one (fallback: old-style name)
+        fn = (m or {}).get('force') or ('force-%s.json.gz' % m['snapshot'] if m else '')
         if m and fn in m['files']:
             with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
                 payload = json.loads(f.read().decode('utf-8'))
@@ -2639,19 +2791,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
-                # review-3 feature 10: immutable per-snapshot pack when current
+                # review-4 #1: the bare URL revalidates (no-cache + ETag);
+                # browsers cache the content-hashed /static/cloud-* file the
+                # force DATA points at (DATA.cloudUrl), never this URL
                 m = _pack_manifest()
-                cn = 'cloud-%s.bin.gz' % (m['snapshot'] if m else '')
-                if m and cn in m['files']:
+                cn = (m or {}).get('cloud') or ('cloud-%s.bin.gz' % m['snapshot'] if m else '')
+                if m and cn in m.get('files', {}):
                     with open(os.path.join(PACK_DIR, cn), 'rb') as f:
                         body = f.read()
                     self._send(200, body, gzipped=True, ctype='application/octet-stream',
                                headers={'ETag': '"' + m['files'][cn]['sha256'][:20] + '"',
-                                        'Cache-Control': 'public, max-age=31536000, immutable'})
+                                        'Cache-Control': 'no-cache'})
                 else:
                     etag, body = get_cloud_gz()
                     self._send(200, body, gzipped=True, ctype='application/octet-stream',
-                               headers={'ETag': etag, 'Cache-Control': 'public, max-age=3600'})
+                               headers={'ETag': etag, 'Cache-Control': 'no-cache'})
             elif path.startswith('/static/'):
                 # review-3 feature 10: the pack's immutable files (manifest
                 # itself is no-cache — it names the current snapshot)
@@ -2868,7 +3022,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
-                d = _bounded('np:' + name.lower(), TTL, lambda: build_note_page(name))
+                # review-4 #4: key by the EXACT name — 'Plum' (3,999) and
+                # 'plum' (69) are different notes and collided on .lower()
+                d = _bounded('np:' + name, TTL, lambda: build_note_page(name))
                 if d is None:
                     self._send(404, json.dumps({'error': 'note not found'}))
                 else:
@@ -2903,7 +3059,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/compare_houses':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 brands = [b.strip()[:60] for v in qs.get('brands', [])
-                          for b in v.split(',') if b.strip()][:4]
+                          for b in v.split(',') if b.strip()][:6]
                 key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
                 # _bounded, not cached(): user-keyed entries must be LRU-capped
                 # (audit: 300 unique brand combos grew RSS ~230 MB unbounded)
@@ -2963,38 +3119,58 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            headers={'Cache-Control': 'public, max-age=86400'})
             elif path == '/api/health':
                 t0 = time.time()
-                try:
-                    rows = ch("SELECT 'fragrances' AS t, count() AS c FROM fragrances"
-                              " UNION ALL SELECT 'fragrance_similar', count() FROM fragrance_similar"
-                              " UNION ALL SELECT 'perfume_opinions', count() FROM perfume_opinions"
-                              " UNION ALL SELECT 'scent_families', count() FROM scent_families"
-                              " UNION ALL SELECT 'fragrance_snapshots', count() FROM fragrance_snapshots")
-                    tables = {r['t']: r['c'] for r in rows}
-                    n = tables.get('fragrances', 0)
-                    ok, err = True, ''
-                except Exception as e:
-                    tables, n, ok, err = {}, 0, False, str(e)[:200]
+                # review-4 #10: count each table separately — one missing table
+                # must not fail the whole UNION ALL; 503 only when the core
+                # fragrances table itself is unreachable
+                tables, err, frag_err = {}, '', None
+                for t in ('fragrances', 'fragrance_similar', 'perfume_opinions',
+                          'scent_families', 'fragrance_snapshots'):
+                    try:
+                        tables[t] = ch('SELECT count() AS c FROM %s' % t)[0]['c']
+                    except Exception as e:
+                        tables[t] = 0
+                        err = err or ('%s: %s' % (t, str(e)[:120]))
+                        if t == 'fragrances':
+                            frag_err = str(e)[:200]
+                n = tables.get('fragrances', 0)
+                ok = frag_err is None
                 self._send(200 if ok else 503, json.dumps({
                     'ok': ok, 'rows': n, 'tables': tables,
                     'db_ms': int((time.time() - t0) * 1000),
-                    'uptime_s': int(time.time() - START_TS), 'error': err}))
+                    'uptime_s': int(time.time() - START_TS),
+                    'error': frag_err or err}))
             elif path == '/api/status':
                 # Review-3 feature 2: row counts per table + the last pipeline
-                # run, so an empty opinions/families table is visible on day one
+                # run; review-4 #10: per-table counts tolerate a missing table;
+                # review-4 #1: report pack freshness so a stale pack is visible
                 t0 = time.time()
+                tables, err = {}, ''
+                for t in ('fragrances', 'fragrance_similar', 'perfume_opinions',
+                          'scent_families', 'fragrance_snapshots'):
+                    try:
+                        tables[t] = ch('SELECT count() AS c FROM %s' % t)[0]['c']
+                    except Exception as e:
+                        tables[t] = 0
+                        err = err or ('%s: %s' % (t, str(e)[:120]))
                 try:
-                    rows = ch("SELECT 'fragrances' AS t, count() AS c FROM fragrances"
-                              " UNION ALL SELECT 'fragrance_similar', count() FROM fragrance_similar"
-                              " UNION ALL SELECT 'perfume_opinions', count() FROM perfume_opinions"
-                              " UNION ALL SELECT 'scent_families', count() FROM scent_families"
-                              " UNION ALL SELECT 'fragrance_snapshots', count() FROM fragrance_snapshots")
-                    tables = {r['t']: r['c'] for r in rows}
                     snap = cached('snap', lambda: ch(SNAP_SQL)[0])
                     last = ch("SELECT toString(max(scraped_at)) AS s FROM fragrances")[0]['s']
-                    st = {'ok': True, 'tables': tables, 'snapshot': snap['d'],
+                    st = {'ok': not err.startswith('fragrances'), 'tables': tables,
+                          'snapshot': snap['d'],
                           'snapshot_rows': snap['n'], 'last_scrape': last,
                           'uptime_s': int(time.time() - START_TS),
                           'db_ms': int((time.time() - t0) * 1000)}
+                    if err:
+                        st['error'] = err
+                    pm = _pack_manifest()
+                    if pm:
+                        try:
+                            st['pack'] = {
+                                'snapshot': pm['snapshot'],
+                                'age_s': int(time.time() - os.path.getmtime(
+                                    os.path.join(PACK_DIR, 'manifest.json')))}
+                        except OSError:
+                            pass
                 except Exception as e:
                     st = {'ok': False, 'error': str(e)[:200]}
                 self._send(200 if st['ok'] else 503, json.dumps(st))
@@ -3010,24 +3186,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # prefix from snapshot tagging, which would pin the diff
                     # until the next refresh (audit-2 F3)
             elif path == '/api/refresh':
-                # unauthenticated cache-bombing vector from any LAN client;
-                # pipeline scripts and tailscale serve run on loopback
-                if self.client_address[0] not in ('127.0.0.1', '::1'):
-                    self._send(403, json.dumps({'error': 'refresh is loopback-only'}))
+                # review-4 #9: behind tailscale serve / an nginx proxy every
+                # client arrives as loopback — trust X-Forwarded-For for the
+                # real peer; proxied callers present the pipeline token
+                if not _refresh_allowed(self):
+                    self._send(403, json.dumps({'error': 'refresh denied'}))
                     return
-                global _force_cache
-                with _cache_lock:
-                    _agg_cache.clear()
-                    _item_cache.clear()
-                    _note_cache.clear()
-                    _pg_schema_cache['v'] = None
-                # _force_cache is keyed by template mtime only; without this
-                # reset a data change would never reach the rendered page.
-                # Under _force_lock so a refresh landing mid-build cannot be
-                # overwritten by the building thread's stale write (audit-2 F6)
-                with _force_lock:
-                    _force_cache = None
-                self._send(200, json.dumps({'ok': True}))
+                self._send(200, _do_refresh())
             else:
                 # HTML paths get an HTML 404, APIs keep the JSON one
                 if path.startswith('/api/'):
@@ -3043,12 +3208,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # surface errors to the client instead of hanging
             traceback.print_exc()  # keep 500s visible in the server log
             try:
-                self._send(500, json.dumps({'error': str(e)[:500]}))
+                # review-4 #9: the generic handler must not leak ClickHouse
+                # text or file paths; details stay in the server log above
+                self._send(500, json.dumps({'error': 'internal error'}))
             except Exception:
                 pass
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == '/api/refresh':
+            # review-4 #9: pipeline POSTs with X-Refresh-Token (proxied
+            # callers); loopback callers pass without one
+            if not _refresh_allowed(self):
+                self._send(403, json.dumps({'error': 'refresh denied'}))
+                return
+            self._send(200, _do_refresh())
+            return
         if path != '/api/playground':
             # wrong method on a known API path -> 405, not 404 (review-3 server)
             if path.startswith('/api/'):
@@ -3103,7 +3278,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(sql, str) or not sql.strip():
             self._send(400, json.dumps({'error': 'body must be {"sql": "<query>"}'}))
             return
+        # review-4 #9: proxied callers share loopback as peer — key the token
+        # bucket by the real client so one abuser cannot exhaust everyone
         ip = self.client_address[0]
+        _xff = self.headers.get('X-Forwarded-For') or ''
+        if ip in ('127.0.0.1', '::1') and _xff:
+            ip = _xff.split(',')[0].strip() or ip
         err = validate_playground_sql(sql)
         if err:
             _pg_audit(ip, sql, 400, None, 0)
@@ -3228,6 +3408,8 @@ if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     # GRAPH_BIND lets a reverse proxy setup keep the app on localhost only
     bind = os.environ.get('GRAPH_BIND', '0.0.0.0')
+    # review-4 #9: pipeline token for proxied refresh callers
+    _ensure_refresh_token()
     # warm the caches in the background so the first page load is instant
     threading.Thread(target=prewarm, daemon=True).start()
     srv = Server((bind, port), Handler)

@@ -9,7 +9,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if command -v clickhouse-local >/dev/null 2>&1; then
+# review-4 #10: prefer the SERVER branch when a live ClickHouse answers —
+# the clickhouse-local branch skips the whole derived pipeline and was taken
+# whenever that binary existed (a fresh deploy repeated the data failure)
+if command -v clickhouse-local >/dev/null 2>&1 \
+   && ! (command -v clickhouse >/dev/null 2>&1 && clickhouse client --query "SELECT 1" >/dev/null 2>&1); then
   echo "== clickhouse-local (data dir: ./ch_data) =="
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
@@ -33,15 +37,15 @@ elif command -v clickhouse >/dev/null 2>&1; then
   else
     clickhouse client --database fragrantica --multiquery < schema.sql
     time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
-    time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
-    # the source dump contains a few self-loop edges (id = similar_id)
-    clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id"
-    # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
-    # yearMin — NULL them after load (idempotent; no-op on clean data)
-    clickhouse client --database fragrantica --query "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700 SETTINGS mutations_sync = 1"
+    time    clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
     clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
     clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
   fi
+  # review-4 pipeline: the self-loop cleanup and the year guard must run on
+  # EVERY import, not just a fresh one (a recovered DB with bad years had no
+  # guard); mutations_sync makes both complete before the pipeline continues
+  clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id SETTINGS mutations_sync = 1"
+  clickhouse client --database fragrantica --query "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700 SETTINGS mutations_sync = 1"
   echo "== pipeline: normalize family_norm =="
   python3 normalize_family.py
   echo "== pipeline: import opinions (ai_summary) =="
@@ -57,8 +61,11 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --database fragrantica --query "ALTER TABLE scent_families DELETE WHERE perfume_id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
   echo "== pipeline: capture snapshot (same-day rerun safe) =="
   clickhouse client --multiquery < capture_snapshot.sql
-  # let the graph server drop its snapshot-keyed aggregate caches
-  curl -s --max-time 5 http://127.0.0.1:8090/api/refresh >/dev/null 2>&1 \
+  # let the graph server drop its snapshot-keyed aggregate caches (review-4
+  # #9: POST + pipeline token; loopback callers pass without one)
+  RTOK=$(cat "$HOME/.perfume-graph/refresh.token" 2>/dev/null || true)
+  curl -s --max-time 5 -X POST -H "X-Refresh-Token: $RTOK" \
+    http://127.0.0.1:8090/api/refresh >/dev/null 2>&1 \
     || echo "  (graph server not running — caches not refreshed)"
   echo "== pipeline: write static pack (immutable per-snapshot files) =="
   python3 write_pack.py || echo "  (pack write failed — the server falls back to live queries)"

@@ -39,6 +39,13 @@ var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
 var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
 var _GEN_VAR = {'--fem':'female','--male':'male','--unisex':'unisex'};
+// review-4 #8: DOM contexts must emit var(--dir-*) so the browser re-resolves
+// the colour on theme change — a resolved hex baked into an inline style is
+// what left the old palette behind for three reviews running.
+var DIR_CSS = {};
+for(var _dk in _DIR_VAR){ DIR_CSS[_DIR_VAR[_dk]] = _dk.replace('--dir-', ''); }
+function dirVar(d){ return 'var(--dir-' + (DIR_CSS[d] || 'other') + ')'; }
+function genVar(g){ return 'var(--' + (g === 'female' ? 'fem' : g === 'male' ? 'male' : 'unisex') + ')'; }
 function syncPalette(){
   var cs;
   try{ cs = getComputedStyle(document.body || document.documentElement); }catch(e){ return; }

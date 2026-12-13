@@ -111,9 +111,11 @@ tr.sel td{background:var(--row-sel)}
   #sidebar.open{transform:none}
   #details{width:100%;max-width:100vw}
   /* review-3 ff5: details is a full-screen sheet on phones — the ✕ sat under
-     the zoom control and the ☰ poked through; hide both while it is open */
-  main:has(#details.open) #zoomctl{display:none}
-  main:has(#details.open) #menuBtn{display:none}
+     the zoom control and the ☰ poked through; hide both while it is open
+     review-4 #3: #menuBtn/#zoomctl live OUTSIDE <main>, so main:has() never
+     matched — the ☰ kept covering the details panel on phones */
+  body:has(#details.open) #zoomctl{display:none}
+  body:has(#details.open) #menuBtn{display:none}
   #hint{display:none}
   #cmpTray{max-width:94vw;overflow-x:auto}
   main:has(#details.open) #tablewrap{right:0}
@@ -365,7 +367,10 @@ function visiblePerfumes(){
   const nm = state.noteMask;   // server match set (chips + free text); noteMatch only ever sees free text
   return (state.dyn ? state.dyn.perf : PERF).filter(p =>
     state.dirs.has(p.dir) && state.genders.has(p.gender) && state.eras.has(eraOf(p)) &&
-    (!q || (p.brand+' '+p.name).toLowerCase().includes(q)) && (nm ? nm[p.id] === 1 : noteMatch(p)));
+    // review-4 #graph: multi-word q ("lattafa khamrah") required a CONTIGUOUS
+    // substring — "Lattafa Perfumes Khamrah" has "Perfumes" between → 0 hits;
+    // require every token instead
+    (!q || q.split(/\s+/).every(t => (p.brand+' '+p.name).toLowerCase().includes(t))) && (nm ? nm[p.id] === 1 : noteMatch(p)));
 }
 function visibleEdges(visIds){
   const s = new Set(visIds);
@@ -424,11 +429,11 @@ function buildSidebar(){
     PERF.forEach(p => cnt[p.dir] = (cnt[p.dir]||0)+1);
   }
   const dirRender = d => `<span class="sw" style="background:${dirVar(d)};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px"></span>${DIR_EN[d]}`;
-  dirRender._color = d => dirColor(d);
+  dirRender._color = d => dirVar(d);
   dirRender._title = () => 'click to toggle';
   buildChips('dirChips', DIR_ORDER.filter(d => cnt[d]), state.dirs, dirRender);
   const gRender = g => GENDER_EN[g];
-  gRender._color = g => GENDER_COLOR[g] || 'var(--accent)';
+  gRender._color = g => genVar(g);
   buildChips('genders', GENDERS, state.genders, gRender);
   const eraRender = e2 => e2;
   eraRender._title = e2 => e2 === '—' ? 'unknown year' : '';
@@ -933,6 +938,7 @@ function draw(){
     let y = n.ry + n.r + fs*0.55 + hh/2;
     const w = ctx.measureText(label).width;
     let rect = {x1:n.rx-w/2-pad, y1:y-hh/2, x2:n.rx+w/2+pad, y2:y+hh/2};
+    let xoff = 0;
     if(overlaps(rect)){
       if(!isFocus) continue;
       /* review-3: focus labels skipped collision entirely — try 4 offsets,
@@ -940,7 +946,9 @@ function draw(){
       let moved = false;
       for(const off of [[0,-hh],[0,hh*2],[-w*0.6,0],[w*0.6,0]]){
         const r2 = {x1:rect.x1+off[0], y1:rect.y1+off[1], x2:rect.x2+off[0], y2:rect.y2+off[1]};
-        if(!overlaps(r2)){ rect = r2; y += off[1]; moved = true; break; }
+        // review-4 #graph: track the horizontal offset too — the box moved
+        // but fillText stayed at n.rx, detaching label from box
+        if(!overlaps(r2)){ rect = r2; xoff += off[0]; y += off[1]; moved = true; break; }
       }
       if(!moved) continue;
     }
@@ -949,7 +957,7 @@ function draw(){
     ctx.fillStyle = CT.tipBg;
     ctx.fillRect(rect.x1, rect.y1, rect.x2-rect.x1, rect.y2-rect.y1);
     ctx.fillStyle = CT.tipFg;
-    ctx.fillText(label, n.rx, y+fs*0.35);
+    ctx.fillText(label, n.rx + xoff, y+fs*0.35);
     ctx.globalAlpha = 1;
   }
   ctx.restore();
@@ -1007,7 +1015,9 @@ function ensureCloud(cb){
   if(cloudStatus === 'loading'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
-  fetch('/api/cloud')
+  // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
+  // points at (immutable-cached); the bare /api/cloud URL is the fallback
+  fetch(DATA.cloudUrl || '/api/cloud')
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
     .then(buf => {
       const c = decodeCloud(buf);
@@ -1087,7 +1097,8 @@ function cloudVisible(i){
   if(!state.eras.has(!y ? '—' : (y < 1900 ? 'pre-1900' : (Math.floor(y / 10) * 10) + 's'))) return false;
   if(state.q){
     const s = (CLOUD.brands[i] + ' ' + CLOUD.names[i]).toLowerCase();
-    if(s.indexOf(state.q) < 0) return false;
+    // review-4 #graph: same all-tokens rule as visiblePerfumes
+    if(!state.q.split(/\s+/).every(t => s.indexOf(t) >= 0)) return false;
   }
   return true;
 }
@@ -1391,9 +1402,9 @@ function fitCloud(){
     if(CY[i] > maxY) maxY = CY[i];
   }
   const k = Math.min(2.5, Math.max(0.02, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible
-  transform.k = k;
-  transform.x = -((minX + maxX) / 2) * k;
-  transform.y = -((minY + maxY) / 2) * k;
+  // review-4 #graph: set transform AND target — raw transform writes left the
+  // camera target stale, so the next drift/animation snapped the view back
+  setCam(-((minX + maxX) / 2) * k, -((minY + maxY) / 2) * k, k, true);
   drawCloud();
 }
 function renderNow(){
@@ -1582,8 +1593,8 @@ canvas.addEventListener('dblclick', e => {
   if(state.view === 'cloud'){
     const i = pickCloud(mx, my);
     if(i != null){
-      transform.k = Math.min(CLOUD_KMAX, Math.max(transform.k * 1.6, 1.5));
-      transform.x = -CX[i]*transform.k; transform.y = -CY[i]*transform.k;
+      const k2 = Math.min(CLOUD_KMAX, Math.max(transform.k * 1.6, 1.5));
+      setCam(-CX[i]*k2, -CY[i]*k2, k2, true);   // review-4 #graph: keep target in sync
       selectCloudPoint(i); drawCloud();
       return;
     }
@@ -1808,6 +1819,13 @@ function setHoodHL(){
   const id = state.selected;
   if(id == null) return;
   if(state.pathHl){                          // modes are mutually exclusive
+    // review-4 #2: drop the path's out-of-base satellites too — they live in
+    // `nodes` and would otherwise linger forever (clearHL does this)
+    for(const sid of (state.pathHl.satIds || [])){
+      const ix = nodes.indexOf(nodeById[sid]);
+      if(ix >= 0) nodes.splice(ix, 1);
+      delete nodeById[sid];
+    }
     state.pathHl = null;
     const pb = document.getElementById('pathBar');
     if(pb) pb.style.display = 'none';
@@ -2001,10 +2019,14 @@ function ensureById(id, cb, failCb){
     .then(r => r.ok ? r.json() : null)
     .then(d => {
       _idPending.delete(id);
-      if(d && d.id){
-        byId[d.id] = {id: d.id, brand: d.brand || '', name: d.name || ('#' + d.id),
-                      year: d.year || null, gender: d.gender || '', dir: d.dir || '',
-                      family: d.family || null};
+      // review-4 #2: /api/perfume answers {p:{…}, …} — the perfume lives
+      // under .p, so the old d.id check never matched and every out-of-base
+      // id (sel=/cmp= links, playground "show in graph") dead-ended
+      const q = d && d.p;
+      if(q && q.id){
+        byId[q.id] = {id: q.id, brand: q.brand || '', name: q.name || ('#' + q.id),
+                      year: q.year || null, gender: q.gender || '', dir: q.dir || '',
+                      family: q.family || null};
         if(cb) cb();
       } else if(failCb) failCb();
     })
@@ -2028,10 +2050,14 @@ function renderTrail(){
   }
   let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
   const last = state.trail.length - 1;
+  let shown = 0;
   state.trail.forEach((id, i) => {
-    if(i) html += '<span style="color:var(--muted);margin:0 4px">›</span>';
+    const nm = trailName(id);
+    // review-4 #graph: deleted perfumes no longer render a bare "id N" crumb
+    if(nm === 'id ' + id) return;
+    if(shown++) html += '<span style="color:var(--muted);margin:0 4px">›</span>';
     const cur = i === last;
-    html += `<button class="trChip" data-i="${i}" title="${cEsc(trailName(id))}" style="margin:0;cursor:pointer;background:var(--panel2);border:1px solid ${cur ? 'var(--accent)' : 'var(--border)'};color:var(--text);border-radius:8px;padding:3px 8px;font-size:12px;${cur ? 'font-weight:600' : ''}">${cEsc(trailName(id))}</button>`;
+    html += `<button class="trChip" data-i="${i}" title="${cEsc(nm)}" style="margin:0;cursor:pointer;background:var(--panel2);border:1px solid ${cur ? 'var(--accent)' : 'var(--border)'};color:var(--text);border-radius:8px;padding:3px 8px;font-size:12px;${cur ? 'font-weight:600' : ''}">${cEsc(nm)}</button>`;
   });
   html += ' <button id="trailClear" title="Clear trail" style="margin-left:6px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:13px">✕</button>';
   b2.innerHTML = html;
@@ -2103,7 +2129,7 @@ function selectPerfume(id){
     const m = computeBridges().dirs.get(p.id);
     if(m){
       const rows = Object.entries(m).sort((x,y) => y[1]-x[1]).slice(0,6).map(([d,w]) =>
-        `<div class="simrow"><span style="color:${dirColor(d)}">●</span> ${cEsc(DIR_EN[d]||d)} <b style="margin-left:auto">⤨${w}</b></div>`).join('');
+        `<div class="simrow"><span style="color:${dirVar(d)}">●</span> ${cEsc(DIR_EN[d]||d)} <b style="margin-left:auto">⤨${w}</b></div>`).join('');
       bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
     }
   }
@@ -2119,8 +2145,8 @@ function selectPerfume(id){
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${cEsc(p.acc)}</p></div>`:''}
-    <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${(p.rvotes||0).toLocaleString('en-US')} ratings) · ${p.votes.toLocaleString('en-US')} votes
-    <br>have: ${p.have.toLocaleString('en-US')} · had: ${p.had.toLocaleString('en-US')} · want: ${p.want.toLocaleString('en-US')}</p></div>
+    <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${(p.rvotes||0).toLocaleString('en-US')} ratings) · ${(p.votes||0).toLocaleString('en-US')} votes
+    <br>have: ${(p.have||0).toLocaleString('en-US')} · had: ${(p.had||0).toLocaleString('en-US')} · want: ${(p.want||0).toLocaleString('en-US')}</p></div>
     <div class="sec" id="detDescr"${p.descr?'':' style="display:none"'}><h3>Description</h3><p style="color:var(--muted)">${p.descr?cEsc(p.descr)+(p.descr.length>=220?'…':''):''}</p></div>
     <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}<span id="detUrlSpan">${detHref?` · <a href="${cEsc(detHref)}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</span></p></div>`;
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
@@ -2246,7 +2272,11 @@ function openGraphPath(){
   document.getElementById('pathBody').innerHTML =
     '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
   fetch('/api/path?a=' + a + '&b=' + b)
-    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    // review-4 #graph: surface the JSON error body instead of a raw "HTTP 404"
+    .then(r => r.json().catch(() => ({})).then(j => {
+      if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    }))
     .then(d => {
       const body = document.getElementById('pathBody');
       if(!d.found){
@@ -2400,7 +2430,7 @@ async function openCompare(){
       <tr><th></th>${Ps.map((p, i) => `<th style="color:${CMP_COLORS[i]}">${cEsc(p.brand)} — <b>${cEsc(p.name)}</b></th>`).join('')}</tr>
       ${row('Year', p => p.year)}
       ${row('Gender', p => cEsc(GENDER_EN[p.gender] || p.gender))}
-      ${row('Direction', p => `<span style="color:${dirColor(p.dir)}">●</span> ${cEsc(DIR_EN[p.dir] || p.dir)}`)}
+      ${row('Direction', p => `<span style="color:${dirVar(p.dir)}">●</span> ${cEsc(DIR_EN[p.dir] || p.dir)}`)}
       ${row('Family', p => cEsc(p.family))}
       ${row('Rating', p => p.rating ? `★ ${p.rating} <span style="color:var(--muted)">(${(p.rvotes||0).toLocaleString('en-US')})</span>` : '')}
       ${row('Votes', p => (p.votes||0).toLocaleString('en-US'))}
@@ -2411,7 +2441,7 @@ async function openCompare(){
       ${row('Base', p => cEsc(p.base))}
       ${row('Accords', p => cEsc(p.acc))}
     </table></div>
-    <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords, ● = present</span></h3><div id="cmpRadar"></div></div>
+    <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords</span></h3><div id="cmpRadar"></div></div>
     <div class="sec" style="margin-top:16px"><h3>🔗 Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
     <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>
     <div class="sec" style="margin-top:16px"><h3>🎁 Recommendations from this selection</h3>
@@ -2557,7 +2587,7 @@ function renderTable(){
     `<tr data-id="${p.id}" class="${p.id===state.selected?'sel':''}">
       <td>${cEsc(p.brand)}</td><td>${cEsc(p.name)}</td><td>${p.year||'—'}</td>
       <td>${cEsc(GENDER_EN[p.gender]||p.gender)}</td>
-      <td style="color:${dirColor(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</td>
+      <td style="color:${dirVar(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</td>
       <td>${p.rating||'—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
   tbody.querySelectorAll('tr').forEach(tr => {
     tr.onclick = () => {

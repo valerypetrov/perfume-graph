@@ -2,8 +2,10 @@
 """Stream download/perfumes.jsonl -> perfume_opinions (ai_summary pros/cons).
 
 The raw dump carries an ai_summary per perfume: standardized "what people say"
-phrases with up/down votes. ~35% of perfumes have them. Idempotent: the table
-is truncated first, so re-running never duplicates (MergeTree has no dedup).
+phrases with up/down votes. ~35% of perfumes have them. Idempotent: rows are
+built into perfume_opinions_new and EXCHANGE'd in (review-4 pipeline: the old
+TRUNCATE+INSERT left the live table empty for the whole stream duration, and
+a crash mid-way lost all opinions — build_families uses the same pattern).
 
 Usage: python3 import_opinions.py [path/to/perfumes.jsonl]
 """
@@ -18,11 +20,22 @@ CH = ['clickhouse', 'client', '--database', 'fragrantica']
 def main():
     if not os.path.exists(SRC):
         sys.exit(f'source not found: {SRC}')
-    r = subprocess.run(CH + ['--query', 'TRUNCATE TABLE IF EXISTS perfume_opinions'],
-                       capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        sys.exit('TRUNCATE failed: ' + r.stderr[:300])
-    proc = subprocess.Popen(CH + ['--query', 'INSERT INTO perfume_opinions FORMAT JSONEachRow'],
+    has = subprocess.run(CH + ['--query', 'EXISTS TABLE perfume_opinions'],
+                         capture_output=True, text=True, timeout=60)
+    fresh = has.stdout.strip() == '1'
+    if fresh:
+        # review-4 pipeline: build into _new and EXCHANGE — the live table
+        # keeps serving the old rows until the swap is atomic
+        for q in ('CREATE TABLE IF NOT EXISTS perfume_opinions_new AS perfume_opinions',
+                  'TRUNCATE TABLE IF EXISTS perfume_opinions_new'):
+            r = subprocess.run(CH + ['--query', q],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode != 0:
+                sys.exit('prepare _new failed: ' + r.stderr[:300])
+        target = 'perfume_opinions_new'
+    else:
+        target = 'perfume_opinions'
+    proc = subprocess.Popen(CH + ['--query', f'INSERT INTO {target} FORMAT JSONEachRow'],
                             stdin=subprocess.PIPE, text=True)
     t0 = time.time()
     n_perf = n_rows = n_skip = 0
@@ -72,6 +85,15 @@ def main():
     rc = proc.wait()
     if rc != 0:
         sys.exit(f'INSERT failed rc={rc}')
+    if fresh:
+        r = subprocess.run(CH + ['--query',
+            'EXCHANGE TABLES perfume_opinions AND perfume_opinions_new'],
+            capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            sys.exit('EXCHANGE failed: ' + r.stderr[:300])
+        # _new now holds the displaced old table; empty it for the next run
+        subprocess.run(CH + ['--query', 'TRUNCATE TABLE IF EXISTS perfume_opinions_new'],
+                       capture_output=True, text=True, timeout=120)
     v = subprocess.run(CH + ['--format', 'TSV', '--query',
         "SELECT count(), uniqExact(perfume_id), countIf(kind='pros'), countIf(kind='cons') FROM perfume_opinions"],
         capture_output=True, text=True, timeout=120)
@@ -85,7 +107,17 @@ def _refresh_server():
     shows up without a manual /api/refresh (server not running -> no-op)."""
     try:
         import urllib.request
-        urllib.request.urlopen('http://127.0.0.1:8090/api/refresh', timeout=5).read()
+        # review-4 #9: POST with the pipeline token (loopback passes without)
+        tok = ''
+        try:
+            with open(os.path.expanduser('~/.perfume-graph/refresh.token')) as f:
+                tok = f.read().strip()
+        except OSError:
+            pass
+        req = urllib.request.Request('http://127.0.0.1:8090/api/refresh',
+                                     data=b'', method='POST',
+                                     headers={'X-Refresh-Token': tok})
+        urllib.request.urlopen(req, timeout=5).read()
     except Exception:
         pass
 

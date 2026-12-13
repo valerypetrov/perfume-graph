@@ -77,6 +77,18 @@ cat > /etc/clickhouse-server/config.d/90-perfume.xml <<EOF
     <mark_cache_size>${MARK_CACHE}</mark_cache_size>
 </clickhouse>
 EOF
+# review-4 pipeline: the packaged 'default' user ships with
+# access_management=1; nothing in the pipeline issues GRANTs, so drop it —
+# the loopback listen_host above stays the real wall
+cat > /etc/clickhouse-server/users.d/90-perfume.xml <<EOF
+<clickhouse>
+    <profiles>
+        <default>
+            <access_management>0</access_management>
+        </default>
+    </profiles>
+</clickhouse>
+EOF
 systemctl enable --now clickhouse-server > /dev/null 2>&1 || true
 systemctl restart clickhouse-server
 for _ in $(seq 1 30); do
@@ -89,17 +101,29 @@ if ss -tln | awk '{print $4}' | grep -Eq '(^|\:)(9000|8123)$' && ss -tlnp | grep
   echo "warning: ClickHouse ports answer on a non-localhost address!" >&2
 fi
 
-echo "==> [4/8] import dataset (skipped when tables are populated)"
-clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
-CNT=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2> /dev/null || echo 0)
-if [ "$CNT" != "0" ]; then
-  echo "    fragrances already has $CNT rows — import skipped"
+echo "==> [4/8] import dataset via import.sh (full derived pipeline)"
+# review-4 #10: the old manual block skipped family_norm, opinions, families,
+# snapshot, the year guard and the pack — /api/health then 503'd on the
+# missing tables. import.sh runs the whole pipeline; it reads the data files
+# next to itself, so symlink the --data-dir copies in (idempotent).
+if [ -f "$SRC_DIR/import.sh" ]; then
+  for f in fragrances.jsonl similar.jsonl; do
+    [ -e "$SRC_DIR/$f" ] || ln -sf "$DATA_DIR/$f" "$SRC_DIR/$f"
+  done
+  bash "$SRC_DIR/import.sh"
 else
-  clickhouse client --database fragrantica --multiquery < "$SRC_DIR/schema.sql"
-  echo "    importing fragrances.jsonl (262 MB)…"
-  time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < "$DATA_DIR/fragrances.jsonl"
-  echo "    importing similar.jsonl (194 MB)…"
-  time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < "$DATA_DIR/similar.jsonl"
+  echo "    (import.sh not found in \$SRC_DIR — manual base import only)"
+  clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
+  CNT=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2> /dev/null || echo 0)
+  if [ "$CNT" != "0" ]; then
+    echo "    fragrances already has $CNT rows — import skipped"
+  else
+    clickhouse client --database fragrantica --multiquery < "$SRC_DIR/schema.sql"
+    echo "    importing fragrances.jsonl (262 MB)…"
+    time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < "$DATA_DIR/fragrances.jsonl"
+    echo "    importing similar.jsonl (194 MB)…"
+    time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < "$DATA_DIR/similar.jsonl"
+  fi
 fi
 clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
 clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"

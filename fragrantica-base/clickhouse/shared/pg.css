@@ -37,3 +37,13 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
   .tn-link,.tn-brand{flex:0 0 auto}
   .tn-right{flex:0 0 auto}
 }
+/* review-4 #3: below 480px the 134px brand + 201px right group squeezed
+   .tn-links to 0px — icon-only brand/Back/Share, links keep a real width */
+@media(max-width:480px){
+  .tn-brand{font-size:0;padding:6px 8px}
+  .tn-brand::before{content:'🌸';font-size:16px}
+  #navBack,#shareBtn{font-size:0;padding:6px 8px}
+  #navBack::before{content:'←';font-size:15px}
+  #shareBtn::before{content:'🔗';font-size:14px}
+  .tn-links{min-width:120px}
+}
