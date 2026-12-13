@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS fragrances
     url String,
     brand LowCardinality(String),
     name String,
+    /* review-5 :65 — import-normalized accent-fold keys (backfill_folds.py):
+       search/lookup/suggest match these instead of the query-time regex chain */
+    brand_fold String DEFAULT '',
+    name_fold String DEFAULT '',
+    notes_fold Array(String) DEFAULT [],  -- parallel to arrayConcat(top, middle, base, flat notes)
     slug String,
     collection LowCardinality(String),
     year Nullable(Int16),

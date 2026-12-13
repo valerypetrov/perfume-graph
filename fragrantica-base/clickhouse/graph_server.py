@@ -517,6 +517,25 @@ def _fold_sql(col):
     return out
 
 
+_fold_cols = None
+
+
+def _fold_cols_ready():
+    """review-5 :65 — true once the import-normalized fold columns are
+    populated (backfill_folds.py): search/lookup/suggest then match the
+    precomputed keys instead of the per-row replaceRegexpAll chain."""
+    global _fold_cols
+    if _fold_cols is None:
+        try:
+            _fold_cols = bool(ch(
+                "SELECT countIf(name != '' AND name_fold = '') = 0"
+                " AND countIf(brand != '' AND brand_fold = '') = 0 AS ok"
+                " FROM fragrances")[0]['ok'])
+        except Exception:
+            _fold_cols = False
+    return _fold_cols
+
+
 def _make_favicon():
     """16x16 PNG: teal disc, pink centre — the app palette, no external asset."""
     rows = []
@@ -873,16 +892,24 @@ def lookup_perfume(q):
         toks = [q.lower()[:40]]
     # review-4 #4: accent-folded UTF-8 matching; exact brand match ranks
     # above token counts ("hermes" now finds Terre d'Hermès)
+    # review-5 :65 — the precomputed fold columns replace the regex chain
+    # once populated (lookup shares the search keys)
+    if _fold_cols_ready():
+        lk = "concat(brand_fold, ' ', name_fold)"
+        fb, fn = "brand_fold", "name_fold"
+    else:
+        lk = _fold_sql("concat(brand, ' ', name)")
+        fb, fn = _fold_sql('brand'), _fold_sql('name')
     ftoks = [_fold(t) for t in toks]
     qh = _hl(_fold(' '.join(ftoks)))
     conds = ' AND '.join("positionCaseInsensitiveUTF8(%s, %s) > 0"
-                         % (_fold_sql("concat(brand, ' ', name)"), _hl(t))
+                         % (lk, _hl(t))
                          for t in ftoks)
     rows = ch("SELECT " + TOP_COLS + " FROM fragrances WHERE " + conds +
-              f" ORDER BY ({_fold_sql('brand')}) = {qh} DESC,"
-              f" ({_fold_sql('name')}) = {qh} DESC,"
-              f" startsWith({_fold_sql('name')}, {qh}) DESC,"
-              f" (positionCaseInsensitiveUTF8({_fold_sql('name')}, {qh}) > 0) DESC,"
+              f" ORDER BY ({fb}) = {qh} DESC,"
+              f" ({fn}) = {qh} DESC,"
+              f" startsWith({fn}, {qh}) DESC,"
+              f" (positionCaseInsensitiveUTF8({fn}, {qh}) > 0) DESC,"
               " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
     return {'nodes': [_node_row(r) for r in rows]}
 
@@ -1234,9 +1261,16 @@ def search_clauses(p):
         for t in toks:
             # review-4 #4: accent-folded UTF-8 matching on all three fields
             h = _hl(_fold(t))
-            w.append(f"(positionCaseInsensitiveUTF8({_fold_sql('brand')}, {h}) > 0"
-                     f" OR positionCaseInsensitiveUTF8({_fold_sql('name')}, {h}) > 0"
-                     f" OR arrayExists(x -> positionCaseInsensitiveUTF8({_fold_sql('x')}, {h}) > 0, {_NOTE_ARR}))")
+            if _fold_cols_ready():
+                # review-5 :65 — precomputed import-time keys: no per-row
+                # replaceRegexpAll chain (cold search was 1.0-2.5 s)
+                w.append(f"(positionCaseInsensitiveUTF8(brand_fold, {h}) > 0"
+                         f" OR positionCaseInsensitiveUTF8(name_fold, {h}) > 0"
+                         f" OR arrayExists(x -> positionCaseInsensitiveUTF8(x, {h}) > 0, notes_fold))")
+            else:
+                w.append(f"(positionCaseInsensitiveUTF8({_fold_sql('brand')}, {h}) > 0"
+                         f" OR positionCaseInsensitiveUTF8({_fold_sql('name')}, {h}) > 0"
+                         f" OR arrayExists(x -> positionCaseInsensitiveUTF8({_fold_sql('x')}, {h}) > 0, {_NOTE_ARR}))")
     genders = [g for v in p.get('genders', []) for g in re.split(r'[,\s]+', v)
                if g in ('female', 'male', 'unisex')]
     if genders:
@@ -1522,7 +1556,22 @@ SUG_TPL['xaccords'] = SUG_TPL['accords']
 
 def build_suggest(t, q):
     # review-4 #4: fold the query so accented/case variants stop caching []
-    return ch(SUG_TPL[t].format(h=_hl(_fold(q[:40]))))
+    h = _hl(_fold(q[:40]))
+    tpl = SUG_TPL[t]
+    if _fold_cols_ready():
+        # review-5 :65 — brands and notes match the precomputed fold columns
+        # (notes_fold is parallel to the note array; arrayZip keeps the
+        # display name paired with its folded key)
+        if t == 'brands':
+            tpl = ("SELECT brand AS n, count() AS c FROM fragrances"
+                   " WHERE positionCaseInsensitiveUTF8(brand_fold, {h}) > 0"
+                   " GROUP BY brand ORDER BY c DESC LIMIT 8")
+        elif t == 'notes':
+            tpl = ("SELECT pair.1 AS n, uniqExact(id) AS c FROM"
+                   " (SELECT id, arrayZip(" + _NOTE_ARR + ", notes_fold) AS z FROM fragrances)"
+                   " ARRAY JOIN z AS pair WHERE positionCaseInsensitiveUTF8(pair.2, {h}) > 0"
+                   " GROUP BY pair.1 ORDER BY c DESC LIMIT 8")
+    return ch(tpl.format(h=h))
 
 
 DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_norm AS family,

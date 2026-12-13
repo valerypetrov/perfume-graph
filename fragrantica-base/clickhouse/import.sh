@@ -33,6 +33,8 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
   # yearMin — NULL them after load (idempotent; no-op on clean data)
   clickhouse-local --path ./ch_data -q "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700"
+  # review-5 :65 — import-time fold normalisation (search/lookup/suggest keys)
+  python3 backfill_folds.py local
   # WHERE id != similar_id: the source dump contains a few self-loop edges
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow) WHERE id != similar_id"
   clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
@@ -59,6 +61,8 @@ elif command -v clickhouse >/dev/null 2>&1; then
   # guard); mutations_sync makes both complete before the pipeline continues
   clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id SETTINGS mutations_sync = 1"
   clickhouse client --database fragrantica --query "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700 SETTINGS mutations_sync = 1"
+  # review-5 :65 — import-time fold normalisation (search/lookup/suggest keys)
+  python3 backfill_folds.py
   echo "== pipeline: normalize family_norm =="
   python3 normalize_family.py
   echo "== pipeline: import opinions (ai_summary) =="
