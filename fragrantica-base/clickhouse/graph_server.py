@@ -37,6 +37,22 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/refresh   clears the in-memory cache (next request recomputes).
   GET /api/playground/schema
                     the four SELECT-able tables: column structure + row counts.
+  GET /static/<file>  immutable per-snapshot pack files (manifest.json is
+                    no-cache; cloud/force .gz carry max-age=1y immutable).
+  GET /compare + /api/compare_houses?brands=A,B
+                    house-vs-house: decades, direction mix, signature notes,
+                    cosine-similar houses (bounded cache).
+  GET /api/status    pipeline liveness for the site-wide banner.
+  GET /api/random /api/lookup /api/desc /api/neighbors /api/recommend
+                    /api/occasion /api/wear_today /api/opinion_phrases.
+  GET /api/export.csv /api/result_stats /api/similar_batch
+                    /api/snapshot_diff /api/note_trend /api/note_shifts
+                    /api/brand /api/perfumer.
+  GET /timeline /analytics /watchlist /playground /brand/<name>
+                    /note/<name> /perfumer/<name> — page UIs (templates are
+                    read per request; see the *_TPL constants).
+  POST /api/playground  {"sql": "SELECT ..."} — read-only SQL, double-walled
+                    (app validator + ClickHouse readonly user/quota).
 
 Run:  python3 graph_server.py [port]     (default 8090, binds 0.0.0.0)
 """
@@ -2535,7 +2551,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Review server-misc: pages/APIs over daily-snapshot data shipped
         # no-store while the graph and cloud already revalidated — key them
         # by snapshot date + body hash (weak: the same content gzips two ways).
-        if etag is None and code == 200 and cache == 'no-store' and self.command == 'GET':
+        if etag is None and code == 200 and cache == 'no-store' and self.command in ('GET', 'HEAD'):
+            # HEAD mirrors GET's validators (RFC 9110); _head_only skips the body
             pp = urllib.parse.urlparse(self.path)
             if pp.path in _CACHE_PATHS or pp.path.startswith(('/brand/', '/perfumer/', '/note/')):
                 try:
@@ -2864,8 +2881,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 brands = [b.strip()[:60] for v in qs.get('brands', [])
                           for b in v.split(',') if b.strip()][:4]
                 key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
+                # _bounded, not cached(): user-keyed entries must be LRU-capped
+                # (audit: 300 unique brand combos grew RSS ~230 MB unbounded)
                 self._send(200, json.dumps(
-                    cached(key, lambda: build_compare_houses(brands)),
+                    _bounded(key, TTL, lambda: build_compare_houses(brands)),
                     ensure_ascii=False))
             elif path == '/api/timeline':
                 self._send(200, json.dumps(cached('timeline', build_timeline),
@@ -3042,10 +3061,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         try:
             req = json.loads(body.decode('utf-8'))
-            sql = req.get('sql')
         except (ValueError, UnicodeDecodeError):
             self._send(400, json.dumps({'error': 'invalid JSON body'}))
             return
+        if not isinstance(req, dict):
+            # audit: a list/str/number body made req.get() raise AttributeError
+            # outside the except clause — the connection died with zero bytes
+            self._send(400, json.dumps({'error': 'body must be a JSON object'}))
+            return
+        sql = req.get('sql')
         if not isinstance(sql, str) or not sql.strip():
             self._send(400, json.dumps({'error': 'body must be {"sql": "<query>"}'}))
             return

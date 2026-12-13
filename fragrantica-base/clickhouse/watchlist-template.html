@@ -72,7 +72,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
     <a class="tn-link" href="/playground">Playground</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
+    <a class="tn-link on" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/compare">Compare</a>
   </div>
   <div class="tn-right">
@@ -141,8 +141,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 </main>
 <script>
 (function(){
-  /* review-3: the key was literally '***' while /search adds used
-     'pgWatchlist' — the two pages never saw each other's items. Merge once. */
+  /* review-3: /search's star used to write the legacy '***' key while this
+     page uses 'pgWatchlist' — the two never saw each other's items. Merge
+     legacy '***' entries once; /search now writes 'pgWatchlist' directly. */
   var KEY = 'pgWatchlist';
   try{
     var _oldK = localStorage.getItem('***');

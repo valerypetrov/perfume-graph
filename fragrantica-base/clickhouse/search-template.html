@@ -1128,11 +1128,13 @@ function renderDetail(d){
   syncCmpMarks();
   /* review-3: history drives ← back so the URL always names the shown perfume */
   $('dBack').onclick = () => { if(detailStack.length) history.back(); };
-  // Review feature #9: watchlist star — same localStorage shape as /watchlist.
+  // Review feature #9: watchlist star — one key with /watchlist (audit: the
+  // legacy '***' key here diverged from the page's 'pgWatchlist'; the
+  // watchlist migration merges old '***' entries into 'pgWatchlist').
   (function(){
     const dw = $('dWatch');
     if(!dw) return;
-    const KEY = '***';
+    const KEY = 'pgWatchlist';
     const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
     const paint = () => {
       const on = read().some(it => it.id === p.id);

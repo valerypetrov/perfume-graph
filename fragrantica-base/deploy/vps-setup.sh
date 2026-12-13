@@ -107,8 +107,16 @@ clickhouse client --database fragrantica --query "SELECT count() AS similar_edge
 echo "==> [5/8] install app to /opt/perfume-graph"
 id -u perfume-graph > /dev/null 2>&1 || useradd --system --home /opt/perfume-graph --shell /usr/sbin/nologin perfume-graph
 install -d -m 0755 /opt/perfume-graph
-install -m 0644 "$SRC_DIR/graph_server.py" "$SRC_DIR/base-graph-template.html" \
-                "$SRC_DIR/search-template.html" /opt/perfume-graph/
+install -m 0644 "$SRC_DIR/graph_server.py" \
+                "$SRC_DIR/base-graph-template.html" "$SRC_DIR/search-template.html" \
+                "$SRC_DIR/timeline-template.html" "$SRC_DIR/analytics-template.html" \
+                "$SRC_DIR/brand-template.html" "$SRC_DIR/note-template.html" \
+                "$SRC_DIR/watchlist-template.html" "$SRC_DIR/playground-template.html" \
+                "$SRC_DIR/compare-template.html" /opt/perfume-graph/
+# the server reads shared/pg.css + pg.js + chsql.js per request (/shared/* route)
+install -d -m 0755 /opt/perfume-graph/shared
+install -m 0644 "$SRC_DIR/shared/pg.css" "$SRC_DIR/shared/pg.js" \
+                "$SRC_DIR/shared/chsql.js" /opt/perfume-graph/shared/
 chown -R perfume-graph:perfume-graph /opt/perfume-graph
 
 echo "==> [6/8] systemd service"
