@@ -3051,8 +3051,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/neighbors':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]
-                if not _dig(pid) or not (0 < int(pid) < 10**7):
+                if not _dig(pid):
                     self._send(400, json.dumps({'error': 'bad id'}))
+                elif not (0 < int(pid) < 10**7):
+                    # review-5 :63 — well-formed but out of range: missing, not malformed
+                    self._send(404, json.dumps({'error': 'not found'}))
                 else:
                     self._send(200, json.dumps(_bounded('nbr' + pid, TTL,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
@@ -3291,26 +3294,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/path':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]
-                ok = (_dig(a) and _dig(b)
-                      and 0 < int(a) < 10**7 and 0 < int(b) < 10**7)
+                ok = _dig(a) and _dig(b)
                 if not ok:
                     self._send(400, json.dumps({'error': 'bad ids'}))
                 else:
-                    # review-5: check both ids exist up front — an unknown id
-                    # used to sweep the whole frontier cap (82k nodes, ~1 s)
-                    # before returning found:false
-                    ex = ch(f"SELECT id FROM fragrances WHERE id IN ({int(a)}, {int(b)})")
-                    if len(ex) < 2:
+                    ia, ib = int(a), int(b)
+                    if not (0 < ia < 10**7 and 0 < ib < 10**7):
+                        # review-5 :63 — well-formed ints outside the id space
+                        # are missing resources, not malformed requests
                         self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
                     else:
-                        # review-5: keep the REQUESTED direction (the old
-                        # min/max sort always walked lo->hi); the cache key is
-                        # directed so (a,b) and (b,a) never share a result
-                        ks = [k for k in (qs.get('kinds') or [''])[0].split(',') if k]
-                        res = _bounded('pth:%d:%d:%s' % (int(a), int(b), ','.join(sorted(ks))), TTL,
-                                       lambda: build_path(int(a), int(b), kinds=ks or None))
-                        # unknown/disconnected ids -> 404, not an empty 200
-                        self._send(200 if res.get('found') else 404, json.dumps(res))
+                        # review-5: check both ids exist up front — an unknown id
+                        # used to sweep the whole frontier cap (82k nodes, ~1 s)
+                        # before returning found:false
+                        ex = ch(f"SELECT id FROM fragrances WHERE id IN ({ia}, {ib})")
+                        if len(ex) < 2:
+                            self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
+                        else:
+                            # review-5: keep the REQUESTED direction (the old
+                            # min/max sort always walked lo->hi); the cache key is
+                            # directed so (a,b) and (b,a) never share a result
+                            ks = [k for k in (qs.get('kinds') or [''])[0].split(',') if k]
+                            res = _bounded('pth:%d:%d:%s' % (int(a), int(b), ','.join(sorted(ks))), TTL,
+                                           lambda: build_path(int(a), int(b), kinds=ks or None))
+                            # unknown/disconnected ids -> 404, not an empty 200
+                            self._send(200 if res.get('found') else 404, json.dumps(res))
             elif path == '/favicon.ico':
                 self._send(200, FAVICON_PNG, 'image/png',
                            headers={'Cache-Control': 'public, max-age=86400'})
