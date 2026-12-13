@@ -52,6 +52,9 @@ elif command -v clickhouse >/dev/null 2>&1; then
   fi
   echo "== pipeline: build scent families =="
   python3 build_families.py
+  echo "== pipeline: orphan guard (edges/families must point at live fragrances) =="
+  clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE similar_id NOT IN (SELECT id FROM fragrances) OR id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
+  clickhouse client --database fragrantica --query "ALTER TABLE scent_families DELETE WHERE perfume_id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
   echo "== pipeline: capture snapshot (same-day rerun safe) =="
   clickhouse client --multiquery < capture_snapshot.sql
   # let the graph server drop its snapshot-keyed aggregate caches

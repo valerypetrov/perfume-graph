@@ -11,10 +11,11 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                      plus "smells like" edges (votes>=2) for the LOD graph view;
                      cached for TTL s.
   GET /api/notes     top perfume notes by popularity (sidebar chip suggestions).
-  GET /api/note_filter?q=...&notes=A,B,C
+  GET /api/note_filter?q=...&notes=A&notes=B
                      ids of perfumes whose notes match: q = ANY query token
                      (case-insensitive substring over top/middle/base/flat notes);
-                     notes = exact full-note matches OR-ed (chip multi-select).
+                     notes = repeated params, exact full-note matches AND-ed
+                     (chip multi-select intersects).
                      gzip, small bounded cache.
   GET /api/note_perfumes?q=...&notes=...
                      force-graph payload (nodes+edges) for note matches <= 5000.
@@ -147,7 +148,7 @@ def ch(sql):
     if conn is None:
         conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=300)
         _ch_local.conn = conn
-    qs = '/?database=fragrantica&default_format=JSONEachRow&max_execution_time=300'
+    qs = '/?database=fragrantica&default_format=JSONEachRow'
     hdrs = _api_headers() or {}
     for attempt in (0, 1):
         try:
@@ -555,8 +556,14 @@ SELECT arrayElement(accords,1) AS a, count() AS c
 FROM fragrances WHERE length(accords) > 0
 GROUP BY a ORDER BY c DESC, a ASC LIMIT 24
 """
-ACCORD_ORDER = [r['a'] for r in ch(ACCORD_TOP_SQL)]
-ACCORD_IDX = {a: i for i, a in enumerate(ACCORD_ORDER)}
+def _accord_order():
+    # lazy + snapshot-keyed: an import-time-frozen top-24 map goes stale after
+    # a daily snapshot without restart (new accords would index to 255)
+    return cached('accord_order', lambda: [r['a'] for r in ch(ACCORD_TOP_SQL)])
+
+
+def _accord_idx():
+    return {a: i for i, a in enumerate(_accord_order())}
 
 CLOUD_SEL = """
 SELECT id, brand, name, ifNull(year,0) year, gender, direction dir,
@@ -698,9 +705,13 @@ def build_family_perfumes(name):
 
 def build_family_list():
     """Overlay list: families by size, each with its most-voted member (ties -> lowest id)."""
-    rows = ch("SELECT family, count() AS n FROM scent_families"
-              " GROUP BY family ORDER BY n DESC, family LIMIT %d" % FAM_LIST_LIMIT)
-    agg = ch("SELECT count() AS c, uniqExact(family) AS f FROM scent_families")[0]
+    # INNER JOIN fragrances: a family row whose perfume was removed must not
+    # inflate family sizes (audit-2: orphan perfume_id 142882 was counted)
+    rows = ch("SELECT sf.family, count() AS n FROM scent_families sf"
+              " INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id"
+              " GROUP BY sf.family ORDER BY n DESC, sf.family LIMIT %d" % FAM_LIST_LIMIT)
+    agg = ch("SELECT count() AS c, uniqExact(sf.family) AS f FROM scent_families sf"
+             " INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id")[0]
     out = {'families': [], 'totalFamilies': agg['f'], 'totalPerfumes': agg['c']}
     if not rows:
         return out
@@ -909,12 +920,13 @@ def build_force():
         print('scent_families unavailable (run build_families.py):', e, flush=True)
     return {'nodes': nodes, 'edges': edges, 'edgesAcc': edges_acc,
             'edgesNote': edges_note, 'built': snap,
-            'accordOrder': ACCORD_ORDER, 'fams': fams}
+            'accordOrder': _accord_order(), 'fams': fams}
 
 
 def build_cloud():
     """Return the 140k cloud as compact columnar JSON (dict)."""
     rows = ch(CLOUD_SEL)
+    a_idx = _accord_idx()   # lazy + snapshot-keyed (was import-frozen ACCORD_IDX)
     ids, names, brands, years, dirs, genders, ratings, votes, accs = [], [], [], [], [], [], [], [], []
     for r in rows:
         ids.append(r['id'])
@@ -925,7 +937,7 @@ def build_cloud():
         genders.append(GENDER_IDX.get(r['gender'], 2))
         ratings.append(round(r['rating'], 1))
         votes.append(r['votes'])
-        accs.append(ACCORD_IDX.get(r['acc'], 255))
+        accs.append(a_idx.get(r['acc'], 255))
     pos = {pid: i for i, pid in enumerate(ids)}
     ea, eb, ev, ed = [], [], [], []
     for e in ch(EDGE_ALL_SQL):
@@ -2120,6 +2132,10 @@ def build_compare_houses(brands):
         # a note absent from the other profile deviates by -gshare (mentioned
         # less than the corpus), not by 0 — keeps the centring consistent
         dot = sum(v * b2.get(k, -gshare.get(k, 0.0)) for k, v in a.items())
+        # cross terms for notes only y mentions (x deviates by -gshare there):
+        # the textbook centred cosine dots over the union of both profiles
+        # (audit-2 F7: the smaller-profile-only dot swapped adjacent ranks)
+        dot += sum(-gshare.get(k, 0.0) * v for k, v in b2.items() if k not in a)
         return dot / (norms[x] * norms[y])
     similar = {}
     for b in found:
@@ -2417,32 +2433,37 @@ def cached(key, fn):
 
 
 _force_cache = None  # (etag, html, tpl_mtime)
+_force_lock = threading.Lock()  # serializes page builds; refresh resets under it
 
 
 def get_force_html():
     global _force_cache
-    mtime = os.path.getmtime(TPL)
-    if _force_cache and _force_cache[2] == mtime:
-        return _force_cache[0], _force_cache[1]
-    tpl = open(TPL, encoding='utf-8').read()
-    # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
-    # read replaces the multi-second ClickHouse cold start after a restart
-    m = _pack_manifest()
-    fn = 'force-%s.json.gz' % (m['snapshot'] if m else '')
-    if m and fn in m['files']:
-        with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
-            payload = json.loads(f.read().decode('utf-8'))
-    else:
-        payload = cached('force', build_force)
-    # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
-    # any literal "</script" in scraped text before it can break out of the tag
-    html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
-                                              separators=(',', ':')).replace('</', '<\\/')).encode('utf-8')
-    # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
-    # so a strong validator would lie to one of the two representations.
-    etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
-    _force_cache = (etag, html, mtime)
-    return etag, html
+    # audit-2 F6: the check-then-act and the write must be atomic against a
+    # concurrent /api/refresh reset, or a build in flight resurrects pre-
+    # refresh HTML after the reset (staleness, not corruption — GIL-safe)
+    with _force_lock:
+        mtime = os.path.getmtime(TPL)
+        if _force_cache and _force_cache[2] == mtime:
+            return _force_cache[0], _force_cache[1]
+        tpl = open(TPL, encoding='utf-8').read()
+        # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
+        # read replaces the multi-second ClickHouse cold start after a restart
+        m = _pack_manifest()
+        fn = 'force-%s.json.gz' % (m['snapshot'] if m else '')
+        if m and fn in m['files']:
+            with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
+                payload = json.loads(f.read().decode('utf-8'))
+        else:
+            payload = cached('force', build_force)
+        # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
+        # any literal "</script" in scraped text before it can break out of the tag
+        html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
+                                                  separators=(',', ':')).replace('</', '<\\/')).encode('utf-8')
+        # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
+        # so a strong validator would lie to one of the two representations.
+        etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
+        _force_cache = (etag, html, mtime)
+        return etag, html
 
 
 def get_cloud_gz():
@@ -2458,7 +2479,10 @@ _note_cache = {}
 
 
 def get_note_filter_gz(q, sel=None):
-    key = ('n:' + ','.join(n.lower() for n in sel)) if sel else q.lower()
+    # endpoint+mode namespaced, chip list repr'd: comma-joined vs repeated
+    # params, q-mode vs chip mode and the two note endpoints can no longer
+    # collide on one key (audit-2 F1 — all three classes were live-reproducible)
+    key = ('nf:n:' + repr(sorted(n.lower() for n in sel))) if sel else 'nf:q:' + q.lower()
     now = time.time()
     with _cache_lock:
         e = _note_cache.get(key)
@@ -2474,7 +2498,7 @@ def get_note_filter_gz(q, sel=None):
 
 
 def get_note_perfumes_gz(q, sel=None):
-    key = ('p:' + ','.join(n.lower() for n in sel)) if sel else 'p:' + q.lower()
+    key = ('np:n:' + repr(sorted(n.lower() for n in sel))) if sel else 'np:q:' + q.lower()
     now = time.time()
     with _cache_lock:
         e = _note_cache.get(key)
@@ -2981,7 +3005,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     'Cache-Control': 'public, max-age=3600'})
             elif path == '/api/snapshot_diff':
                 self._send(200, json.dumps(
-                    cached('snapdiff', build_snapshot_diff), ensure_ascii=False))
+                    cached('_snapdiff', build_snapshot_diff), ensure_ascii=False))
+                    # key must NOT start with 'snap': cached() exempts that
+                    # prefix from snapshot tagging, which would pin the diff
+                    # until the next refresh (audit-2 F3)
             elif path == '/api/refresh':
                 # unauthenticated cache-bombing vector from any LAN client;
                 # pipeline scripts and tailscale serve run on loopback
@@ -2995,8 +3022,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     _note_cache.clear()
                     _pg_schema_cache['v'] = None
                 # _force_cache is keyed by template mtime only; without this
-                # reset a data change would never reach the rendered page
-                _force_cache = None
+                # reset a data change would never reach the rendered page.
+                # Under _force_lock so a refresh landing mid-build cannot be
+                # overwritten by the building thread's stale write (audit-2 F6)
+                with _force_lock:
+                    _force_cache = None
                 self._send(200, json.dumps({'ok': True}))
             else:
                 # HTML paths get an HTML 404, APIs keep the JSON one
