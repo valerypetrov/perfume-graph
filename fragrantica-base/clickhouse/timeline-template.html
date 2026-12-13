@@ -21,7 +21,7 @@ header a{color:var(--accent);text-decoration:none;font-size:13px}
 header a:hover{text-decoration:underline}
 main{max-width:1000px;margin:0 auto;padding:6px 20px 60px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;
-padding:18px 20px;margin-top:16px}
+padding:18px 20px;margin-top:16px;min-width:0}
 .card h2{font-size:15px;margin:0 0 4px}
 .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
 svg text{fill:var(--muted);font-size:11px}
@@ -32,8 +32,10 @@ svg text{fill:var(--muted);font-size:11px}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
 .legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
 .legend i{width:13px;height:13px;border-radius:3px;display:inline-block}
-#decadeGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-@media(max-width:760px){#decadeGrid{grid-template-columns:1fr}}
+/* review-3: 1fr tracks sized to min-content — the decade cards measured
+   470px in a 390px viewport; minmax(0,1fr) lets them shrink */
+#decadeGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:760px){#decadeGrid{grid-template-columns:minmax(0,1fr)}}
 .accRow{display:flex;align-items:center;gap:8px;margin:5px 0}
 .accRow .nm{width:130px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .accRow .tr{flex:1;height:9px;background:var(--panel2);border-radius:5px;overflow:hidden}
@@ -79,7 +81,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
   <div id="loading">loading timeline…</div>
   <div class="card" id="launchCard" style="display:none">
     <h2>Launches per decade</h2>
-    <div class="hint">click a bar to inspect that decade below</div>
+    <div class="hint">heights on a √ scale — click a bar to inspect that decade below</div>
     <div id="launchChart"></div>
   </div>
   <div class="card" id="mixCard" style="display:none">
@@ -130,7 +132,9 @@ function applyTheme(t, save){
 let DATA = null, SEL = null;
 
 function renderLaunches(){
-  const W = 940, H = 240, PAD = 60, decs = DATA.decades;
+  /* review-3: a fixed 940-unit viewBox made phone labels ~5px tall — size
+     the chart from its rendered width so 1 unit = 1px */
+  const W = Math.max(320, $('launchChart').clientWidth || 940), H = 240, PAD = 60, decs = DATA.decades;
   const max = Math.max(...decs.map(d => d.n));
   const bw = (W - PAD * 2) / decs.length;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
@@ -151,6 +155,7 @@ function renderLaunches(){
     // the in-progress decade must not read as a full one (review)
     const partial = i === decs.length - 1 && d.decade + 9 >= new Date().getFullYear();
     s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}" tabindex="0" role="button"` +
+         ` aria-pressed="${SEL === d.decade ? 'true' : 'false'}"` +
          ` aria-label="${d.decade}s decade: ${fmt(d.n)} launches">` +
          `<title>${d.decade}s: ${fmt(d.n)} launches${partial ? ' — partial decade (year in progress)' : ''}</title>` +
          `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--accent)" opacity="${SEL === d.decade ? 1 : 0.55}"` +
@@ -160,7 +165,11 @@ function renderLaunches(){
   });
   s += '</svg>';
   $('launchChart').innerHTML = s;
-  const pick = g => { SEL = +g.dataset.d; render();
+  const pick = g => { const dec = g.dataset.d; SEL = +dec; render();
+    /* review-3: render() replaced the focused bar — focus dropped to <body> */
+    const nb = $('launchChart').querySelector('.bar[data-d="' + dec + '"]');
+    if(nb) nb.focus({preventScroll:true});
+    tlSyncHash();
     $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'}); };
   $('launchChart').querySelectorAll('.bar').forEach(g => {
     g.addEventListener('click', () => pick(g));
@@ -171,7 +180,7 @@ function renderLaunches(){
 function renderMix(){
   $('mixLegend').innerHTML = DIR_ORDER_EN.map(d =>
     `<span><i style="background:var(${DIR_VAR[d]})"></i>${d}</span>`).join('');
-  const W = 940, rowH = 26, decs = DATA.decades;
+  const W = Math.max(320, $('mixChart').clientWidth || 940), rowH = 26, decs = DATA.decades;
   const H = decs.length * rowH + 8;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   decs.forEach((d, i) => {
@@ -214,7 +223,7 @@ function renderDecade(){
 function renderComplexity(){
   const cx = DATA.complexity;
   if(!cx || !cx.length) return;
-  const W = 940, H = 200, PAD = 52;
+  const W = Math.max(320, $('cxChart').clientWidth || 940), H = 200, PAD = 52;
   const xs = cx.map(p => p[0]), ys = cx.map(p => p[1]);
   const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
   const ymin = Math.max(0, Math.min.apply(null, ys) - 0.4), ymax = Math.max.apply(null, ys) + 0.4;
@@ -238,16 +247,44 @@ function renderComplexity(){
 // ---- F3: note trends (rise & fall of notes) ----
 const NT_NOTABLE = ['oakmoss','vanilla','cedar','ylang','musk','jasmine','rose','bergamot','sandalwood','amber','oud','incense'];
 const NT_COLORS = ['#e07a5f','#3d8bfd','#2eaa6e','#d4a017','#9b7fd4','#e07a9b','#4fb3bf','#b0713a'];
+/* review-3: 5 of the 8 dark-theme trend colours sit below 3:1 on white —
+   darker set for the light theme */
+const NT_COLORS_L = ['#b84a2f','#1d6fd8','#1e7a4c','#9a7410','#6a4fb3','#b34a6f','#2a7f8a','#7d4e26'];
+function ntColors(){ return document.body.classList.contains('light') ? NT_COLORS_L : NT_COLORS; }
 const NT_CACHE = {};
+let NT_SEQ = 0;
 let NT_SEL = NT_NOTABLE.slice(0, 4);
 let NT_MORE = false, NT_DATA = null;
+/* review-3: the selected decade and notes weren't shareable — keep them in
+   the hash; TL_* hold the pre-load values read from it */
+let TL_DEC = null, TL_NOTES = null;
+function tlSyncHash(){
+  try{
+    const p = new URLSearchParams();
+    if(SEL != null) p.set('dec', String(SEL));
+    if(NT_SEL.length) p.set('notes', NT_SEL.join(','));
+    const h = '#/?' + p.toString();
+    if(location.hash !== h) history.replaceState(null, '', h);
+  }catch(e){}
+}
+function tlReadHash(){
+  try{
+    const m = location.hash.match(/^#\/\?(.*)$/);
+    if(!m) return;
+    const p = new URLSearchParams(m[1]);
+    const dec = parseInt(p.get('dec'), 10);
+    if(!isNaN(dec)) TL_DEC = dec;
+    const notes = (p.get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    if(notes.length) TL_NOTES = notes.slice(0, 8);
+  }catch(e){}
+}
 
 function ntRenderChips(){
   const vocab = (DATA.note_vocab || []).map(v => v[0]);
   const extra = NT_MORE ? vocab.filter(n =>
     !NT_NOTABLE.some(t => t.toLowerCase() === n.toLowerCase())).slice(0, 40) : [];
   const chip = (n, on, disabled) =>
-    `<button class="ntChip" data-n="${esc(n.toLowerCase())}"${disabled ? ' disabled' : ''}` +
+    `<button class="ntChip" data-n="${esc(n.toLowerCase())}" aria-pressed="${on ? 'true' : 'false'}"${disabled ? ' disabled' : ''}` +
     ` style="cursor:${disabled ? 'not-allowed' : 'pointer'};border:1px solid var(--border);` +
     `background:${on ? 'var(--accent)' : 'transparent'};color:${on ? 'var(--on-accent)' : 'var(--text)'};` +
     `border-radius:999px;padding:3px 11px;font-size:12px;margin:2px;opacity:${disabled && !on ? 0.45 : 1}">${esc(n)}</button>`;
@@ -261,25 +298,28 @@ function ntRenderChips(){
     const n = b.dataset.n, i = NT_SEL.indexOf(n);
     if(i >= 0) NT_SEL.splice(i, 1);
     else if(NT_SEL.length < 8) NT_SEL.push(n);
-    ntRenderChips(); ntLoad();
+    ntRenderChips(); ntLoad(); tlSyncHash();
   });
   $('ntMore').onclick = () => { NT_MORE = !NT_MORE; ntRenderChips(); };
 }
 
 function ntLoad(){
+  /* review-3: a slow response for an older selection could land after a newer
+     one and draw stale lines (4 chips, 5 series) — sequence guard drops it */
+  const seq = ++NT_SEQ;
   if(!NT_SEL.length){ $('ntChart').innerHTML = ''; $('ntLegend').innerHTML = ''; return; }
   const key = NT_SEL.slice().sort().join(',');
   if(NT_CACHE[key]){ NT_DATA = NT_CACHE[key]; ntRender(); return; }
   fetch('/api/note_trend?notes=' + encodeURIComponent(NT_SEL.join(',')))
     .then(r => r.json())
-    .then(d => { NT_CACHE[key] = d; NT_DATA = d; ntRender(); })
-    .catch(() => { $('ntChart').innerHTML = '<div class="hint">failed to load note trends</div>'; });
+    .then(d => { if(seq !== NT_SEQ) return; NT_CACHE[key] = d; NT_DATA = d; ntRender(); })
+    .catch(() => { if(seq !== NT_SEQ) return; $('ntChart').innerHTML = '<div class="hint">failed to load note trends</div>'; });
 }
 
 function ntRender(){
   const d = NT_DATA;
   if(!d || !d.notes || !d.notes.length) return;
-  const W = 940, H = 260, PAD = 52;
+  const W = Math.max(320, $('ntChart').clientWidth || 940), H = 260, PAD = 52;
   const decs = DATA.decades.map(x => x.decade);
   const x0 = Math.min.apply(null, decs), x1 = Math.max.apply(null, decs);
   // Review FIX2: raw launch counts grow with the catalogue, so an old note
@@ -293,19 +333,25 @@ function ntRender(){
   const pct = (dec, v) => noteTot[dec] ? 100 * v / noteTot[dec] : 0;
   let ymax = 1;
   Object.keys(d.series).forEach(k => d.series[k].forEach(p => { const q = pct(p[0], p[1]); if(q > ymax) ymax = q; }));
+  /* review-3: ticks were arbitrary (35.8% / 26.9%) — snap the axis top to a
+     round step so gridlines land on whole percentages */
+  const rawStep = (ymax * 1.08) / 4;
+  const tickStep = [1, 2, 2.5, 5, 10, 20, 25, 50].find(v => v >= rawStep) || 100;
+  const top = tickStep * 4;
+  const cols = ntColors();
   const X = y => PAD + (W - PAD * 2) * (y - x0) / (x1 - x0 || 1);
-  const Y = v => H - 30 - (H - 56) * v / (ymax * 1.08);
+  const Y = v => H - 30 - (H - 56) * v / top;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   for(let i = 0; i <= 4; i++){
-    const v = ymax * 1.08 * i / 4, y = Y(v);
+    const v = tickStep * i, y = Y(v);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
-    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${v.toFixed(1)}%</text>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end">${v.toFixed(tickStep % 1 ? 1 : 0)}%</text>`;
   }
   d.notes.forEach((n, si) => {
     const se = d.series[n] || [];
     const byD = {};
     se.forEach(p => byD[p[0]] = p[1]);
-    const c = NT_COLORS[si % NT_COLORS.length];
+    const c = cols[si % cols.length];
     s += `<polyline points="${decs.map(dc => X(dc).toFixed(1) + ',' + Y(pct(dc, byD[dc] || 0)).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`;
     se.forEach(p => {
       s += `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(pct(p[0], p[1])).toFixed(1)}" r="3" fill="${c}"><title>${esc(d.display[n] || n)} · ${p[0]}s: ${pct(p[0], p[1]).toFixed(1)}% of ${fmt(noteTot[p[0]] || 0)} note-listing launches</title></circle>`;
@@ -315,15 +361,16 @@ function ntRender(){
   s += '</svg>';
   $('ntChart').innerHTML = s;
   $('ntLegend').innerHTML = d.notes.map((n, si) =>
-    `<span><i style="background:${NT_COLORS[si % NT_COLORS.length]}"></i>${esc(d.display[n] || n)}</span>`).join('');
+    `<span><i style="background:${cols[si % cols.length]}"></i>${esc(d.display[n] || n)}</span>`).join('');
 }
 
 function render(){
   renderLaunches(); renderMix(); renderDecade();
   const hint = $('launchCard').querySelector('.hint');
-  if(hint) hint.textContent = 'selected: ' + SEL + 's — details below · click a bar to inspect another decade';
+  if(hint) hint.textContent = '√ scale · selected: ' + SEL + 's — details below · click a bar to inspect another decade';
 }
 
+tlReadHash();
 fetch('/api/timeline').then(r => {
   if(!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
@@ -332,20 +379,43 @@ fetch('/api/timeline').then(r => {
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
   $('sub').textContent = fmt(dated) + ' dated launches · ' +
     d.decades[0].decade + 's → ' + d.decades[d.decades.length - 1].decade + 's (snapshot)';
-  SEL = d.decades[d.decades.length - 1].decade;   // latest decade by default
+  /* review-3: shareable URL state — hash decade/notes win when valid */
+  SEL = (TL_DEC != null && d.decades.some(x => x.decade === TL_DEC))
+    ? TL_DEC : d.decades[d.decades.length - 1].decade;
+  if(TL_NOTES){
+    const vocab = (d.note_vocab || []).map(v => String(v[0]).toLowerCase());
+    const kept = TL_NOTES.filter(n => !vocab.length || vocab.indexOf(n) >= 0);
+    if(kept.length) NT_SEL = kept;
+  }
   $('loading').style.display = 'none';
   $('launchCard').style.display = $('mixCard').style.display = '';
   if(d.complexity && d.complexity.length){ $('cxCard').style.display = ''; renderComplexity(); }
   if(d.note_vocab && d.note_vocab.length){ $('ntCard').style.display = ''; ntRenderChips(); ntLoad(); }
   render();
+  tlSyncHash();
 }).catch(e => {
   $('loading').style.display = 'none';
   $('err').style.display = 'block';
   $('err').textContent = 'failed to load timeline: ' + (e.message || e);
 });
 
-$('themeBtn').onclick = () =>
+/* review-3: trend colours are hardcoded hex — re-render on theme toggle so
+   the light-theme palette applies (CSS-var charts update themselves) */
+$('themeBtn').onclick = () => {
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+  if(NT_DATA) ntRender();
+};
+
+/* review-3: charts size from clientWidth — re-render on resize/rotate */
+let _tlRt;
+window.addEventListener('resize', () => {
+  clearTimeout(_tlRt);
+  _tlRt = setTimeout(() => {
+    if(!DATA) return;
+    render(); renderComplexity();
+    if(NT_DATA) ntRender();
+  }, 250);
+});
 applyTheme((() => { try{
   var t = localStorage.getItem('pgTheme');
   if(t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
