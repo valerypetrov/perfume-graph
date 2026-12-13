@@ -108,6 +108,11 @@ svg text{fill:var(--muted);font-size:11px}
       <div class="hint">most frequent noses in this house — click for their page</div>
       <div class="chips" id="pfChips"></div>
     </div>
+    <div class="card" id="housesCard" style="display:none">
+      <h2>Houses</h2>
+      <div class="hint">launch counts and active years per house — co-credited works count once for each listed perfumer</div>
+      <div style="overflow-x:auto"><table id="housesTable"></table></div>
+    </div>
   </div>
   <div class="card" id="perfCard" style="display:none">
     <h2 id="perfTitle">Most-voted releases</h2>
@@ -185,12 +190,13 @@ function load(){
     $('loading').style.display = 'none';
     const stats = [
       ['Perfumes', fmt(s.n)],
-      ['Avg rating', s.avg_r != null ? '★ ' + (+s.avg_r).toFixed(2) : '—'],
-      ['Active', s.y0 ? s.y0 + '–' + s.y1 : '—']
+      ['Avg rating', s.avg_r != null ? '★ ' + (+s.avg_r).toFixed(2) : '—',
+       'vote-weighted average — the same aggregation Analytics uses'],
+      ['Active', s.y0 ? s.y0 + '–' + s.y1 : '—'],
     ];
     if(KIND === 'brand' && s.votes != null) stats.push(['Shelf votes', fmt(s.votes)]);
     $('statsRow').innerHTML = stats.map(x =>
-      `<div class="stat"><div class="v">${x[1]}</div><div class="k">${x[0]}</div></div>`).join('');
+      `<div class="stat"${x[2] ? ` title="${esc(x[2])}"` : ''}><div class="v">${x[1]}</div><div class="k">${x[0]}</div></div>`).join('');
     $('statsRow').style.display = '';
     $('grid').style.display = '';
     /* review-3: the hint said "launches of this house" on perfumer pages too,
@@ -200,13 +206,22 @@ function load(){
     renderTimeline(d.timeline);
     if(d.signature && d.signature.length){
       $('sigChips').innerHTML = d.signature.map(x =>
-        `<a class="chip" href="${FACET_URL}&notes=${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open in Search">` +
+        /* review-5 :47 — the note NAME is the dossier link, so wrapping can
+           never orphan it; the Search link gets a real label instead of a
+           detached arrow */
+        `<a class="chip" href="/note/${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open the note dossier">` +
         `${esc(x.n)}<span class="cnt">×${fmt(x.c)}</span><span class="lift">${x.lift}×</span></a>` +
-        /* review-3: note names link to their note pages too */
-        `<a class="chip" href="/note/${encodeURIComponent(x.n)}" title="Open the ${esc(x.n)} note page" style="padding:5px 9px">↗</a>`).join('');
+        `<a class="chip" href="${FACET_URL}&notes=${encodeURIComponent(x.n)}" title="Find this house's perfumes carrying ${esc(x.n)} in Search" style="padding:5px 9px">find in Search</a>`).join('');
       $('sigCard').style.display = '';
     }
     mixChart($('dirChart'), d.dirs, r => dirVar(r.d), r => DIR_EN[r.d] || r.d);
+    /* review-5 :48 — Houses section (perfumer pages): launch counts + years */
+    if(KIND === 'perfumer' && d.houses && d.houses.length){
+      $('housesTable').innerHTML =
+        '<tr><th>House</th><th>Launches</th><th>Years</th></tr>' +
+        d.houses.map(x => `<tr><td><a class="pname" href="/brand/${encodeURIComponent(x.brand)}" title="Open the ${esc(x.brand)} dossier">${esc(x.brand)}</a></td><td>${fmt(x.n)}</td><td>${x.y0 || '—'}${x.y1 && x.y1 !== x.y0 ? '–' + x.y1 : ''}</td></tr>`).join('');
+      $('housesCard').style.display = '';
+    }
     if((d.dirs || []).length) $('dirCard').style.display = '';
     mixChart($('genChart'), d.genders, r => genVar(r.g), r => GENDER_EN[r.g] || r.g);
     if((d.genders || []).length) $('genCard').style.display = '';

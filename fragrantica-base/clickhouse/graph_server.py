@@ -1783,7 +1783,11 @@ def build_perfumer(name):
     h = _hl(name[:200])
     # review-3: stats first — an unknown name should not run the other 8
     # queries (2.6 s); stop as soon as n = 0
-    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
+    # review-5 :48 — vote-weighted average, the same aggregation Analytics'
+    # top_perfumers uses (the plain avg() disagreed with it)
+    stats = ch(f"SELECT count() AS n,"
+               f" round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
+               f" / nullIf(sum(ifNull(rating_votes,0)), 0), 2) AS avg_r,"
                f" min(year) AS y0, max(year) AS y1"
                f" FROM fragrances WHERE has(perfumers, {h})")[0]
     if not stats['n']:
@@ -1812,10 +1816,16 @@ def build_perfumer(name):
                   f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
     cat = cached('cat_notes', _catalog_note_counts)
+    # review-5 :48 — Houses section: which houses this nose worked for, with
+    # launch counts and active years (co-credited works count for each nose)
+    houses = ch(f"SELECT brand, count() AS n, min(year) AS y0, max(year) AS y1"
+                f" FROM fragrances WHERE has(perfumers, {h}) AND brand != ''"
+                f" GROUP BY brand ORDER BY n DESC LIMIT 20")
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'accords': accords, 'notes': notes40[:10],
             'signature': _signature(notes40, cat, slice_tot),
-            'timeline': _fill_timeline(timeline), 'perfumes': rows}
+            'timeline': _fill_timeline(timeline), 'perfumes': rows,
+            'houses': houses}
 
 
 def build_brand(name):
