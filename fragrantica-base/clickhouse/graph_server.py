@@ -1155,6 +1155,69 @@ def _raw_list_params(qs, raw):
         qs[k] = vals
 
 
+# review-5: reviewed note-alias vocabulary for the nvar=1 "include variants"
+# expansion. Keys are lowercased filter values; values are the case-
+# insensitive stems allowed to widen the match (corpus variants like
+# "Madagascar Vanilla" under "vanilla"). The blind 5-char stem matched
+# "Black" for both Black Pepper and Black Currant and "Orang" pulled
+# Mandarin Orange into Orange Blossom. Notes absent here match exactly.
+NOTE_VARIANTS = {
+    'vanilla': ('vanil',),
+    'sandalwood': ('sandal',),
+    'patchouli': ('patchoul',),
+    'jasmine': ('jasmin',),
+    'bergamot': ('bergamot',),
+    'tonka bean': ('tonka',),
+    'lavender': ('lavend',),
+    'cardamom': ('cardamom',),
+    'pink pepper': ('pink pepper',),
+    'violet': ('violet',),
+    'grapefruit': ('grapefruit',),
+    'oakmoss': ('oakmoss',),
+    'saffron': ('saffron',),
+    'cinnamon': ('cinnamo',),
+    'labdanum': ('labdanum',),
+    'benzoin': ('benzoin',),
+    'ginger': ('ginger',),
+    'neroli': ('neroli',),
+    'nutmeg': ('nutmeg',),
+    'tuberose': ('tuberose',),
+    'agarwood (oud)': ('agarwood',),
+    'cedar': ('cedar',),
+    'cedarwood': ('cedarwood',),
+    'tobacco': ('tobacco',),
+    'caramel': ('caramel',),
+    'magnolia': ('magnolia',),
+    'raspberry': ('raspberry',),
+    'freesia': ('freesia',),
+    'peony': ('peony',),
+    'ylang-ylang': ('ylang',),
+    'incense': ('incense',),
+    'geranium': ('geranium',),
+    'lemon': ('lemon',),
+    'peach': ('peach',),
+    'mint': ('mint',),
+    'rose': ('rose',),
+    'black pepper': ('black pepper',),
+    'black currant': ('black currant',),
+    'white musk': ('white musk',),
+    'musk': ('musk',),
+    'amber': ('amber',),
+    'ambergris': ('ambergris',),
+    'oud': ('oud',),
+    'orange blossom': ('orange blossom',),
+    'mandarin orange': ('mandarin orange',),
+    'woody notes': ('woody',),
+    'green notes': ('green notes',),
+    'floral notes': ('floral notes',),
+    'citruses': ('citrus',),
+    'lily-of-the-valley': ('lily-of-the-valley',),
+    'apple': ('apple',),
+    'pear': ('pear',),
+    'iris': ('iris',),
+}
+
+
 def search_clauses(p):
     """WHERE clauses for the current filter set — shared by /api/search and
     /api/result_stats so histograms always describe exactly the shown results."""
@@ -1192,12 +1255,14 @@ def search_clauses(p):
         if vals:
             clauses = ["hasAny(" + arr + ", [" + ','.join(_hl(v) for v in vals) + "])"]
             if nvar and key == 'notes':
-                # 5-char stem: Vanilla → Vanille / Vanila / Madagascar Vanilla;
-                # short names (Oud, Rose) stay exact to avoid false positives
+                # review-5: the blind 5-char stem ("Black Pepper" -> "Black")
+                # pulled Black Currant and "Orang" pulled Mandarin Orange into
+                # Orange Blossom. Expansion now uses the reviewed NOTE_VARIANTS
+                # vocabulary; notes outside the table match exactly.
                 for v in vals:
-                    if len(v) >= 5:
+                    for st in NOTE_VARIANTS.get(v.lower(), ()):
                         clauses.append("arrayExists(n -> positionCaseInsensitive(n, "
-                                       + _hl(v[:5]) + ") > 0, " + arr + ")")
+                                       + _hl(st) + ") > 0, " + arr + ")")
             w.append('(' + ' OR '.join(clauses) + ')')
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
@@ -1318,24 +1383,58 @@ def build_result_stats(p):
 def _best_rel(q):
     """ORDER BY expression for relevance ranking (review-3 ff4): exact name,
     then prefix, then contains, then how many query tokens the name carries,
-    then brand contains, then votes. Shared by /api/search and export.csv."""
+    then brand contains, then votes. Shared by /api/search and export.csv.
+    review-5: normalized full-name match (accents/punctuation stripped on
+    both sides) ranks first so the original Terre d'Hermès beats its flankers;
+    house+name full match covers 'le labo santal 33'; notes are a secondary
+    signal below the name tiers."""
     q = (q or '').strip()[:60]
     qh = _hl(q.lower())
     toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
     if not toks:
         toks = [q.lower()]  # CJK and other scripts survive only as one raw token
-    parts = [f'(lower(name) = {qh}) DESC', f'startsWith(lower(name), {qh}) DESC',
-             f'(positionCaseInsensitive(name, {qh}) > 0) DESC']
+    parts = []
+    # normalized comparison — fold accents to base chars first (Hermès ->
+    # Hermes), then strip punctuation; skip for scripts the class empties
+    qn = re.sub(r'[^0-9a-zа-яё]+', '', _fold(q.lower()))
+    if qn:
+        qnh = _hl(qn)
+        _rx = "replaceRegexpAll(%s, '[^0-9a-zа-яё]+', '')"
+        parts.append('(' + _rx % _fold_sql('lower(name)') + f' = {qnh}) DESC')
+        parts.append('(' + _rx % _fold_sql("lower(concat(brand, ' ', name))") + f' = {qnh}) DESC')
+    parts.append(f'startsWith(lower(name), {qh}) DESC')
+    parts.append(f'(positionCaseInsensitive(name, {qh}) > 0) DESC')
     # a bare constant would be read as a positional column ref (Code 36)
     parts.append('(' + '+'.join('(positionCaseInsensitive(name, %s) > 0)' % _hl(t)
                                  for t in toks) + ') DESC')
+    # secondary: the query as a note match (name-like queries keep notes last)
+    parts.append(f'arrayExists(x -> positionCaseInsensitiveUTF8({_fold_sql("x")}, {qh}) > 0, '
+                 + _NOTE_ARR + ') DESC')
     parts.append(f'(positionCaseInsensitive(brand, {qh}) > 0) DESC')
     parts.append('votes DESC, id ASC')
     return ', '.join(parts)
 
 
+def _note_variant_expansion(vals):
+    """review-5: which distinct corpus note names the nvar stems actually
+    pull in — the UI shows this next to the Include-variants checkbox so the
+    expansion is never a black box."""
+    stems = []
+    for v in vals:
+        stems.extend(NOTE_VARIANTS.get(v.strip().lower(), ()))
+    if not stems:
+        return []
+    cond = ' OR '.join("positionCaseInsensitive(n, %s) > 0" % _hl(s) for s in stems)
+    rows = ch(f"SELECT DISTINCT note AS n FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
+              f" ARRAY JOIN ns AS note WHERE {cond} AND note != '' ORDER BY n LIMIT 40")
+    return [r['n'] for r in rows]
+
+
 def build_search(p):
     w, sort_key = _search_where(p)
+    nv = []
+    if (p.get('nvar') or ['0'])[0] == '1' and p.get('notes'):
+        nv = _note_variant_expansion(p.get('notes'))
     lim = (p.get('limit') or ['24'])[0]
     limit = min(int(lim), 60) if _dig(lim) else 24
     off = (p.get('offset') or [''])[0]
@@ -1347,18 +1446,18 @@ def build_search(p):
         total = ch(f"SELECT count() AS c FROM fragrances{_LOVED_JOIN}{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{_LOVED_JOIN}{where}"
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
-        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
     if sort_key == 'best':
         rel = _best_rel((p.get('q') or [''])[0])
         total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
                   f" ORDER BY {rel} LIMIT {limit} OFFSET {offset}")
-        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
     sort = SORT_SQL.get(sort_key, SORT_SQL['rating'])
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
               f" ORDER BY {sort} LIMIT {limit} OFFSET {offset}")
-    return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows}
+    return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
 
 
 FACETS_SQL = [
@@ -1774,6 +1873,16 @@ OCC_ASPECTS = {
     'gym': (r'\\b(gym|sport|workout|shower|sweat)s?\\b',
             r'\\b(gym|sport|workout)s?\\b'),
 }
+# review-5: the displayed quote must ENDORSE the use — the broad regex matched
+# "compares this to sport scents" for Gym. Strict quotes need an endorsement
+# verb; both tiers drop comparison phrasing ("compar*", "like a", "too … for").
+OCC_QUOTE_RE = (r'\\b(perfect|great|good|best|ideal|amazing|excellent|love|loved|'
+                r'wear|wore|wearing|use|used|using|recommend|suitable|right|'
+                r'fits?|works?|worked|appropriate|polite|subtle|fresh|'
+                r'comfortable|safe|signature)\\b')
+OCC_CMP_RE = (r'\\b(compar\\w*|similar to|like a|instead of|rather than|unlike|'
+              r'too (strong|heavy|much|warm|sweet) for|not for|'
+              r'olfactory work|work of art|pieces? of work)\\b')
 
 
 def build_occasion(name):
@@ -1788,7 +1897,12 @@ def build_occasion(name):
                sumIf(up_votes - down_votes, kind = 'cons'
                      AND match(lowerUTF8(text), '{con_re}')) AS cnet,
                argMaxIf(text, up_votes, kind = 'pros'
-                        AND match(lowerUTF8(text), '{pro_re}')) AS why
+                        AND match(lowerUTF8(text), '{pro_re}')
+                        AND match(lowerUTF8(text), '{OCC_QUOTE_RE}')
+                        AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}')) AS why,
+               argMaxIf(text, up_votes, kind = 'pros'
+                        AND match(lowerUTF8(text), '{pro_re}')
+                        AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}')) AS why_safe
         FROM perfume_opinions
         GROUP BY perfume_id
         HAVING pnet > 0 AND pnet + cnet >= 2
@@ -1814,7 +1928,7 @@ def build_occasion(name):
         out.append({'id': m['id'], 'brand': m['brand'], 'name': m['name'],
                     'year': m['year'], 'rating': round(m['rating'], 2),
                     'votes': m['votes'], 'net': int(r['pnet']) + int(r['cnet']),
-                    'why': (r['why'] or '')[:120]})
+                    'why': (r['why'] or r['why_safe'] or '')[:120]})
         if len(out) >= 12:
             break
     return out
