@@ -959,7 +959,15 @@ function voteBars(title, obj, order){
 // Review feature: price tiers from the community price-value score (the DB has
 // no absolute prices) — quartile-ish cuts: luxury < 3.0 · mid 3.0–4.0 · budget > 4.0.
 function pvTier(pv){ return pv == null ? '' : (pv > 4.0 ? 'budget' : (pv >= 3.0 ? 'mid' : 'luxury')); }
-function simCard(s, base){
+/* review-3 feature 4: expand/collapse the full dupe grid */
+window.toggleDupes = function(n){
+  var r = document.getElementById('dupeRest'); if(!r) return;
+  var open = r.style.display !== 'none';
+  r.style.display = open ? 'none' : 'flex';
+  var b = document.getElementById('dupeMore');
+  if(b) b.textContent = open ? ('show all ' + n + ' ▾') : 'show less ▴';
+};
+function simCard(s, base, basePv){
   const hasR = s.rating != null;
   const dlt = (hasR && base != null) ? (s.rating - base) : null;
   const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
@@ -973,7 +981,12 @@ function simCard(s, base){
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
     (s.v ? '<span style="color:var(--muted)">· ' +
       (s.up != null ? '▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') : fmt(s.v)) + '</span>' : '') +
-    (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' + pvTier(s.pv) + '</span>' : '') + '</div>' +
+    (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' +
+      /* review-3 feature 4: luxury → budget arrow when the dupe shifts tier
+         relative to the reference perfume */
+      (basePv != null && pvTier(s.pv) && pvTier(basePv) && pvTier(s.pv) !== pvTier(basePv)
+        ? '<b style="color:var(--accent)">' + pvTier(basePv) + ' → ' + pvTier(s.pv) + '</b>'
+        : pvTier(s.pv)) + '</span>' : '') + '</div>' +
     (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') + '</div>';
 }
 let curDetailId = null;
@@ -1095,7 +1108,13 @@ function renderDetail(d){
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on price-value.' +
       (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
-      ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0.</div><div class="dsim">' + d.dupes.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+      ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0; the arrow shows the tier shift.' +
+      '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg)).join('') + '</div>' +
+      /* review-3 feature 4: full grid — the server returns up to 24 gated
+         dupes; the rest collapse behind "show all" */
+      (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg)).join('') + '</div>' +
+        '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
+      '</div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';

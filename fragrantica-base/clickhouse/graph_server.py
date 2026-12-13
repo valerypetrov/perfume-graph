@@ -1390,7 +1390,7 @@ def build_perfume(pid):
               AND abs(f.rating_avg - (SELECT rating_avg FROM fragrances WHERE id = {pid})) <= 0.2
               AND f.price_value_avg IS NOT NULL
               AND f.price_value_avg >= ifNull((SELECT price_value_avg FROM fragrances WHERE id = {pid}), 0) + 0.3
-            ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 6""")
+            ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 24""")
 
     p = rows[0]
     cons_rows = opinions('cons')
