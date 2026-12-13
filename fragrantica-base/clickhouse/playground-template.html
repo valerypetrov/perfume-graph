@@ -61,7 +61,7 @@ h1{font-size:16px}
 .sc-scroll td{white-space:normal;overflow:visible;max-width:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .sc-scroll td:first-child{width:34%}
 .sc-scroll td.sc-type{color:var(--muted)}
-#meta{color:var(--muted);font-size:12px;min-height:16px}
+#meta{color:var(--muted);font-size:12px;min-height:16px;scroll-margin-top:96px}
 #chart{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;
   display:flex;flex-direction:column;gap:4px}
 /* review-3: display:flex above overrode the hidden attribute — the empty chart
@@ -156,11 +156,22 @@ td.num{text-align:right}
   try{ if (matchMedia('(pointer: coarse)').matches) statusEl.textContent = 'Tap ▶ Run to execute'; }catch(e){}
 
   // Review-2: ?q= deep link prefills the editor (the highlight module paints it).
+  // review-5 :58 — ?params= restores the {name:Type} values so a shared link
+  // reproduces the run; a fresh editor starts with a runnable query, not a
+  // placeholder that looks filled but answers "Query is empty."
   try{
-    var _q = new URLSearchParams(location.search).get('q');
+    var _qs = new URLSearchParams(location.search);
+    var _q = _qs.get('q');
     if(_q) sqlEl.value = _q;
+    else if (!sqlEl.value.trim()) sqlEl.value = PRESETS[0].sql;
   }catch(e){}
   detectParams();  // review-3 feature 9: ?q= may carry {name:Type} placeholders
+  try{
+    var _pv = JSON.parse(new URLSearchParams(location.search).get('params') || '{}');
+    document.querySelectorAll('.pg-param').forEach(function(inp){
+      if (_pv[inp.dataset.name] != null) inp.value = _pv[inp.dataset.name];
+    });
+  }catch(e){}
   // Review-2: the subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
     if(s && s.built) $('pgSub').textContent =
@@ -174,6 +185,9 @@ td.num{text-align:right}
     if(!lastRes) return;
     function cell(v){
       if(v === null || v === undefined) return '';
+      /* review-5 :59 — numeric types survive the export: a numeric -7 hit
+         the formula guard below and was written as the string '-7 */
+      if(typeof v === 'number') return String(v);
       var s = String(v);
       // review-3: formula-leading cells (=, +, -, @) were written raw — prefix
       // ' like /api/export.csv so spreadsheets treat them as text
@@ -202,6 +216,13 @@ td.num{text-align:right}
   // ride along as `params` and ClickHouse substitutes them via param_<name>
   function detectParams(){
     var box = $('paramBox'); if(!box) return;
+    /* review-5 :58 — values survive SQL edits: capture by name+type and
+       restore after the rebuild (the old code wiped the inputs on every
+       keystroke, so a typed -7 vanished when the SQL changed) */
+    var keep = {};
+    box.querySelectorAll('.pg-param').forEach(function(inp){
+      keep[inp.dataset.name + ':' + inp.dataset.type] = inp.value;
+    });
     box.innerHTML = '';
     var re = /\{(\w{1,40}):(\w+)\}/g, m, seen = {}, any = false;
     while((m = re.exec(sqlEl.value))){
@@ -211,7 +232,8 @@ td.num{text-align:right}
       lab.style.cssText = 'display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)';
       lab.appendChild(document.createTextNode('{' + m[1] + ':' + m[2] + '}'));
       var inp = document.createElement('input');
-      inp.className = 'pg-param'; inp.dataset.name = m[1];
+      inp.className = 'pg-param'; inp.dataset.name = m[1]; inp.dataset.type = m[2];
+      if (keep[m[1] + ':' + m[2]] != null) inp.value = keep[m[1] + ':' + m[2]];
       inp.placeholder = m[2] === 'String' ? 'value…' : m[2];
       inp.style.cssText = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:4px 8px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;width:130px';
       lab.appendChild(inp); box.appendChild(lab);
@@ -283,17 +305,26 @@ td.num{text-align:right}
       });
       tbody.appendChild(tr2);
     });
-    var bits = [rows.length + (rows.length === 1 ? ' row' : ' rows'), (res.ms || 0) + ' ms'];
-    if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
-    if (res.truncated) bits.push('result hit the 2000-row cap — add LIMIT/aggregate');
-    // review-3 feature 9: run stats from the X-ClickHouse-Summary header
-    if (res.summary){
-      try{
-        var sm = JSON.parse(res.summary);
-        var rr = parseInt(sm.read_rows, 10), rb = parseInt(sm.read_bytes, 10);
-        if (rr > 0) bits.push('read ' + rr.toLocaleString('en-US') + ' rows');
-        if (rb > 1048576) bits.push((rb / 1048576).toFixed(1) + ' MB read');
-      }catch(e){}
+    var bits;
+    if (res.explain){
+      /* review-5 :59 — EXPLAIN output is a plan, not data: its lines are not
+         "rows read" and get their own label */
+      bits = ['EXPLAIN — ' + rows.length + ' plan line' + (rows.length === 1 ? '' : 's'),
+              (res.ms || 0) + ' ms'];
+    } else {
+      bits = [rows.length + (rows.length === 1 ? ' row' : ' rows'), (res.ms || 0) + ' ms'];
+      if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
+      if (res.capped) bits.push('LIMIT capped at the server\'s 2,000-row limit');
+      if (res.truncated) bits.push('result hit the server\'s 2,000-row cap — the full set is larger; aggregate or narrow the query');
+      // review-3 feature 9: run stats from the X-ClickHouse-Summary header
+      if (res.summary){
+        try{
+          var sm = JSON.parse(res.summary);
+          var rr = parseInt(sm.read_rows, 10), rb = parseInt(sm.read_bytes, 10);
+          if (rr > 0) bits.push('read ' + rr.toLocaleString('en-US') + ' rows');
+          if (rb > 1048576) bits.push((rb / 1048576).toFixed(1) + ' MB read');
+        }catch(e){}
+      }
     }
     metaEl.textContent = bits.join(' · ');
     // review-3 feature 9: "show these in the graph" when the result has ids —
@@ -352,17 +383,22 @@ td.num{text-align:right}
   cancelBtn.onclick = function(){ if(runCtrl) runCtrl.abort(); };
 
   function run(explain){
+    if (runCtrl) return;  // review-5 :59 — one active run owns button, id and results; Ctrl+Enter mid-run is a no-op
     var sql = sqlEl.value.trim();
     clearErr();
     if (!sql){ showErr('Query is empty.'); return; }
     // review-3: the shareable URL updates when the query runs, not only on
     // success — a failed query left the previous one in the address bar
-    try{ history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql)); }catch(e){}
-    // review-3 feature 9: {name:Type} values and the explain flag ride along
+    // review-5 :58 — {name:Type} values ride along in the URL too, so the
+    // shared link reproduces the run instead of the SQL without its values
     var params = {};
     var pIn = document.querySelectorAll('.pg-param');
     for (var pi = 0; pi < pIn.length; pi++)
       if (pIn[pi].value) params[pIn[pi].dataset.name] = pIn[pi].value;
+    try{
+      history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql) +
+        (Object.keys(params).length ? '&params=' + encodeURIComponent(JSON.stringify(params)) : ''));
+    }catch(e){}
     runBtn.disabled = true; explainBtn.disabled = true;
     statusEl.textContent = explain ? 'explaining…' : 'running…';
     cancelBtn.hidden = false;

@@ -221,7 +221,7 @@ _PG_FORMAT = re.compile(
 # review-3: ClickHouse errors that leaked internals (version, host) or confused
 # users — mapped to plain text before they reach the browser (audit keeps raw).
 _PG_ERR_MAP = {
-    '396': 'result exceeds the 2000-row cap — add LIMIT or aggregate',
+    '396': 'result exceeds the server\'s 2,000-row cap — a LIMIT above 2000 will not fit; aggregate or narrow the rows',
     '159': 'query exceeded the 15 s limit — narrow the scan or aggregate',
     '158': 'server limit reached — narrow the query (WHERE, LIMIT, aggregate)',
     '241': 'query aborted by server limits — narrow the query',
@@ -3516,18 +3516,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # fill {name:Type} placeholders via param_<name> URL args
             explain = bool(req.get('explain'))
             params = req.get('params') if isinstance(req.get('params'), dict) else {}
+            capped = False
             if explain:
                 run_sql = 'EXPLAIN ' + sql
-            elif re.search(r'\bLIMIT\s+\d+', sql, re.IGNORECASE):
-                run_sql = sql
             else:
-                run_sql = sql + '\nLIMIT 2001'
+                m_lim = re.search(r'\bLIMIT\s+(\d+)', sql, re.IGNORECASE)
+                if not m_lim:
+                    run_sql = sql + '\nLIMIT 2001'
+                elif int(m_lim.group(1)) > 2000:
+                    # review-5 :59 — LIMIT 3000 hit the profile's 2,100-row
+                    # wall and answered "add LIMIT" despite having one: cap
+                    # the LIMIT at 2,000 and say so instead of erroring
+                    run_sql = sql[:m_lim.start(1)] + '2000' + sql[m_lim.end(1):]
+                    capped = True
+                else:
+                    run_sql = sql
             res = ch_playground(run_sql, pwd, params)
             ms = int((time.time() - t0) * 1000)
             _pg_audit(ip, sql, 200, len(res['data']), ms)
             self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'][:2000],
                                         'total': res['rows'], 'ms': ms,
                                         'truncated': len(res['data']) > 2000,
+                                        'capped': capped, 'explain': explain,
                                         'summary': res.get('summary', '')},
                                        ensure_ascii=False),
                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
