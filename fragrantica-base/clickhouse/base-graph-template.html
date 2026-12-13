@@ -3094,8 +3094,12 @@ function setView(v){
   document.getElementById('tabTable').classList.toggle('on', v==='table');
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
   document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
+  // review-4 #3: the zoom buttons and hint floated over table rows in table view
+  const zc = document.getElementById('zoomctl');
+  if(zc) zc.style.display = v==='table' ? 'none' : '';
   canvas.style.visibility = v==='table' ? 'hidden' : 'visible';
   const hintEl = document.getElementById('hint');
+  hintEl.style.display = v==='table' ? 'none' : '';   // review-4 #3: same as zoomctl
   hintEl.textContent =
     v==='cloud' ? 'wheel — zoom · drag — pan · click — details · ⤢ — fit · filters apply to the cloud too'
     : 'wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit';
