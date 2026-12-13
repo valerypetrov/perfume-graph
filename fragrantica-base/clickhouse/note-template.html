@@ -78,7 +78,7 @@ svg text{fill:var(--muted);font-size:11px}
   <div id="grid" style="display:none">
     <div class="card" id="decCard">
       <h2>Share of launches per decade</h2>
-      <div class="hint">what % of that decade's launches carry the note — share, not raw counts, so growing decades don't flatter it</div>
+      <div class="hint">what % of that decade's launches carry the note — share, not raw counts, so growing decades don't flatter it. Denominator: ALL dated launches in the decade; the Timeline's note trends use launches-with-note-data instead, so the two percentages differ</div>
       <div id="decChart"></div>
     </div>
     <div class="card" id="pairCard">
@@ -111,15 +111,35 @@ svg text{fill:var(--muted);font-size:11px}
   }
   applyTheme(document.body.classList.contains('light') ? 'light' : 'dark');
   $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-  var parts = location.pathname.split('/');           // /note/<name>
-  var noteName = decodeURIComponent(parts[parts.length - 1] || '');
+  /* review-5 :49 — decode the WHOLE suffix as one name: /note/Beer/Ale used
+     to reach the page but the client asked for just 'Ale' */
+  var noteName = decodeURIComponent(location.pathname.replace(/^\/note\//, '') || '');
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fail(msg){ $('loading').style.display = 'none'; $('err').style.display = 'block';
     $('err').textContent = msg;
     /* review-3: on an unknown note the header stayed "…" and "loading…" */
     $('nTitle').textContent = '🌸 Note';
-    $('nSub').textContent = '—'; }
+    $('nSub').textContent = '—';
+    /* review-5 :49 — an unknown note offers close matches from the note
+       vocabulary instead of a dead end */
+    var q = noteName.split(/[\/\s]+/).filter(Boolean)[0] || '';
+    if(q.length >= 3){
+      fetch('/api/suggest?type=notes&q=' + encodeURIComponent(q.slice(0, 30)))
+        .then(function(r){ return r.ok ? r.json() : []; })
+        .then(function(list){
+          if(!$('err') || $('err').style.display === 'none' || !list || !list.length) return;
+          var box = document.createElement('div');
+          box.style.cssText = 'margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center';
+          box.innerHTML = '<span style="color:var(--muted);font-size:12.5px">Did you mean:</span>' +
+            list.slice(0, 6).map(function(it){
+              return '<a href="/note/' + encodeURIComponent(it.n) + '" style="border:1px solid var(--border);' +
+                'border-radius:999px;padding:3px 11px;font-size:12px;color:var(--text);' +
+                'text-decoration:none;background:var(--panel2)">' + esc(it.n) + '</a>';
+            }).join('');
+          $('err').appendChild(box);
+        }).catch(function(){});
+    } }
 
   fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
     return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
