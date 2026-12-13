@@ -2147,8 +2147,36 @@ def build_note_page(name):
         if lift >= 1.3:
             over.append({'brand': r['brand'], 'c': r['c'], 'n': bn, 'lift': round(lift, 2)})
     over.sort(key=lambda x: (-x['c'], -x['lift']))
+    # pyramid position: perfumes listing the note in each field (exact name)
+    pyr = ch(f"SELECT countIf(arrayExists(x -> x = {h}, top_notes)) AS t,"
+             f" countIf(arrayExists(x -> x = {h}, middle_notes)) AS m,"
+             f" countIf(arrayExists(x -> x = {h}, base_notes)) AS b,"
+             f" countIf(arrayExists(x -> x = {h}, flat_notes)) AS f"
+             f" FROM fragrances")[0]
+    # aliases: catalog spellings under this note's NOTE_VARIANTS stems (or a
+    # 6-char prefix when absent); whole-word stems need a word boundary
+    low = name.lower()
+    words = low.split()
+    stems = NOTE_VARIANTS.get(low, ())
+    aliases = []
+    for v, c in cat.items():
+        lv = v.lower()
+        if lv == low or c < 20 or lv in NOTE_VARIANTS:
+            continue
+        if stems:
+            for s in stems:
+                if lv.startswith(s) and (s not in words or len(lv) == len(s)
+                                         or not lv[len(s)].isalpha()):
+                    aliases.append({'name': v, 'n': c})
+                    break
+        elif len(low) >= 6 and lv.startswith(low[:6]):
+            aliases.append({'name': v, 'n': c})
+    aliases.sort(key=lambda r: (-r['n'], r['name']))
     return {'name': name, 'total': n, 'decades': decades, 'top': top,
-            'pairs': pairs, 'overuse': over[:10]}
+            'pairs': pairs, 'overuse': over[:10],
+            'pyramid': {'top': pyr['t'], 'mid': pyr['m'],
+                        'base': pyr['b'], 'flat': pyr['f']},
+            'aliases': aliases[:8]}
 
 
 # ---- snapshot diffs (review #9) ----
