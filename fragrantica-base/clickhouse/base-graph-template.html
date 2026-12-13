@@ -172,6 +172,7 @@ tr.sel td{background:var(--row-sel)}
       <select id="colorMode" aria-label="Color nodes by">
         <option value="dir" selected>by direction</option>
         <option value="accord">by dominant accord</option>
+        <option value="family">by scent family</option>
         <option value="brand">by brand</option>
         <option value="gender">by gender</option>
         <option value="rating">by rating</option>
@@ -380,6 +381,8 @@ function nodeColor(p){
   const m = state.colorMode;
   if(m==='dir') return dirColor(p.dir);
   if(m==='brand') return brandColor(p.brand);
+  // review-3 feature 5: scent-family colouring (DATA.fams covers ~97% of nodes)
+  if(m==='family') return p.family ? brandColor('fam:' + p.family) : C_NA;
   if(m==='gender') return GENDER_COLOR[p.gender] || '#5a6472';
   if(m==='accord') return ACCORD_COLOR[domAccord(p)] || C_NA;
   return contColor(m, p) || '#5a6472';
@@ -467,6 +470,13 @@ function buildLegend(vis){
     html.push(...GENDERS.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
+  } else if(state.colorMode === 'family'){
+    /* review-3 feature 5: scent-family colouring — top families by node count */
+    const fc = {}; vis.forEach(p => { if(p.family) fc[p.family] = (fc[p.family]||0)+1; });
+    Object.entries(fc).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([f,c]) => {
+      html.push(`<div class="lrow"><span class="sw" style="background:${brandColor('fam:'+f)}"></span>${cEsc(f)} <span style="color:var(--muted)">(${c})</span></div>`);
+    });
+    html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>no family</div>`);
   } else if(state.colorMode === 'accord'){
     const ac = {}; vis.forEach(p => { const a = domAccord(p); if(a) ac[a] = (ac[a]||0)+1; });
     Object.entries(ac).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([a,c]) => {
@@ -505,6 +515,10 @@ function buildLegendCloud(){
     html.push(...GENDER_LIST.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
+  } else if(state.colorMode === 'family'){
+    /* review-3 feature 5: the cloud has no family data — say so instead of
+       silently colouring by direction */
+    html.push('<div class="lrow" style="color:var(--muted)">family colours need the Graph view — the cloud shows directions</div>');
   } else if(state.colorMode === 'accord'){
     const ac = {};
     for(let i = 0; i < CLOUD.n; i++){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) ac[x] = (ac[x]||0)+1; }
@@ -3019,7 +3033,7 @@ function readGraphHash(){
       const mi = document.getElementById('minV'); if(mi) mi.value = v;
       const mv = document.getElementById('minVVal'); if(mv) mv.textContent = String(v);
     }
-    if(p.has('color') && ['dir','gender','brand','accord','rating','year','votes'].indexOf(get('color')) >= 0){
+    if(p.has('color') && ['dir','gender','brand','accord','family','rating','year','votes'].indexOf(get('color')) >= 0){
       state.colorMode = get('color');
       const cm = document.getElementById('colorMode'); if(cm) cm.value = state.colorMode;
     }

@@ -774,13 +774,17 @@ function renderSayChips(){
     ]).catch(() => null);
   }
   sayPhrases.then(res => {
-    if(!res || !Array.isArray(res[0])) return;
+    const sec = $('secSay');
+    /* review-3 ff1: hide the whole section while the opinions table is empty */
+    if(!res || !Array.isArray(res[0])){ if(sec) sec.style.display = 'none'; return; }
+    const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
+      .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
+    if(sec) sec.style.display = items.length ? '' : 'none';
+    if(!items.length) return;
     const dl = $('xsayList');
     if(dl && !dl.options.length)
       dl.innerHTML = res[1].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👎 ' + esc(o.t) + '</option>').join('') +
         res[0].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👍 ' + esc(o.t) + '</option>').join('');
-    const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
-      .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
     const shown = sayShowAll ? items : items.slice(0, 12);
     chipRow(box, shown, v => F.say === v,
       v => { F.say = (F.say === v ? '' : v); renderSayChips(); syncHash(); doSearch(true); });

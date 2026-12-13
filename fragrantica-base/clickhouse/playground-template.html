@@ -113,10 +113,14 @@ td.num{text-align:right}
     </div>
     <div class="row">
       <button id="runBtn">▶ Run</button>
+      <button id="explainBtn" class="chip" title="EXPLAIN — show the query plan without running it">⚙ EXPLAIN</button>
       <button id="cancelBtn" class="chip" hidden title="Cancel the running query">✕ Cancel</button>
       <button id="csvBtn" class="chip" hidden title="Download the result as CSV">⬇ CSV</button>
+      <button id="histBtn" class="chip" title="Recent queries (this browser)">🕘 History</button>
       <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
     </div>
+    <div class="row" id="paramBox" hidden style="flex-wrap:wrap;gap:8px;margin-top:6px"></div>
+    <div id="histBox" hidden style="margin-top:8px;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel)"></div>
     <div id="errBox" hidden></div>
     <div id="schemaBox" hidden>
       <div class="sbl">Tables available for SELECT</div>
@@ -155,6 +159,7 @@ td.num{text-align:right}
     var _q = new URLSearchParams(location.search).get('q');
     if(_q) sqlEl.value = _q;
   }catch(e){}
+  detectParams();  // review-3 feature 9: ?q= may carry {name:Type} placeholders
   // Review-2: the subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
     if(s && s.built) $('pgSub').textContent =
@@ -192,6 +197,61 @@ td.num{text-align:right}
     pc.appendChild(b);
   });
 
+  // review-3 feature 9: {name:Type} placeholders get input boxes; the values
+  // ride along as `params` and ClickHouse substitutes them via param_<name>
+  function detectParams(){
+    var box = $('paramBox'); if(!box) return;
+    box.innerHTML = '';
+    var re = /\{(\w{1,40}):(\w+)\}/g, m, seen = {}, any = false;
+    while((m = re.exec(sqlEl.value))){
+      if (seen[m[1]]) continue;
+      seen[m[1]] = 1; any = true;
+      var lab = document.createElement('label');
+      lab.style.cssText = 'display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)';
+      lab.appendChild(document.createTextNode('{' + m[1] + ':' + m[2] + '}'));
+      var inp = document.createElement('input');
+      inp.className = 'pg-param'; inp.dataset.name = m[1];
+      inp.placeholder = m[2] === 'String' ? 'value…' : m[2];
+      inp.style.cssText = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:4px 8px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;width:130px';
+      lab.appendChild(inp); box.appendChild(lab);
+    }
+    box.hidden = !any;
+  }
+  sqlEl.addEventListener('input', detectParams);
+
+  // review-3 feature 9: query history — last 20 runs, this browser only
+  var HIST_KEY = 'pgQueryHistory';
+  function histLoad(){ try{ return JSON.parse(localStorage.getItem(HIST_KEY)) || []; }catch(e){ return []; } }
+  function histPush(sql, ms, rows){
+    var h = histLoad().filter(function(x){ return x && x.sql !== sql; });
+    h.unshift({sql: sql, ms: ms, rows: rows, ts: Date.now()});
+    try{ localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 20))); }catch(e){}
+  }
+  function renderHist(){
+    var b = $('histBox'); b.innerHTML = '';
+    var h = histLoad();
+    if (!h.length){ b.innerHTML = '<div class="note" style="padding:8px">No queries yet — run one.</div>'; return; }
+    var hd = document.createElement('div');
+    hd.className = 'sbl'; hd.textContent = 'Recent queries (this browser)';
+    b.appendChild(hd);
+    h.forEach(function(x){
+      var d = document.createElement('button');
+      d.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);padding:6px 8px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      d.textContent = String(x.sql || '').replace(/\s+/g, ' ').slice(0, 110);
+      d.title = x.sql + '\n' + (x.ms || 0) + ' ms · ' + (x.rows || 0) + ' rows';
+      d.onclick = function(){
+        sqlEl.value = x.sql;
+        sqlEl.dispatchEvent(new Event('input'));  // repaints highlight + params
+        b.hidden = true; sqlEl.focus();
+      };
+      b.appendChild(d);
+    });
+  }
+  $('histBtn').onclick = function(){
+    var b = $('histBox');
+    if (b.hidden){ renderHist(); b.hidden = false; } else b.hidden = true;
+  };
+
   function showErr(msg){
     errBox.textContent = msg; errBox.hidden = false;
     wrapEl.hidden = true; hintEl.hidden = true; metaEl.textContent = '';
@@ -225,7 +285,35 @@ td.num{text-align:right}
     var bits = [rows.length + (rows.length === 1 ? ' row' : ' rows'), (res.ms || 0) + ' ms'];
     if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
     if (res.truncated) bits.push('result hit the 2000-row cap — add LIMIT/aggregate');
+    // review-3 feature 9: run stats from the X-ClickHouse-Summary header
+    if (res.summary){
+      try{
+        var sm = JSON.parse(res.summary);
+        var rr = parseInt(sm.read_rows, 10), rb = parseInt(sm.read_bytes, 10);
+        if (rr > 0) bits.push('read ' + rr.toLocaleString('en-US') + ' rows');
+        if (rb > 1048576) bits.push((rb / 1048576).toFixed(1) + ' MB read');
+      }catch(e){}
+    }
     metaEl.textContent = bits.join(' · ');
+    // review-3 feature 9: "show these in the graph" when the result has ids —
+    // one id centers the graph, up to four open the compare view
+    var idCol = (res.columns || []).indexOf('id');
+    if (idCol >= 0 && rows.length){
+      var ids = [];
+      rows.forEach(function(rw){ var v = rw[idCol]; if (typeof v === 'number' && v > 0) ids.push(v); });
+      if (ids.length){
+        var use = ids.slice(0, 4);
+        var gb = document.createElement('button');
+        gb.className = 'chip'; gb.style.cssText = 'margin-left:8px';
+        gb.textContent = '🕸 Show in graph';
+        gb.title = ids.length <= 4 ? 'Open ' + ids.length + ' of these in the Graph'
+                                   : 'Open the first 4 ids in the Graph (compare takes up to 4)';
+        gb.onclick = function(){
+          window.open('/#/?' + (use.length === 1 ? 'sel=' + use[0] : 'cmp=' + use.join(',')), '_blank');
+        };
+        metaEl.appendChild(gb);
+      }
+    }
     lastRes = res; csvBtn.hidden = !rows.length;
     // Review-2 feature: two-column numeric results get an instant bar chart —
     // rank comparison a table of numbers can't give.
@@ -259,22 +347,29 @@ td.num{text-align:right}
 
   var runCtrl = null;
   var cancelBtn = $('cancelBtn');
+  var explainBtn = $('explainBtn');
   cancelBtn.onclick = function(){ if(runCtrl) runCtrl.abort(); };
 
-  function run(){
+  function run(explain){
     var sql = sqlEl.value.trim();
     clearErr();
     if (!sql){ showErr('Query is empty.'); return; }
     // review-3: the shareable URL updates when the query runs, not only on
     // success — a failed query left the previous one in the address bar
     try{ history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql)); }catch(e){}
-    runBtn.disabled = true; statusEl.textContent = 'running…';
+    // review-3 feature 9: {name:Type} values and the explain flag ride along
+    var params = {};
+    var pIn = document.querySelectorAll('.pg-param');
+    for (var pi = 0; pi < pIn.length; pi++)
+      if (pIn[pi].value) params[pIn[pi].dataset.name] = pIn[pi].value;
+    runBtn.disabled = true; explainBtn.disabled = true;
+    statusEl.textContent = explain ? 'explaining…' : 'running…';
     cancelBtn.hidden = false;
     runCtrl = new AbortController();
     fetch('/api/playground', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({sql: sql}),
+      body: JSON.stringify({sql: sql, explain: !!explain, params: params}),
       signal: runCtrl.signal
     }).then(function(resp){
       // Review-2: a server error without an `error` field rendered as
@@ -285,12 +380,15 @@ td.num{text-align:right}
         return {ok: resp.ok, j: j, status: resp.status};
       });
     }).then(function(r){
-      runBtn.disabled = false; cancelBtn.hidden = true; runCtrl = null;
+      runBtn.disabled = false; explainBtn.disabled = false;
+      cancelBtn.hidden = true; runCtrl = null;
       if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
+      if (!explain) histPush(sql, r.j.ms || 0, (r.j.rows || []).length);
     }).catch(function(e){
-      runBtn.disabled = false; cancelBtn.hidden = true; runCtrl = null;
+      runBtn.disabled = false; explainBtn.disabled = false;
+      cancelBtn.hidden = true; runCtrl = null;
       statusEl.textContent = '';
       // review-3: Cancel — an aborted fetch must not wipe the previous result
       if (e && e.name === 'AbortError'){ statusEl.textContent = 'cancelled'; return; }
@@ -298,7 +396,8 @@ td.num{text-align:right}
     });
   }
 
-  runBtn.onclick = run;
+  runBtn.onclick = function(){ run(false); };
+  explainBtn.onclick = function(){ run(true); };
   sqlEl.addEventListener('keydown', function(e){
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); run(); }
   });

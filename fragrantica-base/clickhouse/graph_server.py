@@ -299,21 +299,29 @@ def _pg_audit(ip, sql, status, rows, ms, err=None):
         pass
 
 
-def ch_playground(sql, pwd):
+def ch_playground(sql, pwd, params=None):
     """Wall 2. Runs as the locked-down ClickHouse user; the server-side profile
-    enforces readonly=1, 15 s, 50 M rows read, 2000 result rows and an hourly
+    enforces readonly=1, 15 s, 50 M rows read, 2100 result rows and an hourly
     quota regardless of what wall 1 let through. HTTP interface with credential
     headers: the native CLI's password handshake rejects every non-empty
     password on this CH 26.11 pair while HTTP accepts the same creds
-    (verified 2026-12), so the CLI subprocess cannot be used here."""
-    qs = urllib.parse.urlencode({'database': 'fragrantica', 'default_format': 'JSONCompact',
-                                 'wait_end_of_query': '1'})
+    (verified 2026-12), so the CLI subprocess cannot be used here.
+    review-3 feature 9: `params` fills {name:Type} query placeholders via
+    param_<name> URL args; the X-ClickHouse-Summary header is returned for
+    run stats."""
+    qd = {'database': 'fragrantica', 'default_format': 'JSONCompact',
+          'wait_end_of_query': '1'}
+    for k, v in (params or {}).items():
+        if re.fullmatch(r'\w{1,40}', str(k)):
+            qd['param_' + str(k)] = str(v)[:200]
+    qs = urllib.parse.urlencode(qd)
     req = urllib.request.Request('http://127.0.0.1:8123/?' + qs, data=sql.encode('utf-8'),
                                  headers={'X-ClickHouse-User': 'playground',
                                           'X-ClickHouse-Key': pwd})
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
             out = r.read().decode('utf-8', 'replace')
+            summary = r.headers.get('X-ClickHouse-Summary') or ''
     except urllib.error.HTTPError as e:
         raise RuntimeError(' '.join(e.read().decode('utf-8', 'replace').split())[:500])
     except urllib.error.URLError as e:
@@ -321,14 +329,15 @@ def ch_playground(sql, pwd):
         # can answer 408 (the old subprocess.TimeoutExpired branch was dead)
         raise RuntimeError('CH transport error: %s' % getattr(e, 'reason', e))
     if not out.strip():
-        return {'meta': [], 'data': [], 'rows': 0}
+        return {'meta': [], 'data': [], 'rows': 0, 'summary': summary}
     try:
         obj = json.loads(out)
     except ValueError:
         raise RuntimeError('CH returned a malformed response')
     return {'meta': [c.get('name', '') for c in obj.get('meta', [])],
             'data': obj.get('data', []),
-            'rows': obj.get('rows', len(obj.get('data', [])))}
+            'rows': obj.get('rows', len(obj.get('data', []))),
+            'summary': summary}
 
 
 # ---- playground schema: the four SELECT-able tables --------------------------
@@ -2831,14 +2840,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # result flags `truncated` instead of erroring with a raw
             # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
             # profile allows 2100 rows so the wrap itself never trips the cap
-            run_sql = sql if re.search(r'\bLIMIT\s+\d+', sql, re.IGNORECASE) \
-                else sql + '\nLIMIT 2001'
-            res = ch_playground(run_sql, pwd)
+            # review-3 feature 9: explain:true plans without running; params
+            # fill {name:Type} placeholders via param_<name> URL args
+            explain = bool(req.get('explain'))
+            params = req.get('params') if isinstance(req.get('params'), dict) else {}
+            if explain:
+                run_sql = 'EXPLAIN ' + sql
+            elif re.search(r'\bLIMIT\s+\d+', sql, re.IGNORECASE):
+                run_sql = sql
+            else:
+                run_sql = sql + '\nLIMIT 2001'
+            res = ch_playground(run_sql, pwd, params)
             ms = int((time.time() - t0) * 1000)
             _pg_audit(ip, sql, 200, len(res['data']), ms)
             self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'][:2000],
                                         'total': res['rows'], 'ms': ms,
-                                        'truncated': len(res['data']) > 2000},
+                                        'truncated': len(res['data']) > 2000,
+                                        'summary': res.get('summary', '')},
                                        ensure_ascii=False),
                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         except RuntimeError as e:
