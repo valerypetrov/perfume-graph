@@ -25,8 +25,8 @@ input[type=text],select{width:100%;background:var(--panel2);border:1px solid var
 input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
-#luckyBtn,#bridgeBtn,#famBtn,#famClearBtn,#detExpand,#detCompare,#detHops{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
-#luckyBtn:hover,#bridgeBtn:hover,#famBtn:hover,#famClearBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover{border-color:var(--accent)}
+#luckyBtn,#bridgeBtn,#famBtn,#famClearBtn,#detExpand,#detCompare,#detHops,#detLens{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px}
+#luckyBtn:hover,#bridgeBtn:hover,#famBtn:hover,#famClearBtn:hover,#detExpand:hover,#detCompare:hover,#detHops:hover,#detLens:hover{border-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{padding:3px 9px;border-radius:20px;border:1px solid var(--border);background:var(--panel2);cursor:pointer;font-size:11.5px;user-select:none;color:var(--muted)}
 .chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
@@ -314,7 +314,8 @@ const state = {
   minV:2, space:'sim', colorMode:'dir', selected:null, hover:null, view:'graph', bridges:false, compare:[],
   sortKey:'votes', sortDir:-1,
   noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null,
-  familyQ:'', familyCount:0, familyLoading:false
+  familyQ:'', familyCount:0, familyLoading:false,
+  trail:[]   // review-3 feature 6: visited perfumes, mirrored into trail= in the URL
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -745,6 +746,8 @@ function draw(){
   ctx.save();
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
+  // review-3 feature 6: radial Wilson lens replaces the normal render while on
+  if(lensOn && lensData && state.view === 'graph'){ drawLens(); ctx.restore(); return; }
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
   const _now = REDUCED_MOTION ? 0 : performance.now();
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
@@ -1687,7 +1690,119 @@ function computeHoodHL(id, maxHops){
   }
   return {center: id, hop1, hop2};
 }
+/* review-3 feature 6: radial Wilson lens — the same hop-1/hop-2 neighbourhood as
+   the calm highlight, but drawn as rings sorted by edge Wilson score (EDGES already
+   carry up/down/v/w) instead of force positions + a pile of labels. Strongest
+   neighbour sits at 12 o'clock; rings are guides, not data. */
+function buildLens(){
+  const id = state.selected;
+  if(id == null || !state.hoodHl) return null;
+  const adj = srcAdj();
+  const ring1 = [];
+  (adj[id]||[]).forEach(e => {
+    if(effSpace() === 'sim' && e.v < state.minV) return;   // min-votes slider counts votes — sim space only
+    const o = e.a === id ? e.b : e.a;
+    if(nodeById[o]) ring1.push({id: o, w: e.w || 0, v: e.v || 0});
+  });
+  ring1.sort((a,b) => b.w - a.w || b.v - a.v || a.id - b.id);
+  ring1.length = Math.min(ring1.length, 40);               // keep the ring readable
+  const ring2 = [], seen = new Set([id]);
+  ring1.forEach(n => seen.add(n.id));
+  outer2: for(const n of ring1){
+    for(const e of (adj[n.id]||[])){
+      if(effSpace() === 'sim' && e.v < state.minV) continue;
+      const x = e.a === n.id ? e.b : e.a;
+      if(x !== id && !seen.has(x) && nodeById[x]){
+        seen.add(x); ring2.push({id: x, parent: n.id, w: e.w || 0, v: e.v || 0});
+      }
+    }
+    if(ring2.length > 90) break outer2;
+  }
+  ring2.sort((a,b) => b.w - a.w || b.v - a.v || a.id - b.id);
+  ring2.length = Math.min(ring2.length, 60);               // labels only the top of the ring
+  return {center: id, ring1, ring2};
+}
+function updateLensVis(){
+  const s = document.getElementById('lensSec');
+  if(s) s.style.display = (state.hoodHl && !state.pathHl) ? '' : 'none';
+  const b = document.getElementById('detLens');
+  if(b) b.textContent = lensOn ? '🧿 Lens on — click to exit' : '🧿 Radial lens';
+}
+function toggleLens(){
+  if(lensOn){
+    lensOn = false; lensData = null;
+  } else {
+    lensData = buildLens();
+    if(!lensData) return;
+    lensOn = true;
+    const ids = [lensData.center].concat(lensData.ring1.map(n => n.id), lensData.ring2.map(n => n.id));
+    fitViewToIds(ids, 1.4);        // one-time fit: the lens is a view mode, not an expand
+  }
+  updateLensVis();
+  draw();
+  syncHash();
+}
+function drawLens(){
+  const L = lensData;
+  const c = nodeById[L.center];
+  if(!c) return;
+  const cx = c.x, cy = c.y, k = transform.k;
+  const fs = Math.min(120, Math.max(11, 11/k));
+  const r1 = Math.max(160, L.ring1.length * 7);
+  const r2 = r1 + Math.max(150, L.ring2.length * 4.5);
+  const pos = new Map([[L.center, {x: cx, y: cy, a: 0}]]);
+  const ang = (i, n) => -Math.PI/2 + (i / Math.max(n, 1)) * Math.PI * 2;
+  L.ring1.forEach((n, i) => { const a = ang(i, L.ring1.length);
+    pos.set(n.id, {x: cx + Math.cos(a)*r1, y: cy + Math.sin(a)*r1, a}); });
+  L.ring2.forEach((n, i) => { const a = ang(i, L.ring2.length);
+    pos.set(n.id, {x: cx + Math.cos(a)*r2, y: cy + Math.sin(a)*r2, a}); });
+  // ring guides
+  ctx.save();
+  ctx.setLineDash([5/k, 7/k]);
+  ctx.strokeStyle = `rgba(${CT.forceEdge},0.35)`; ctx.lineWidth = 1/k;
+  ctx.beginPath(); ctx.arc(cx, cy, r1, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r2, 0, 7); ctx.stroke();
+  ctx.restore();
+  // lens edges: center -> hop1, best hop1 parent -> hop2 (alpha tracks Wilson)
+  const edge = (p, q, alpha, lw) => {
+    ctx.globalAlpha = 1; ctx.lineWidth = lw/k;
+    ctx.strokeStyle = `rgba(${CT.forceEdge},${alpha})`;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+  };
+  L.ring1.forEach(n => { const p = pos.get(n.id);
+    if(p) edge({x: cx, y: cy}, p, 0.22 + 0.4*Math.min(1, n.w), 1.1); });
+  L.ring2.forEach(n => { const p = pos.get(n.id), q = pos.get(n.parent);
+    if(p && q) edge(q, p, 0.10 + 0.25*Math.min(1, n.w), 0.8); });
+  // nodes: hop rings keep the same gold language as the calm highlight
+  const node = (id2, ring, labelled) => {
+    const n = nodeById[id2], p = pos.get(id2);
+    if(!n || !p) return;
+    const r = n.r || 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+    ctx.fillStyle = nodeColor(n.p); ctx.fill();
+    if(ring === 0){ ctx.strokeStyle = CT.ring; ctx.lineWidth = 2.5/k; ctx.stroke(); }
+    else if(ring === 1){ ctx.strokeStyle = '#e8c15a'; ctx.lineWidth = 2/k; ctx.stroke(); }
+    else { ctx.strokeStyle = 'rgba(232,193,90,0.55)'; ctx.lineWidth = 1.2/k; ctx.stroke(); }
+    if(!labelled) return;
+    // outward label, screen-constant, halo like the normal node labels
+    const off = r + 9/k;
+    const lx = p.x + Math.cos(p.a)*off, ly = p.y + Math.sin(p.a)*off + fs*0.35;
+    ctx.font = `${fs}px -apple-system,sans-serif`;
+    ctx.textAlign = Math.cos(p.a) > 0.25 ? 'left' : Math.cos(p.a) < -0.25 ? 'right' : 'center';
+    ctx.lineWidth = 3.5; ctx.lineJoin = 'round';
+    ctx.strokeStyle = CT.labelBg;
+    ctx.strokeText(n.p.name, lx, ly);
+    const col = nodeColor(n.p);
+    ctx.fillStyle = CT.lbright ? lightenHex(col, CT.lbright) : col;
+    ctx.fillText(n.p.name, lx, ly);
+  };
+  L.ring2.forEach((n, i) => node(n.id, 2, i < 24));
+  L.ring1.forEach(n => node(n.id, 1, true));
+  node(L.center, 0, true);
+  ctx.globalAlpha = 1; ctx.textAlign = 'center';
+}
 let hoodHops = 0;   // 0 = off, 1, or 2
+let lensOn = false, lensData = null;   // review-3 feature 6: radial Wilson lens (see buildLens)
 function setHoodHL(){
   const id = state.selected;
   if(id == null) return;
@@ -1698,10 +1813,12 @@ function setHoodHL(){
   }
   hoodHops = (hoodHops + 1) % 3;             // off -> 1 hop -> 2 hops -> off
   state.hoodHl = hoodHops ? computeHoodHL(id, hoodHops) : null;
+  if(!state.hoodHl){ lensOn = false; lensData = null; }   // review-3 feature 6: lens dies with the highlight
   const b = document.getElementById('detHops');
   if(b) b.textContent = hoodHops === 0 ? '👁 Show 1–2 hops'
     : hoodHops === 1 ? '👁 1 hop — click for 2'
     : '👁 2 hops — click to clear';
+  updateLensVis();
   draw();
 }
 function clearHL(){
@@ -1714,9 +1831,11 @@ function clearHL(){
     }
   }
   state.pathHl = null; state.hoodHl = null; hoodHops = 0;
+  lensOn = false; lensData = null;   // review-3 feature 6: the lens belongs to the highlight
   tooltip.style.display = 'none';
   const b = document.getElementById('detHops');
   if(b) b.textContent = '👁 Show 1–2 hops';
+  updateLensVis();
   const bar = document.getElementById('pathBar');
   if(bar) bar.style.display = 'none';
   draw();
@@ -1834,7 +1953,9 @@ function setSpace(s){
   if(state.space === s) return;
   state.space = s;
   if(state.hoodHl){ state.hoodHl = null; hoodHops = 0;
-    const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
+    lensOn = false; lensData = null;
+    const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops';
+    updateLensVis(); }
   buildSidebar();
   applyFilters();
   if(state.selected != null) selectPerfume(state.selected);
@@ -1889,7 +2010,51 @@ function ensureById(id, cb, failCb){
     .catch(() => { _idPending.delete(id); if(failCb) failCb(); });
   return false;
 }
+/* review-3 feature 6: breadcrumb of visited perfumes — mirrored into trail= so a
+   shared link replays the walk; clicking a crumb truncates the trail back to it */
+function trailName(id){
+  const p = byId[id] || (nodeById[id] && nodeById[id].p);
+  return p ? (p.brand + ' — ' + p.name) : ('id ' + id);
+}
+function renderTrail(){
+  const bar = document.getElementById('trailBar');
+  if(state.trail.length < 2){ if(bar) bar.style.display = 'none'; return; }
+  let b2 = bar;
+  if(!b2){
+    b2 = document.createElement('div'); b2.id = 'trailBar';
+    b2.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:83;display:none;max-width:min(560px,62vw);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);overflow-x:auto;white-space:nowrap;font-size:12px';
+    document.body.appendChild(b2);
+  }
+  let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
+  const last = state.trail.length - 1;
+  state.trail.forEach((id, i) => {
+    if(i) html += '<span style="color:var(--muted);margin:0 4px">›</span>';
+    const cur = i === last;
+    html += `<button class="trChip" data-i="${i}" title="${cEsc(trailName(id))}" style="margin:0;cursor:pointer;background:var(--panel2);border:1px solid ${cur ? 'var(--accent)' : 'var(--border)'};color:var(--text);border-radius:8px;padding:3px 8px;font-size:12px;${cur ? 'font-weight:600' : ''}">${cEsc(trailName(id))}</button>`;
+  });
+  html += ' <button id="trailClear" title="Clear trail" style="margin-left:6px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:13px">✕</button>';
+  b2.innerHTML = html;
+  b2.style.display = 'block';
+  b2.querySelectorAll('.trChip').forEach(el => {
+    el.onclick = () => {
+      const i = +el.dataset.i, id = state.trail[i];
+      state.trail = state.trail.slice(0, i + 1);
+      selectPerfume(id); centerOn(id);
+    };
+  });
+  const clr = document.getElementById('trailClear');
+  if(clr) clr.onclick = () => { state.trail = []; renderTrail(); syncHash(); };
+}
 function selectPerfume(id){
+  /* review-3 feature 6: visited-perfume trail (breadcrumb, trail= in the URL).
+     Only genuine new selections push — hash-apply re-selects the same id, and
+     revisiting an older crumb truncates the trail back to it. */
+  if(id !== state.selected){
+    const ti = state.trail.indexOf(id);
+    if(ti >= 0) state.trail = state.trail.slice(0, ti);
+    state.trail.push(id);
+    if(state.trail.length > 10) state.trail.shift();
+  }
   state.selected = id;
   /* review-3 ff5: on phones the filter drawer stayed open under the panel —
      Enter/🎲 never touch the canvas, so the pointerdown close never fired */
@@ -1908,7 +2073,9 @@ function selectPerfume(id){
       return;
     }
     ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
-      () => { if(state.selected === id){ state.selected = null; writeHashNow(); } });
+      () => { if(state.selected === id){ state.selected = null;
+        if(state.trail[state.trail.length-1] === id) state.trail.pop();   // dead id: drop the crumb
+        writeHashNow(); } });
     return;
   }
   document.getElementById('details').classList.add('open');
@@ -1947,6 +2114,7 @@ function selectPerfume(id){
     <div class="sec"${effSpace() === 'sim' ? '' : ' style="display:none"'}><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
     <div class="sec"><button id="detHops" style="width:100%">👁 Show 1–2 hops</button></div>
+    <div class="sec" id="lensSec" style="display:none"><button id="detLens" style="width:100%" title="Radial hop-1/hop-2 view: rings sorted by Wilson score (edge confidence), strongest at 12 o'clock">🧿 Radial lens</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${cEsc(p.acc)}</p></div>`:''}
@@ -1977,6 +2145,9 @@ function selectPerfume(id){
   if(cmpBtn) cmpBtn.onclick = () => { toggleCompare(p.id); selectPerfume(p.id); };
   const hopsBtn = document.getElementById('detHops');
   if(hopsBtn) hopsBtn.onclick = setHoodHL;
+  const lensBtn = document.getElementById('detLens');
+  if(lensBtn) lensBtn.onclick = toggleLens;
+  updateLensVis();
   draw();
   markTableSel();          // review-3: selection no longer re-renders ~4500 rows
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
@@ -2860,6 +3031,7 @@ document.getElementById('resetAll').onclick = () => {
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  state.trail = [];   // review-3 feature 6: Reset all clears the visited trail too
   /* review-3: Reset all left the family view half-on (status text + dyn graph) */
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
   syncFamilyUi();
@@ -2960,6 +3132,8 @@ function graphHashString(){
   if(state.compare.length) p.set('cmp', state.compare.join(','));
   if(state.space !== 'sim') p.set('sp', state.space);             // review-2: the graph space is shareable…
   if(state.selected != null && hoodHops) p.set('hops', hoodHops); // …and so is the 1–2-hop mode
+  if(lensOn && state.hoodHl) p.set('lens', '1');                    // review-3 feature 6: …and the radial lens
+  if(state.trail.length > 1) p.set('trail', state.trail.join(',')); // …and the visited-perfume trail
   if(state.bridges) p.set('bridges', '1');
   if(state.noteQ) p.set('nq', state.noteQ);
   /* review-3: note names can contain commas — one ns= per note so shared
@@ -2973,9 +3147,9 @@ function stateSig(){
   return JSON.stringify([state.q, [...state.dirs].sort().join('|'), [...state.genders].sort().join('|'),
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
     state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
-    state.space, hoodHops, state.familyQ]);
+    state.space, hoodHops, state.familyQ, lensOn ? 1 : 0, state.trail.join('|')]);
 }
-let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0;
+let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0, _hashLens = 0;
 function syncHash(){
   const sig = stateSig();
   if(sig === _sig) return;
@@ -2985,6 +3159,7 @@ function syncHash(){
      panel instead of returning to A — any selection change pushes */
   const selChanged = state.selected != null && state.selected !== _prevSel;
   _prevSel = state.selected;
+  renderTrail();   // review-3 feature 6: breadcrumb follows every state change
   if(h === _hash) return;
   _hash = h;
   if(_applying) return;
@@ -2997,6 +3172,7 @@ function syncHash(){
 function writeHashNow(){
   _sig = stateSig(); _prevSel = state.selected;
   _hash = graphHashString();
+  renderTrail();   // review-3 feature 6
   try{ history.replaceState(null, '', _hash); }catch(e){}
 }
 function readGraphHash(){
@@ -3010,11 +3186,12 @@ function readGraphHash(){
     // to a sparser hash really clears state instead of overlaying it
     state.q = ''; state.selected = null; state.compare = []; state.bridges = false;
     state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0;
-    state.noteLoading = false; state.dyn = null;
+    state.noteLoading = false; state.dyn = null; state.trail = [];
     state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
+    lensOn = false; lensData = null; _hashLens = 0;
     const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
     const mi0 = document.getElementById('minV'); if(mi0) mi0.value = 2;
     const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
@@ -3042,6 +3219,8 @@ function readGraphHash(){
     if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
     if(p.has('sp') && SPACES.some(x => x[0] === get('sp'))) state.space = get('sp');
     if(p.has('hops')){ const h = parseInt(get('hops'), 10); if(h === 1 || h === 2) _hashHops = h; }
+    if(p.has('lens')) _hashLens = 1;   // review-3 feature 6
+    if(p.has('trail')) state.trail = get('trail').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 10);
     if(p.has('bridges')) state.bridges = get('bridges') === '1';
     if(p.has('nq')){
       state.noteQ = get('nq').slice(0, 80);
@@ -3076,6 +3255,11 @@ function applyGraphHashToUI(){
   if(state.selected != null) selectPerfume(state.selected);
   // unknown id (dyn-only or typo) -> panel never opened; drop it from state+hash
   if(state.selected != null && !_idPending.has(state.selected) && !document.getElementById('details').classList.contains('open')) state.selected = null;
+  // review-3 feature 6: sanitize a shared trail= so it always ends at the selection
+  if(state.selected != null){
+    const ti = state.trail.indexOf(state.selected);
+    state.trail = ti >= 0 ? state.trail.slice(0, ti + 1) : [state.selected];
+  } else state.trail = [];
   if(_hashHops && state.selected != null){        // restore the 1–2-hop mode from the link
     hoodHops = _hashHops;
     state.hoodHl = computeHoodHL(state.selected, hoodHops);
@@ -3083,7 +3267,17 @@ function applyGraphHashToUI(){
     if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
     draw();
   }
-  _hashHops = 0;
+  if(_hashLens && state.hoodHl){                 // review-3 feature 6: restore the lens from the link
+    lensData = buildLens();
+    lensOn = !!lensData;
+    if(lensOn){
+      const ids = [lensData.center].concat(lensData.ring1.map(n => n.id), lensData.ring2.map(n => n.id));
+      fitViewToIds(ids, 1.4);
+    }
+    updateLensVis();
+  }
+  _hashLens = 0;
+  renderTrail();
   writeHashNow();   // force the URL to match the applied state (drops a cleared/unknown sel)
 }
 window.addEventListener('hashchange', () => {
