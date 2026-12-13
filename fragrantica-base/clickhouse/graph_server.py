@@ -2555,6 +2555,10 @@ def build_analytics():
     # still split after _PNORM — merge by token containment in Python.
     pros = _merge_phrases('pros')
     cons = _merge_phrases('cons')
+    # review-5 :46 — opinion records (review texts) are not votes: report
+    # the record count so the UI can keep the two distinct
+    oprec = ch("SELECT count() AS n FROM perfume_opinions")
+    oprec = oprec[0]['n'] if oprec else 0
     trends = ch("SELECT intDiv(year,10)*10 AS d, count() AS n,"
                 " countIf(gender = 'female') AS f, countIf(gender = 'male') AS m,"
                 " countIf(gender = 'unisex') AS u FROM fragrances"
@@ -2562,6 +2566,7 @@ def build_analytics():
     return {'directions': dirs, 'most_wanted': wanted, 'hidden_gems': gems,
             'beast_modes': beasts, 'top_perfumers': noses,
             'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends,
+            'opinion_records': oprec,
             # review-3: header said "catalog snapshot" with no date
             'snapshot': _snap_tag()}
 

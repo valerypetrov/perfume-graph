@@ -29,6 +29,10 @@ main{max-width:1080px;margin:0 auto;padding:6px 20px 60px}
 .card h2{font-size:15px;margin:0 0 3px}
 .card .hint{color:var(--muted);font-size:12px;margin-bottom:12px}
 svg text{fill:var(--muted);font-size:11px}
+/* review-5 :46 — chart labels rendered ~6px tall on a phone (the 580-unit
+   viewBox scales down); grow the in-SVG fonts on narrow screens */
+@media(max-width:720px){svg text{font-size:17px}.dlbl{font-size:16px}}
+.dlbl{font-size:10px}
 .legend{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 10px}
 .legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
 .legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
@@ -106,7 +110,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
     </div>
     <div class="card" id="trendCard">
       <h2>Launches per decade</h2>
-      <div class="hint">stacked by community gender · hover a bar for detail</div>
+      <div class="hint">stacked by community gender · hover a bar for detail · bar height uses a square-root scale so early decades stay readable · the last decade is partial (data through the latest scrape — see the banner)</div>
       <div class="legend">
         <span><i style="background:var(--fem)"></i>female</span>
         <span><i style="background:var(--male)"></i>male</span>
@@ -192,7 +196,7 @@ function renderTrends(){
   for(let v = step; v <= max + 1e-9; v += step){
     const y = H - 26 - (H - 56) * Math.sqrt(v / max);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`;
-    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end" style="font-size:11px">${fmt(v)}</text>`;
+    s += `<text x="${PAD - 6}" y="${y + 4}" text-anchor="end" class="axlbl">${fmt(v)}</text>`;
   }
   decs.forEach((d, i) => {
     const x = PAD + i * bw + bw * 0.18, w = bw * 0.64;
@@ -202,7 +206,7 @@ function renderTrends(){
     let y = H - 26;
     const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${d.d}s · ${fmt(d.n)} launches — female ${fmt(d.f)} · male ${fmt(d.m)} · unisex ${fmt(d.u)}</title></rect>`; };
     s += seg(hf, 'var(--fem)') + seg(hm, 'var(--male)') + seg(hu, 'var(--unisex)');
-    s += `<text x="${x + w/2}" y="${H - 11}" text-anchor="middle" style="font-size:10px">${d.d}s</text>`;
+    s += `<text x="${x + w/2}" y="${H - 11}" text-anchor="middle" class="dlbl">${d.d}s</text>`;
   });
   s += '</svg>';
   $('trendChart').innerHTML = s;
@@ -282,9 +286,12 @@ function renderOpinions(){
     let s = '';
     rows.forEach(r => {
       const pct = (Math.abs(r.net) / max * 100).toFixed(1);
-      s += `<div class="opRow"><span class="tx" title="${esc(r.text)}">${esc(r.text)}</span>` +
+      /* review-5 :46 — source counts beside the ranking, and records vs
+         votes kept distinct (c = opinion records mentioning the phrase,
+         n = total votes on it, net = up − down) */
+      s += `<div class="opRow"><span class="tx" title="${esc(r.text)} — grouped with near-equivalent phrases">${esc(r.text)}</span>` +
            `<span class="tr"><span class="fl" style="width:${pct}%;background:${col}"></span></span>` +
-           `<span class="ct">${fmt(r.net)}</span></div>`;
+           `<span class="ct" title="${fmt(r.n)} votes total · ${fmt(r.c)} opinion records mention this phrase">${fmt(r.net)}</span></div>`;
     });
     $(el).innerHTML = s;
   };
@@ -306,10 +313,12 @@ fetch('/api/analytics').then(r => {
   const opN = d.opinion_pros.reduce((a, x) => a + x.n, 0) + d.opinion_cons.reduce((a, x) => a + x.n, 0);
   if(!opN) $('opinionCard').style.display = 'none'; /* review-3: no empty shells */
   $('sub').textContent = fmt(total) + ' fragrances · ' +
-    (opN ? fmt(opN) + ' opinion votes · ' : '') +
+    (d.opinion_records ? fmt(d.opinion_records) + ' opinion records · ' : '') +
+    (opN ? fmt(opN) + ' votes on opinion phrases · ' : '') +
     'catalog snapshot' + (d.snapshot ? ' ' + d.snapshot : '');
-  $('opHint').textContent = 'the most-upvoted opinion phrases — covers ' + fmt(opN) +
-    ' votes across rated fragrances';
+  $('opHint').textContent = 'the most-mentioned opinion phrases — equivalent wordings grouped · ' +
+    (d.opinion_records ? fmt(d.opinion_records) + ' opinion records (review texts) back the phrases; ' : '') +
+    'numbers shown are net votes (records and votes are different things)';
   $('loading').style.display = 'none';
   $('grid').style.display = '';
   render();
