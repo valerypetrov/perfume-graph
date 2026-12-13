@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fragrantica · perfume similarity graph</title>
+<title>Similarity Graph — Fragrantica Graph</title>
 <script>try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--zoom-bg:rgba(22,27,35,.92);--tip-bg:rgba(22,27,35,.96)}
@@ -151,10 +151,13 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
    horizontally scrollable row; pg.js publishes the real height as --nav-h so fixed
    elements below it position from the measurement instead of guessing 51/58px. */
 @media(max-width:760px){
-  .topnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-  .topnav::-webkit-scrollbar{display:none}
-  .tn-links{flex-wrap:nowrap}
+  /* review-3: the whole row used to scroll .tn-right (Back/theme) out of
+     view — only .tn-links scrolls now, the right side stays pinned */
+  .topnav{flex-wrap:nowrap;overflow:hidden}
+  .tn-links{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tn-links::-webkit-scrollbar{display:none}
   .tn-link,.tn-brand{flex:0 0 auto}
+  .tn-right{flex:0 0 auto}
 }</style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
    Served at /shared/pg.js to the three live pages; inlined into the
@@ -169,6 +172,30 @@ var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фуж
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
 var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
+/* review-3 feature 2: pipeline-status banner — an empty core table (the
+   fix-first-1 failure mode) or an offline pipeline shows site-wide instead
+   of being discovered through mysteriously empty pages */
+function checkStatus(d){
+  if(!d) return;
+  var msg = '';
+  if(d.ok === false){
+    msg = 'Data pipeline offline — pages may show stale or empty data.';
+  }else{
+    var bad = [];
+    ['fragrances', 'perfume_opinions', 'scent_families'].forEach(function(t){
+      if(!d.tables || !d.tables[t]) bad.push(t);
+    });
+    if(bad.length) msg = 'Empty data table' + (bad.length > 1 ? 's' : '') + ': ' +
+      bad.join(', ') + ' — run the pipeline (import.sh).';
+  }
+  if(!msg) return;
+  var b = document.createElement('div');
+  b.setAttribute('role', 'alert');
+  b.style.cssText = 'background:#5c1f1a;color:#ffd7d2;border-bottom:1px solid #8a3a32;' +
+    'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center';
+  b.textContent = '⚠ ' + msg;
+  document.body.insertBefore(b, document.body.firstChild);
+}
 var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
 var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
@@ -184,10 +211,19 @@ document.addEventListener('DOMContentLoaded', function(){
   syncPalette();
   // Theme toggles differ per page: playground/graph set data-theme on <html>,
   // timeline/analytics toggle body.light — watch both so the maps stay in sync.
+  // review-3: the ☀/☾ button also gets an accessible name + pressed state.
+  var tb = document.getElementById('themeBtn');
+  function syncThemeAria(){
+    if(!tb) return;
+    var light = (document.body && document.body.classList.contains('light')) ||
+                document.documentElement.getAttribute('data-theme') === 'light';
+    tb.setAttribute('aria-pressed', light ? 'true' : 'false');
+  }
   try{
-    new MutationObserver(syncPalette).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
-    if(document.body) new MutationObserver(syncPalette).observe(document.body, {attributes:true, attributeFilter:['class']});
+    new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});
   }catch(e){}
+  syncThemeAria();
   // Review-2 FIX10: publish the nav's real height so pages can place fixed
   // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
   var navEl = document.querySelector('.topnav');
@@ -195,15 +231,37 @@ document.addEventListener('DOMContentLoaded', function(){
   syncNavH();
   window.addEventListener('resize', syncNavH);
   var nb = document.getElementById('navBack');
-  if(nb) nb.onclick = function(){
+  if(nb){
     // Review server-misc: history.length counts other sites too — only trust
     // it when we actually arrived from within this app.
-    var ref = document.referrer;
-    var sameSite = false;
-    try{ sameSite = ref && new URL(ref).host === location.host; }catch(e){}
-    if(sameSite && history.length > 1) history.back();
-    else location.href = '/';
-  };
+    function cameFromApp(){
+      var ref = document.referrer;
+      try{ return !!ref && new URL(ref).host === location.host && history.length > 1; }catch(e){ return false; }
+    }
+    if(!cameFromApp()){
+      /* review-3: in a fresh tab "← Back" silently went to / — relabel it so
+         it never lies about what it does */
+      nb.textContent = '⌂ Graph';
+      nb.title = 'Go to the Graph home page';
+    }
+    nb.onclick = function(){
+      if(cameFromApp()) history.back();
+      else location.href = '/';
+    };
+  }
+  // review-3 phone nav: only .tn-links scrolls now — reveal the active link
+  var onLink = document.querySelector('.tn-link.on');
+  if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
+  // review-3 feature 2: /api/status check, cached 10 min per tab session
+  try{
+    var _sc = null;
+    try{ _sc = JSON.parse(sessionStorage.getItem('pgStatus') || 'null'); }catch(e){}
+    if(_sc && _sc.ts && Date.now() - _sc.ts < 600000) checkStatus(_sc.data);
+    else fetch('/api/status').then(function(r){ return r.json(); }).then(function(d){
+      try{ sessionStorage.setItem('pgStatus', JSON.stringify({ts: Date.now(), data: d})); }catch(e){}
+      checkStatus(d);
+    }).catch(function(){});
+  }catch(e){}
 });</script>
 </head>
 <body>
@@ -215,10 +273,11 @@ document.addEventListener('DOMContentLoaded', function(){
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
     <a class="tn-link" href="/playground">Playground</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
-    <button class="tn-btn" id="themeBtn" title="Light / dark theme">☀</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
     <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view">🔗 Share</button>
   </div>
 </nav>
@@ -254,6 +313,7 @@ document.addEventListener('DOMContentLoaded', function(){
       <select id="colorMode" aria-label="Color nodes by">
         <option value="dir" selected>by direction</option>
         <option value="accord">by dominant accord</option>
+        <option value="family">by scent family</option>
         <option value="brand">by brand</option>
         <option value="gender">by gender</option>
         <option value="rating">by rating</option>
@@ -462,6 +522,8 @@ function nodeColor(p){
   const m = state.colorMode;
   if(m==='dir') return dirColor(p.dir);
   if(m==='brand') return brandColor(p.brand);
+  // review-3 feature 5: scent-family colouring (DATA.fams covers ~97% of nodes)
+  if(m==='family') return p.family ? brandColor('fam:' + p.family) : C_NA;
   if(m==='gender') return GENDER_COLOR[p.gender] || '#5a6472';
   if(m==='accord') return ACCORD_COLOR[domAccord(p)] || C_NA;
   return contColor(m, p) || '#5a6472';
@@ -549,6 +611,13 @@ function buildLegend(vis){
     html.push(...GENDERS.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
+  } else if(state.colorMode === 'family'){
+    /* review-3 feature 5: scent-family colouring — top families by node count */
+    const fc = {}; vis.forEach(p => { if(p.family) fc[p.family] = (fc[p.family]||0)+1; });
+    Object.entries(fc).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([f,c]) => {
+      html.push(`<div class="lrow"><span class="sw" style="background:${brandColor('fam:'+f)}"></span>${cEsc(f)} <span style="color:var(--muted)">(${c})</span></div>`);
+    });
+    html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>no family</div>`);
   } else if(state.colorMode === 'accord'){
     const ac = {}; vis.forEach(p => { const a = domAccord(p); if(a) ac[a] = (ac[a]||0)+1; });
     Object.entries(ac).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([a,c]) => {
@@ -587,6 +656,10 @@ function buildLegendCloud(){
     html.push(...GENDER_LIST.map(g => `<div class="lrow"><span class="sw" style="background:${genVar(g)}"></span>${GENDER_EN[g]}</div>`));
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
+  } else if(state.colorMode === 'family'){
+    /* review-3 feature 5: the cloud has no family data — say so instead of
+       silently colouring by direction */
+    html.push('<div class="lrow" style="color:var(--muted)">family colours need the Graph view — the cloud shows directions</div>');
   } else if(state.colorMode === 'accord'){
     const ac = {};
     for(let i = 0; i < CLOUD.n; i++){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) ac[x] = (ac[x]||0)+1; }
@@ -3101,7 +3174,7 @@ function readGraphHash(){
       const mi = document.getElementById('minV'); if(mi) mi.value = v;
       const mv = document.getElementById('minVVal'); if(mv) mv.textContent = String(v);
     }
-    if(p.has('color') && ['dir','gender','brand','accord','rating','year','votes'].indexOf(get('color')) >= 0){
+    if(p.has('color') && ['dir','gender','brand','accord','family','rating','year','votes'].indexOf(get('color')) >= 0){
       state.colorMode = get('color');
       const cm = document.getElementById('colorMode'); if(cm) cm.value = state.colorMode;
     }
