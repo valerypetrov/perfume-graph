@@ -990,6 +990,28 @@ def _dig(s, n=10):
     return isinstance(s, str) and s.isdigit() and s.isascii() and len(s) <= n
 
 
+_LIST_PARAMS = ('genders', 'dirs', 'notes', 'accords', 'brands',
+                'perfumers', 'xnotes', 'xaccords')
+
+
+def _raw_list_params(qs, raw):
+    """review-3: re-split list params on RAW commas before percent-decoding
+    (mirrors the client's paramsFromRaw): an encoded %2C inside one name
+    ("H%C3%B6v%C3%A9+Parfumeur%2C+Ltd.") stays a single value, while a plain
+    "Dior,Chanel" still yields two. Repeated params accumulate."""
+    out = {}
+    for part in raw.split('&'):
+        if '=' not in part:
+            continue
+        k, _, v = part.partition('=')
+        k = urllib.parse.unquote_plus(k)
+        if k in _LIST_PARAMS:
+            out.setdefault(k, []).extend(
+                urllib.parse.unquote_plus(x) for x in v.split(','))
+    for k, vals in out.items():
+        qs[k] = vals
+
+
 def search_clauses(p):
     """WHERE clauses for the current filter set — shared by /api/search and
     /api/result_stats so histograms always describe exactly the shown results."""
@@ -1007,20 +1029,22 @@ def search_clauses(p):
             h = _hl(t)
             w.append(f"(positionCaseInsensitive(brand, {h}) > 0 OR positionCaseInsensitive(name, {h}) > 0"
                      f" OR arrayExists(x -> positionCaseInsensitive(x, {h}) > 0, {_NOTE_ARR}))")
-    genders = [g for g in re.split(r'[,\s]+', (p.get('genders') or [''])[0])
+    genders = [g for v in p.get('genders', []) for g in re.split(r'[,\s]+', v)
                if g in ('female', 'male', 'unisex')]
     if genders:
         w.append("gender IN (" + ','.join("'%s'" % g for g in genders) + ")")
-    dirs = [d for d in re.split(r'[,\s]+', (p.get('dirs') or [''])[0]) if d in DIR_ORDER]
+    dirs = [d for v in p.get('dirs', []) for d in re.split(r'[,\s]+', v) if d in DIR_ORDER]
     if dirs:
         w.append("toString(direction) IN (" + ','.join("'%s'" % d for d in dirs) + ")")
     # multi-value facets are OR within the facet (hasAny), AND across facets.
     # perfumers stays table-qualified: the SEARCH_COLS output alias of the same name shadows the Array column in WHERE (CH Code 43).
+    # values arrive pre-split (_raw_list_params / repeated params) — one
+    # decoded comma inside a value is part of the name, not a separator
     for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'fragrances.perfumers')):
-        vals = [v.strip()[:40] for v in (p.get(key) or [''])[0].split(',') if v.strip()][:12]
+        vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
         if vals:
             w.append(f"hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
-    bvals = [v.strip()[:60] for v in (p.get('brands') or [''])[0].split(',') if v.strip()][:12]
+    bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
         w.append("brand IN (" + ','.join(_hl(v) for v in bvals) + ")")
     season = (p.get('season') or [''])[0]
@@ -1052,7 +1076,7 @@ def search_clauses(p):
     # Exclude filters (review #3): "no oud", "NOT cloying", excluded accords —
     # the include vocabulary negated; a bare phrase without kind: counts as a complaint
     for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
-        vals = [v.strip()[:40] for v in (p.get(key) or [''])[0].split(',') if v.strip()][:12]
+        vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
         if vals:
             w.append(f"NOT hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
     xsay = (p.get('xsay') or [''])[0].strip()[:120]
@@ -1472,17 +1496,31 @@ def _signature(notes, cat):
     return out[:10]
 
 
+def _fill_timeline(rows):
+    """review-3: empty decades were dropped, so 1950 sat next to 1970 —
+    fill the gaps with zeros to keep the axis linear."""
+    if not rows:
+        return []
+    tl = {int(r['d']): int(r['c']) for r in rows}
+    d0, d1 = min(tl), max(tl)
+    return [[d, tl.get(d, 0)] for d in range(d0, d1 + 10, 10)]
+
+
 def build_perfumer(name):
     """Perfumer profile: stats, signature notes, top-30 perfumes by rating votes."""
-    h = _hl(name[:60])
+    h = _hl(name[:200])
+    # review-3: stats first — an unknown name should not run the other 8
+    # queries (2.6 s); stop as soon as n = 0
+    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
+               f" min(year) AS y0, max(year) AS y1"
+               f" FROM fragrances WHERE has(perfumers, {h})")[0]
+    if not stats['n']:
+        return {'name': name, 'stats': stats}
     rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS rvotes,"
               f" toString(direction) AS dir,"
               f" ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS votes, family, url"
               f" FROM fragrances WHERE has(perfumers, {h})"
               f" ORDER BY rating_votes DESC, id ASC LIMIT 30")
-    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
-               f" min(year) AS y0, max(year) AS y1"
-               f" FROM fragrances WHERE has(perfumers, {h})")[0]
     # review-3: the perfumer page rendered only 2 cards because these mixes
     # were never returned — same shape as the brand dossier
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
@@ -1502,14 +1540,14 @@ def build_perfumer(name):
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'accords': accords, 'notes': notes40[:10],
             'signature': _signature(notes40, cat),
-            'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
+            'timeline': _fill_timeline(timeline), 'perfumes': rows}
 
 
 def build_brand(name):
     """Brand/house dossier: collection stats, direction & gender mix, signature
     notes, top perfumers, top accords, and the house's most-voted releases.
     Heavy ClickHouse aggregation (GROUP BY + ARRAY JOIN over the brand slice)."""
-    h = _hl(name[:60])
+    h = _hl(name[:200])
     w = f"brand = {h}"
     # review-3 ff7: the header counts every perfume of the house (the old
     # rating_avg IS NOT NULL filter counted only rated ones — Dua Brand showed
@@ -1522,6 +1560,9 @@ def build_brand(name):
                f" round(avg(sillage_avg),2) AS sil,"
                f" round(avg(price_value_avg),2) AS val"
                f" FROM fragrances WHERE {w}")[0]
+    # review-3: unknown names ran all 9 queries (2.6 s) — stop after stats
+    if not stats['n']:
+        return {'name': name, 'stats': stats}
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
               f" WHERE {w} GROUP BY d ORDER BY c DESC")
     genders = ch(f"SELECT gender AS g, count() AS c FROM fragrances"
@@ -1545,7 +1586,7 @@ def build_brand(name):
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'perfumers': perfumers, 'notes': notes40[:12], 'accords': accords,
             'signature': _signature(notes40, cat),
-            'timeline': [[r['d'], r['c']] for r in timeline], 'perfumes': rows}
+            'timeline': _fill_timeline(timeline), 'perfumes': rows}
 
 
 # ---- review-2 builders: occasion picker, 3-favourite recommendations,
@@ -2357,6 +2398,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps(_bounded(key, TTL, lambda: get_similar_batch(ids)), ensure_ascii=False))
             elif path == '/api/result_stats':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
                 key = 'rs:' + hashlib.sha1(
                     urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
                 self._send(200, json.dumps(_bounded(key, TTL, lambda: build_result_stats(qs)), ensure_ascii=False))
@@ -2372,9 +2414,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     or path.startswith('/note/'):
                 kind, _, rest = path.lstrip('/').partition('/')
                 # raw "/" inside the name is legal ("BENCH/PH", "V/SITEUR") —
-                # take everything after the first slash, then unquote
-                name = urllib.parse.unquote(rest).strip()[:200]
-                if kind not in ('brand', 'perfumer', 'note') or not name:
+                # take everything after the first slash, then unquote; no
+                # strip(): "Clash " is its own brand row, not "Clash"
+                name = urllib.parse.unquote(rest)[:200]
+                if kind not in ('brand', 'perfumer', 'note') or not name.strip():
                     self._send(404, 'not found')
                 else:
                     self._send(200, open(NOTE_TPL if kind == 'note' else BRAND_TPL,
@@ -2407,6 +2450,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(get_suggest(t, q), ensure_ascii=False))
             elif path == '/api/search':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
                 # in-memory LRU too: the HTTP max-age layer alone left every
                 # call at ~0.2-0.7 s (review 3 ff2 "search never cached")
                 key = 'q:' + hashlib.sha1(
@@ -2466,8 +2510,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ensure_ascii=False))
             elif path == '/api/perfumer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name = (qs.get('name') or [''])[0].strip()[:200]
-                if not name:
+                # no strip(): "Clash "-style trailing spaces are distinct names
+                name = (qs.get('name') or [''])[0][:200]
+                if not name.strip():
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
                 d = _bounded('pf:' + name, TTL, lambda: build_perfumer(name))
@@ -2479,8 +2524,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/brand':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name = (qs.get('name') or [''])[0].strip()[:200]
-                if not name:
+                name = (qs.get('name') or [''])[0][:200]
+                if not name.strip():
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
                 d = _bounded('brand:' + name, TTL, lambda: build_brand(name))
@@ -2551,6 +2596,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                            ensure_ascii=False))
             elif path == '/api/export.csv':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
                 self._send(200, build_csv(qs), 'text/csv; charset=utf-8',
                            headers={'Content-Disposition':
                                     'attachment; filename="perfumes.csv"'})

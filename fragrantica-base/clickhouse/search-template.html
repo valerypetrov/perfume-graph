@@ -454,8 +454,14 @@ function syncHash(){
   const p = new URLSearchParams();
   for(const k in HASH_KEYS){
     const v = F[k];
+    if(Array.isArray(v)){
+      /* repeated params round-trip one name per value exactly — join(',')
+         would re-split a name that itself contains a comma */
+      v.forEach(x => p.append(HASH_KEYS[k], x));
+      continue;
+    }
     const def = DEFAULTS[k] || '';
-    const sv = Array.isArray(v) ? v.join(',') : (v == null ? '' : String(v));
+    const sv = v == null ? '' : String(v);
     if(sv && sv !== def) p.set(HASH_KEYS[k], sv);
     else if(k === 'mv' && sv === '') p.set('mv', '0'); /* review-3: cleared min-votes must survive a reload */
   }
@@ -464,13 +470,33 @@ function syncHash(){
   _appliedHash = location.hash;
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
+const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
+/* review-3: split list values on RAW commas before percent-decoding —
+   "H%C3%B6v%C3%A9+Parfumeur%2C+Ltd." is one brand (Brand-page chip), while
+   "Dior,Chanel" is two; decoding first turns %2C into a separator */
+function paramsFromRaw(raw){
+  const pairs = [];
+  const dec = s => { try{ return decodeURIComponent(s.replace(/\+/g, ' ')); }catch(e){ return s; } };
+  raw.replace(/([^&=]+)=?([^&]*)/g, (m, k, v) => {
+    const key = dec(k);
+    if(LIST_KEYS.includes(key) && v.indexOf(',') >= 0)
+      v.split(',').forEach(part => pairs.push([key, dec(part)]));
+    else pairs.push([key, dec(v)]);
+    return m;
+  });
+  return new URLSearchParams(pairs);
+}
 const SORTS = ['best','rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
 function readParams(p){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
     if(v == null) continue;
-    if(['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'].includes(k)){
-      F[k] = v.split(',').filter(Boolean).slice(0, 12).map(s => s.slice(0, 60));
+    if(LIST_KEYS.includes(k)){
+      /* paramsFromRaw pre-splits raw commas and repeated params keep one
+         name per value — a decoded comma inside a value is part of the
+         name. 200 = the server route cap; 60 cut long brand names off */
+      F[k] = p.getAll(HASH_KEYS[k]).map(s => s.slice(0, 200))
+        .filter(Boolean).slice(0, 12);
     } else if(k === 'sort'){
       F.sort = SORTS.includes(v) ? v : 'rating';
       F.sortUser = SORTS.includes(v);
@@ -491,13 +517,13 @@ function readParams(p){
 }
 function readHash(){
   const m = location.hash.match(/^#\/\?(.*)$/);
-  if(m) readParams(new URLSearchParams(m[1]));
+  if(m) readParams(paramsFromRaw(m[1]));
 }
 /* ?query-parameter links (e.g. from /analytics "search this perfume") —
    the hash still wins when both are present (review #4) */
 function readSearch(){
-  const sp = new URLSearchParams(location.search);
-  if([...sp.keys()].length) readParams(sp);
+  const raw = location.search.replace(/^\?/, '');
+  if(raw) readParams(paramsFromRaw(raw));
 }
 function applyStateToUI(){
   $('q').value = F.q;
@@ -515,9 +541,9 @@ function applyStateToUI(){
 function params(){
   const p = new URLSearchParams();
   if(F.q) p.set('q', F.q);
-  if(F.genders.length) p.set('genders', F.genders.join(','));
-  if(F.dirs.length) p.set('dirs', F.dirs.join(','));
-  for(const k of ['notes','accords','brands','perfumers','xnotes','xaccords']) if(F[k].length) p.set(k, F[k].join(','));
+  /* repeated params (not join(',')) — an encoded comma inside one name
+     must not read as a separator to the server's raw-comma split */
+  for(const k of LIST_KEYS) if(F[k].length) F[k].forEach(x => p.append(k, x));
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
   if(F.say) p.set('say', F.say);

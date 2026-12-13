@@ -133,8 +133,10 @@ const parts = location.pathname.split('/').filter(Boolean);
 const KIND = parts[0] === 'perfumer' ? 'perfumer' : 'brand';
 const NAME = decodeURIComponent(parts.slice(1).join('/')) || '';
 // Review-2: signature/accord chips link into /search filtered by this house/perfumer.
+// review-3: &mv=0 — Search's default min-votes (100) hid perfumes and made the
+// chip counts disagree with Search (×11 → 9)
 const FACET = KIND === 'brand' ? 'brands' : 'perfumers';
-const FACET_URL = '/search?' + FACET + '=' + encodeURIComponent(NAME);
+const FACET_URL = '/search?' + FACET + '=' + encodeURIComponent(NAME) + '&mv=0';
 
 function renderTimeline(tl){
   if(!tl || !tl.length) return;
@@ -162,24 +164,27 @@ function mixChart(el, rows, colorOf, nameOf){
 }
 function load(){
   if(!NAME){ fail('no name in URL'); return; }
-  fetch('/api/' + KIND + '?name=' + encodeURIComponent(NAME)).then(r => {
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  }).then(d => {
+  fetch('/api/' + KIND + '?name=' + encodeURIComponent(NAME)).then(r =>
+    r.json().catch(() => ({})).then(j => {
+      /* review-3: a 404 body carries {error} — show it, not "HTTP 404" */
+      if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    })
+  ).then(d => {
     if(d.error) throw new Error(d.error);
     const s = d.stats || {};
     if(!s.n) throw new Error((KIND === 'brand' ? 'brand' : 'perfumer') + ' not found');
     document.title = (KIND === 'brand' ? 'House: ' : 'Perfumer: ') + d.name + ' — Fragrantica Graph';
     $('bTitle').textContent = (KIND === 'brand' ? '🏛 House: ' : '🧪 Perfumer: ') + d.name;
     $('bSub').textContent = fmt(s.n) + ' perfumes' +
-      (s.avg_r != null ? ' · avg ★ ' + s.avg_r : '') +
+      (s.avg_r != null ? ' · avg ★ ' + (+s.avg_r).toFixed(2) : '') +
       (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') +
       (KIND === 'brand' && s.lng ? ' · longevity ' + s.lng + ' · sillage ' + s.sil +
         ' · price-value ' + (s.val != null ? (+s.val).toFixed(2) + '/5' : '—') : '');
     $('loading').style.display = 'none';
     const stats = [
       ['Perfumes', fmt(s.n)],
-      ['Avg rating', s.avg_r != null ? '★ ' + s.avg_r : '—'],
+      ['Avg rating', s.avg_r != null ? '★ ' + (+s.avg_r).toFixed(2) : '—'],
       ['Active', s.y0 ? s.y0 + '–' + s.y1 : '—']
     ];
     if(KIND === 'brand' && s.votes != null) stats.push(['Shelf votes', fmt(s.votes)]);
@@ -187,6 +192,10 @@ function load(){
       `<div class="stat"><div class="v">${x[1]}</div><div class="k">${x[0]}</div></div>`).join('');
     $('statsRow').style.display = '';
     $('grid').style.display = '';
+    /* review-3: the hint said "launches of this house" on perfumer pages too,
+       and the √ scale went unlabelled */
+    $('tlHint').textContent = (KIND === 'brand' ? 'launches of this house'
+      : 'works by this perfumer') + ' by decade (√ scale)';
     renderTimeline(d.timeline);
     if(d.signature && d.signature.length){
       $('sigChips').innerHTML = d.signature.map(x =>
@@ -234,6 +243,23 @@ function fail(e){
   $('err').style.display = 'block';
   $('err').textContent = 'Could not load dossier: ' + msg;
   $('bTitle').textContent = KIND === 'perfumer' ? '🧪 Perfumer' : '🏛 House';
+  /* review-3: the tab title stayed "Brand Dossier" on perfumer pages and on
+     errors; and an unknown name should offer the closest matches */
+  document.title = (KIND === 'perfumer' ? 'Perfumer' : 'House') + ' not found — Fragrantica Graph';
+  if(NAME) fetch('/api/suggest?type=' + (KIND === 'perfumer' ? 'perfumers' : 'brands') +
+      '&q=' + encodeURIComponent(NAME)).then(r => r.json()).then(list => {
+    /* substring suggest misses superset typos ("Diorr" ⊅ "Dior") — retry a
+       shorter prefix before giving up on suggestions */
+    if((!list || !list.length) && NAME.length > 4)
+      return fetch('/api/suggest?type=' + (KIND === 'perfumer' ? 'perfumers' : 'brands') +
+        '&q=' + encodeURIComponent(NAME.slice(0, 4))).then(r => r.json());
+    return list;
+  }).then(list => {
+    if(!list || !list.length) return;
+    $('err').innerHTML += '<div style="margin-top:10px">Closest matches:</div>' +
+      '<div class="chips" style="margin-top:6px">' + list.map(s =>
+        `<a class="chip" href="/${KIND}/${encodeURIComponent(s.n)}">${esc(s.n)}<span class="cnt">×${fmt(s.c)}</span></a>`).join('') + '</div>';
+  }).catch(() => {});
 }
 load();
 </script>
