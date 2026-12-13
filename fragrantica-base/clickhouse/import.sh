@@ -13,6 +13,9 @@ if command -v clickhouse-local >/dev/null 2>&1; then
   echo "== clickhouse-local (data dir: ./ch_data) =="
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
+  # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
+  # yearMin — NULL them after load (idempotent; no-op on clean data)
+  clickhouse-local --path ./ch_data -q "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700"
   # WHERE id != similar_id: the source dump contains a few self-loop edges
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow) WHERE id != similar_id"
   clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
@@ -33,6 +36,9 @@ elif command -v clickhouse >/dev/null 2>&1; then
     time clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
     # the source dump contains a few self-loop edges (id = similar_id)
     clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id"
+    # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
+    # yearMin — NULL them after load (idempotent; no-op on clean data)
+    clickhouse client --database fragrantica --query "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700 SETTINGS mutations_sync = 1"
     clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
     clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
   fi
