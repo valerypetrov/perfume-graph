@@ -956,9 +956,12 @@ def build_force():
     try:
         idlist = ','.join(str(r['id']) for r in rows)
         sizes = {r['family']: r['n'] for r in ch(
-            f"SELECT family, count() AS n FROM scent_families"
-            f" WHERE family IN (SELECT family FROM scent_families WHERE perfume_id IN ({idlist}))"
-            " GROUP BY family")}
+            f"SELECT sf.family, count() AS n FROM scent_families sf"
+            # audit-2 mirror: INNER JOIN so an orphan perfume_id cannot inflate
+            # the badge count — /api/families already joins, build_force didn't
+            f" INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id"
+            f" WHERE sf.family IN (SELECT family FROM scent_families WHERE perfume_id IN ({idlist}))"
+            " GROUP BY sf.family")}
         for r in ch(f"SELECT perfume_id, family FROM scent_families WHERE perfume_id IN ({idlist})"):
             fams[str(r['perfume_id'])] = [r['family'], sizes.get(r['family'], 1)]
     except Exception as e:
