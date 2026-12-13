@@ -94,6 +94,10 @@ NOTE_TPL = os.path.join(BASE, 'note-template.html')
 COMPARE_TPL = os.path.join(BASE, 'compare-template.html')
 WATCH_TPL = os.path.join(BASE, 'watchlist-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
+# review-4 F1/F9: hard staleness cap — with the snapshot tag unchanged, a
+# manual CH surgery must not keep aggregates/force-page stale forever;
+# /api/refresh still invalidates everything instantly
+AGG_MAX_AGE = 900
 START_TS = time.time()
 _ch_local = threading.local()   # per-thread keep-alive connection for ch()
 
@@ -1390,14 +1394,16 @@ SUG_TPL = {
     'brands': "SELECT brand AS n, count() AS c FROM fragrances"
               " WHERE positionCaseInsensitiveUTF8(" + _fold_sql('brand') + ", {h}) > 0"
               " GROUP BY brand ORDER BY c DESC LIMIT 8",
+    # review-5 P1: {{h}} in a plain (non-f) concat segment survived .format()
+    # as the literal CH placeholder {h} -> syntax error; single braces here
     'notes': f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
-             f" ARRAY JOIN ns AS note WHERE positionCaseInsensitiveUTF8(" + _fold_sql('note') + ", {{h}}) > 0"
+             f" ARRAY JOIN ns AS note WHERE positionCaseInsensitiveUTF8(" + _fold_sql('note') + ", {h}) > 0"
              f" GROUP BY note ORDER BY c DESC LIMIT 8",
     'accords': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, accords FROM fragrances)"
-               f" ARRAY JOIN accords AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {{h}}) > 0"
+               f" ARRAY JOIN accords AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {h}) > 0"
                f" GROUP BY x ORDER BY c DESC LIMIT 8",
     'perfumers': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
-                 f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {{h}}) > 0"
+                 f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {h}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
     # review-3: the graph search box got a suggestion dropdown; it needs perfume names
     'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c FROM fragrances"
@@ -2011,18 +2017,25 @@ def _path_nodes(ids):
     return [by[i] for i in ids if i in by]
 
 
-def build_path(a, b, depth=4):
+def build_path(a, b, depth=4, kinds=None):
     if a == b:
         return {'found': True, 'depth': 0, 'path': _path_nodes([a])}
     parent = {a: None}          # id -> (prev_id, edge_kind)
     frontier = [a]
     found = None
+    # review-5: opt-in edge kinds (default: everything); 'reminds' only skips
+    # the co-likes bridges the BFS sorts behind strong edges anyway
+    kind_sql = ''
+    if kinds:
+        safe = [k for k in kinds if k in ('reminds', 'also_liked')]
+        if safe:
+            kind_sql = " AND kind IN (%s)" % ','.join("'%s'" % k for k in safe)
     for _ in range(depth):
         if not frontier:
             break
         ids = ','.join(map(str, frontier[:_PATH_FRONTIER_CAP]))
         rows = ch(f"SELECT id, similar_id, kind, up_votes, down_votes FROM fragrance_similar"
-                  f" WHERE id IN ({ids}) OR similar_id IN ({ids})"
+                  f" WHERE (id IN ({ids}) OR similar_id IN ({ids})){kind_sql}"
                   f" LIMIT {_PATH_EDGE_CAP}")
         # review-3: BFS expanded every kind unweighted — a contested 1-vote
         # link could route the whole path. Expand strong reminds edges first.
@@ -2567,7 +2580,7 @@ def cached(key, fn):
     tag = _snap_tag()
     with _cache_lock:
         e = _agg_cache.get(key)
-        if e and e[1] == tag:
+        if e and e[1] == tag and time.time() - e[0] < AGG_MAX_AGE:
             return e[2]
         lk = _rebuild_locks.get(key)
         if lk is None:
@@ -2575,7 +2588,7 @@ def cached(key, fn):
     with lk:
         with _cache_lock:  # another thread may have rebuilt while we waited
             e = _agg_cache.get(key)
-            if e and e[1] == tag:
+            if e and e[1] == tag and time.time() - e[0] < AGG_MAX_AGE:
                 return e[2]
         val = fn()
         with _cache_lock:
@@ -2585,7 +2598,7 @@ def cached(key, fn):
     return val
 
 
-_force_cache = None  # (etag, html, tpl_mtime)
+_force_cache = None  # (etag, html, tpl_mtime, ts)
 _force_lock = threading.Lock()  # serializes page builds; refresh resets under it
 
 
@@ -2596,7 +2609,9 @@ def get_force_html():
     # refresh HTML after the reset (staleness, not corruption — GIL-safe)
     with _force_lock:
         mtime = os.path.getmtime(TPL)
-        if _force_cache and _force_cache[2] == mtime:
+        # review-4 F9: TTL the page too — a tpl-mtime-only key pinned stale
+        # DATA forever after a manual CH surgery (refresh clears it instantly)
+        if _force_cache and _force_cache[2] == mtime and time.time() - _force_cache[3] < AGG_MAX_AGE:
             return _force_cache[0], _force_cache[1]
         tpl = open(TPL, encoding='utf-8').read()
         # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
@@ -2617,7 +2632,7 @@ def get_force_html():
         # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
         # so a strong validator would lie to one of the two representations.
         etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
-        _force_cache = (etag, html, mtime)
+        _force_cache = (etag, html, mtime, time.time())
         return etag, html
 
 
@@ -3112,11 +3127,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not ok:
                     self._send(400, json.dumps({'error': 'bad ids'}))
                 else:
-                    lo, hi = min(int(a), int(b)), max(int(a), int(b))
-                    res = _bounded('pth:%d:%d' % (lo, hi), TTL,
-                                   lambda: build_path(lo, hi))
-                    # unknown/disconnected ids -> 404, not an empty 200
-                    self._send(200 if res.get('found') else 404, json.dumps(res))
+                    # review-5: check both ids exist up front — an unknown id
+                    # used to sweep the whole frontier cap (82k nodes, ~1 s)
+                    # before returning found:false
+                    ex = ch(f"SELECT id FROM fragrances WHERE id IN ({int(a)}, {int(b)})")
+                    if len(ex) < 2:
+                        self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
+                    else:
+                        # review-5: keep the REQUESTED direction (the old
+                        # min/max sort always walked lo->hi); the cache key is
+                        # directed so (a,b) and (b,a) never share a result
+                        ks = [k for k in (qs.get('kinds') or [''])[0].split(',') if k]
+                        res = _bounded('pth:%d:%d:%s' % (int(a), int(b), ','.join(sorted(ks))), TTL,
+                                       lambda: build_path(int(a), int(b), kinds=ks or None))
+                        # unknown/disconnected ids -> 404, not an empty 200
+                        self._send(200 if res.get('found') else 404, json.dumps(res))
             elif path == '/favicon.ico':
                 self._send(200, FAVICON_PNG, 'image/png',
                            headers={'Cache-Control': 'public, max-age=86400'})
@@ -3196,6 +3221,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(403, json.dumps({'error': 'refresh denied'}))
                     return
                 self._send(200, _do_refresh())
+            elif path == '/api/playground':
+                # review-5: POST-only endpoint — a bare GET is a wrong method,
+                # not a missing resource (mirror of do_POST's 405)
+                self.close_connection = True
+                self._send(405, json.dumps({'error': 'method not allowed'}),
+                           headers={'Allow': 'POST', 'Cache-Control': 'no-store'})
             else:
                 # HTML paths get an HTML 404, APIs keep the JSON one
                 if path.startswith('/api/'):
