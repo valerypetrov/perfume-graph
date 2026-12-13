@@ -237,6 +237,8 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .pfRow .pfMeta{color:var(--muted);font-size:11.5px;white-space:nowrap}
 #filtBtn{display:none}
 #railClose{display:none}
+/* review-5: card actions stay dead while a new result set is loading */
+#grid.loading{pointer-events:none;opacity:.55}
 /* review-3 phone: the rail was a nested 38vh scroll box above the results
    (first card at y=815). Below 860px it becomes a Filters sheet; the page
    scrolls as one and the compare tray spans the width. */
@@ -246,8 +248,12 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
         border-right:none;border-bottom:1px solid var(--border);
         transform:translateY(-103%);transition:transform .18s ease;visibility:hidden}
   #rail.open{transform:none;visibility:visible}
-  #filtBtn{display:inline-block}
-  #railClose{display:flex;justify-content:flex-end;margin-bottom:8px}
+  #filtBtn{display:inline-flex;width:auto;min-height:44px;padding:0 14px;gap:6px}
+  /* review-5 phone: Close + result count stay visible while the sheet scrolls */
+  #railClose{display:flex;justify-content:space-between;align-items:center;gap:8px;
+            position:sticky;top:0;z-index:3;background:var(--panel);padding:8px 0;margin-bottom:8px}
+  #railCloseBtn{width:auto;min-height:40px;padding:0 12px}
+  #railCount{font-size:12px;color:var(--muted)}
   /* review-4 #3: nowrap+overflow-x pushed Compare/Path off-screen (558px of
      content in a 374px tray) — wrap instead so the buttons stay reachable */
   #cmpTray{left:8px;right:8px;transform:none;max-width:none;flex-wrap:wrap;overflow-x:visible;justify-content:flex-start}
@@ -312,7 +318,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 </div>
 <div id="wrap">
   <aside id="rail">
-    <div id="railClose"><button class="tbtn" id="railCloseBtn">✕ Close filters</button></div>
+    <div id="railClose"><span id="railCount"></span><button class="tbtn" id="railCloseBtn">✕ Close filters</button></div>
     <div class="fsec" id="secGender"><div class="fhead">Gender</div><div class="chips" id="chGender"></div></div>
     <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
@@ -330,6 +336,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     </div></div>
     <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
       <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
+      <div id="nvarInfo" style="display:none;font-size:11px;color:var(--muted);margin:0 0 6px"></div>
       <div class="sugwrap"><input class="sugin" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="accords"><div class="fhead">Accords<button class="fclear" title="Clear">clear</button></div>
@@ -384,7 +391,7 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
-let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null;
+let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
   xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
@@ -471,6 +478,9 @@ function syncHash(){
     const def = DEFAULTS[k] || '';
     const sv = v == null ? '' : String(v);
     if(sv && sv !== def) p.set(HASH_KEYS[k], sv);
+    /* review-5: an explicit sort pick must survive a reload even when it
+       equals the default — without this "Top rated" came back as Best match */
+    else if(k === 'sort' && F.sortUser && sv) p.set(HASH_KEYS[k], sv);
     else if(k === 'mv' && sv === '') p.set('mv', '0'); /* review-3: cleared min-votes must survive a reload */
   }
   const h = '#/?' + p.toString();
@@ -587,6 +597,7 @@ function doSearch(reset){
     if(seq !== searchSeq) return;
     if(d.error) throw new Error(d.error);
     total = d.total;
+    lastNoteVariants = d.noteVariants || [];   // review-5: show what nvar expanded to
     rows = reset ? d.rows : rows.concat(d.rows);
     $('grid').classList.remove('loading');
     $('grid').setAttribute('aria-busy', 'false');
@@ -610,15 +621,32 @@ function renderHead(){
   if(F.dirs.length) active.push(F.dirs.map(d => DIR_EN[d] || d).join('/'));
   if(F.season) active.push(F.season);
   if(F.daypart) active.push(F.daypart === 'day' ? 'daytime' : 'night');
-  if(F.notes.length) active.push(F.notes.length + ' note' + (F.notes.length > 1 ? 's' : ''));
-  if(F.accords.length) active.push(F.accords.length + ' accord' + (F.accords.length > 1 ? 's' : ''));
-  if(F.brands.length) active.push(F.brands.length + (F.brands.length > 1 ? ' brands' : ' brand'));
-  if(F.perfumers.length) active.push(F.perfumers.length + ' perfumer' + (F.perfumers.length > 1 ? 's' : ''));
+  /* review-5: the summary names the values (counts alone hid which notes/
+     brands were set) and lists the exclusion filters it used to drop */
+  const named = (arr, word) => arr.length ? arr.slice(0, 2).join(', ') + (arr.length > 2 ? ' +' + (arr.length - 2) : '') + ' ' + word + (arr.length > 1 ? 's' : '') : '';
+  if(F.notes.length) active.push(named(F.notes, 'note'));
+  if(F.accords.length) active.push(named(F.accords, 'accord'));
+  if(F.brands.length) active.push(named(F.brands, 'brand'));
+  if(F.perfumers.length) active.push(named(F.perfumers, 'perfumer'));
+  if(F.xnotes.length) active.push('without ' + F.xnotes.slice(0, 2).join(', ') + (F.xnotes.length > 2 ? '…' : ''));
+  if(F.xaccords.length) active.push('without ' + F.xaccords.slice(0, 2).join(', ') + (F.xaccords.length > 2 ? '…' : ''));
   if(F.family) active.push(F.family);
   if(F.collection) active.push('coll: ' + F.collection);
   if(F.say) active.push((F.say.startsWith('pros') ? '👍 ' : '👎 ') + F.say.split(':').slice(1).join(':').slice(0, 40));
+  if(F.xsay) active.push('excl ' + (F.xsay.startsWith('cons') ? '👎 ' : '👍 ') + F.xsay.split(':').slice(1).join(':').slice(0, 36));
+  for(const k of ['mr','ml','ms','mpv']) if(F[k]) active.push(k + ':' + F[k]);
   if(+F.mv > 0) active.push('≥' + fmt(+F.mv) + ' votes');
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
+  const rc = $('railCount');
+  if(rc) rc.textContent = fmt(total) + (total === 1 ? ' perfume' : ' perfumes');
+  /* review-5: what the include-variants expansion actually matched */
+  const ni = $('nvarInfo');
+  if(ni){
+    if(F.nvar === '1' && lastNoteVariants.length){
+      ni.textContent = 'also matching: ' + lastNoteVariants.slice(0, 6).join(', ') + (lastNoteVariants.length > 6 ? '…' : '');
+      ni.style.display = '';
+    } else ni.style.display = 'none';
+  }
   const cp = new URLSearchParams(params()); cp.delete('limit'); cp.delete('offset');
   $('csvBtn').href = '/api/export.csv?' + cp.toString();
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
@@ -826,6 +854,15 @@ function renderSayChips(){
 }
 
 /* ---------- suggest facets (notes/accords/brands/perfumers) ---------- */
+/* review-5: the include-variants switch only makes sense while a note filter
+   is set — clearing the last note clears nvar too */
+function dropNvarWithNotes(kind){
+  if(kind !== 'notes' || F.notes.length || !F.nvar) return;
+  F.nvar = '';
+  const ck = $('nvarCk'); if(ck) ck.checked = false;
+  const lab = $('nvarLab'); if(lab) lab.style.display = 'none';
+  const ni = $('nvarInfo'); if(ni) ni.style.display = 'none';
+}
 function makeFacet(kind, stateKey){
   const sec = document.querySelector('.fsec[data-facet="' + kind + '"]');
   const input = sec.querySelector('.sugin'), drop = sec.querySelector('.sugdrop'), chips = sec.querySelector('.chips');
@@ -846,9 +883,10 @@ function makeFacet(kind, stateKey){
     const b = e.target.closest('.chip');
     if(!b) return;
     F[stateKey].splice(+b.dataset.i, 1);
+    dropNvarWithNotes(kind);
     renderChips(); syncHash(); doSearch(true);
   };
-  sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; renderChips(); syncHash(); doSearch(true); };
+  sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; dropNvarWithNotes(kind); renderChips(); syncHash(); doSearch(true); };
   function add(v){
     if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
     input.value = ''; closeDrop(); input.focus();
@@ -856,10 +894,13 @@ function makeFacet(kind, stateKey){
   function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; input.setAttribute('aria-expanded', 'false'); }
   function renderDrop(){
     drop.innerHTML = items.map((it, i) =>
-      '<div class="it' + (i === hovIdx ? ' hov' : '') + '" data-i="' + i + '" role="option" aria-selected="' + (i === hovIdx) + '"><span>' + esc(it.n) + '</span><span class="cnt">' + fmt(it.c) + '</span></div>').join('') ||
+      '<div class="it' + (i === hovIdx ? ' hov' : '') + '" id="' + drop.id + '-o' + i + '" data-i="' + i + '" role="option" aria-selected="' + (i === hovIdx) + '"><span>' + esc(it.n) + '</span><span class="cnt">' + fmt(it.c) + '</span></div>').join('') ||
       '<div class="it"><span style="color:var(--muted)">no matches</span></div>';
     drop.classList.add('open');
     input.setAttribute('aria-expanded', 'true');
+    /* review-5 a11y: point the combobox at the highlighted option */
+    input.setAttribute('aria-activedescendant',
+      hovIdx >= 0 && items[hovIdx] ? drop.id + '-o' + hovIdx : '');
     drop.scrollIntoView({block: 'nearest'}); /* review-3 phone: keep the list un-clipped */
   }
   input.addEventListener('input', () => {
@@ -871,10 +912,25 @@ function makeFacet(kind, stateKey){
     items = []; hovIdx = -1; closeDrop();
     if(q.length < 2){ return; }
     input._t = setTimeout(() => {
-      fetch('/api/suggest?type=' + kind + '&q=' + encodeURIComponent(q)).then(r => r.json()).then(list => {
-        if(seq !== sugSeq) return;
-        items = list || []; hovIdx = -1; renderDrop();
-      }).catch(() => {});
+      fetch('/api/suggest?type=' + kind + '&q=' + encodeURIComponent(q))
+        .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(list => {
+          if(seq !== sugSeq) return;
+          /* review-5 P1 (UI): an error object used to reach items.map and
+             leave a dead dropdown — require ok + array, else inline retry */
+          if(!Array.isArray(list)) throw new Error('bad payload');
+          items = list; hovIdx = -1; renderDrop();
+        })
+        .catch(() => {
+          if(seq !== sugSeq) return;
+          items = []; hovIdx = -1;
+          drop.innerHTML = '<div class="it"><span style="color:var(--muted)">suggestions unavailable</span>' +
+            '<button class="chip" data-sugretry style="margin-left:8px">retry</button></div>';
+          drop.classList.add('open');
+          input.setAttribute('aria-expanded', 'true');
+          const rb = drop.querySelector('[data-sugretry]');
+          if(rb) rb.onclick = () => input.dispatchEvent(new Event('input'));
+        });
     }, 250);
   });
   input.addEventListener('keydown', e => {
