@@ -10,7 +10,9 @@
             <max_memory_usage>500000000</max_memory_usage>
             <max_rows_to_read>50000000</max_rows_to_read>
             <max_bytes_to_read>2000000000</max_bytes_to_read>
-            <max_result_rows>2000</max_result_rows>
+            <!-- 2100 headroom: the server wraps bare queries in LIMIT 2001 so
+                 over-cap results flag truncated instead of throwing 396 -->
+            <max_result_rows>2100</max_result_rows>
             <result_overflow_mode>throw</result_overflow_mode>
         </playground_ro>
     </profiles>

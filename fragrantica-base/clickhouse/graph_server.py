@@ -193,6 +193,14 @@ _PG_FORMAT = re.compile(
     r'Compact|Block|One|Vertical|Equal|Linear|Pass|Hive|SQLite|ODBC|JDBC|MongoDB|'
     r'Space|JSONCompact|JSONColumns|JSONEachRow|JSONStrings|JSONStream|SingleRow)\b',
     re.IGNORECASE)
+# review-3: ClickHouse errors that leaked internals (version, host) or confused
+# users — mapped to plain text before they reach the browser (audit keeps raw).
+_PG_ERR_MAP = {
+    '396': 'result exceeds the 2000-row cap — add LIMIT or aggregate',
+    '159': 'query exceeded the 15 s limit — narrow the scan or aggregate',
+    '158': 'server limit reached — narrow the query (WHERE, LIMIT, aggregate)',
+    '241': 'query aborted by server limits — narrow the query',
+}
 
 
 def _pg_password():
@@ -232,16 +240,33 @@ def validate_playground_sql(q):
     ok = PG_TABLES | {'fragrantica.' + t for t in PG_TABLES}
     aliases = {m.group(1).lower() for m in re.finditer(r'\b([A-Za-z_]\w*)\s+AS\s*\(', q2)}
     for m in re.finditer(r'\b(?:FROM|JOIN)\b(.{0,120})', q2, re.IGNORECASE | re.DOTALL):
-        rest = m.group(1).lstrip()
-        if rest.startswith('('):
-            continue  # subquery
-        tm = re.match(r'([A-Za-z_][\w.]*)', rest)
-        if not tm:
-            continue
-        t = tm.group(1).lower()
-        if t not in ok and t not in aliases:
-            return ('table not allowed: %s (allowed: %s)'
-                    % (tm.group(1), ', '.join(sorted(PG_TABLES))))
+        # review-3: comma joins ("FROM a, b") used to check only the first
+        # identifier — every top-level part of the join list is validated now
+        # (depth tracking keeps commas inside arrayExists(f(x, y), col) whole;
+        # grants remain the real wall for quoted names)
+        parts, depth, cur = [], 0, ''
+        for c in m.group(1):
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                depth = max(0, depth - 1)
+            if c == ',' and depth == 0:
+                parts.append(cur)
+                cur = ''
+            else:
+                cur += c
+        parts.append(cur)
+        for part in parts:
+            rest = part.lstrip()
+            if rest.startswith('('):
+                continue  # subquery
+            tm = re.match(r'`?([A-Za-z_][\w.]*)`?', rest)
+            if not tm:
+                continue
+            t = tm.group(1).lower()
+            if t not in ok and t not in aliases:
+                return ('table not allowed: %s (allowed: %s)'
+                        % (tm.group(1), ', '.join(sorted(PG_TABLES))))
     return None
 
 
@@ -281,7 +306,8 @@ def ch_playground(sql, pwd):
     headers: the native CLI's password handshake rejects every non-empty
     password on this CH 26.11 pair while HTTP accepts the same creds
     (verified 2026-12), so the CLI subprocess cannot be used here."""
-    qs = urllib.parse.urlencode({'database': 'fragrantica', 'default_format': 'JSONCompact'})
+    qs = urllib.parse.urlencode({'database': 'fragrantica', 'default_format': 'JSONCompact',
+                                 'wait_end_of_query': '1'})
     req = urllib.request.Request('http://127.0.0.1:8123/?' + qs, data=sql.encode('utf-8'),
                                  headers={'X-ClickHouse-User': 'playground',
                                           'X-ClickHouse-Key': pwd})
@@ -290,11 +316,16 @@ def ch_playground(sql, pwd):
             out = r.read().decode('utf-8', 'replace')
     except urllib.error.HTTPError as e:
         raise RuntimeError(' '.join(e.read().decode('utf-8', 'replace').split())[:500])
-    except (urllib.error.URLError, TimeoutError) as e:
+    except urllib.error.URLError as e:
+        # review-3: TimeoutError is NOT wrapped — it propagates so the handler
+        # can answer 408 (the old subprocess.TimeoutExpired branch was dead)
         raise RuntimeError('CH transport error: %s' % getattr(e, 'reason', e))
     if not out.strip():
         return {'meta': [], 'data': [], 'rows': 0}
-    obj = json.loads(out)
+    try:
+        obj = json.loads(out)
+    except ValueError:
+        raise RuntimeError('CH returned a malformed response')
     return {'meta': [c.get('name', '') for c in obj.get('meta', [])],
             'data': obj.get('data', []),
             'rows': obj.get('rows', len(obj.get('data', [])))}
@@ -2796,18 +2827,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         t0 = time.time()
         try:
-            res = ch_playground(sql, pwd)
+            # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
+            # result flags `truncated` instead of erroring with a raw
+            # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
+            # profile allows 2100 rows so the wrap itself never trips the cap
+            run_sql = sql if re.search(r'\bLIMIT\s+\d+', sql, re.IGNORECASE) \
+                else sql + '\nLIMIT 2001'
+            res = ch_playground(run_sql, pwd)
             ms = int((time.time() - t0) * 1000)
             _pg_audit(ip, sql, 200, len(res['data']), ms)
-            self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'],
+            self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'][:2000],
                                         'total': res['rows'], 'ms': ms,
-                                        'truncated': len(res['data']) >= 2000},
+                                        'truncated': len(res['data']) > 2000},
                                        ensure_ascii=False),
                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         except RuntimeError as e:
             ms = int((time.time() - t0) * 1000)
-            err = ' '.join(str(e).split())[:600]
-            _pg_audit(ip, sql, 400, None, ms, err)
+            raw = ' '.join(str(e).split())[:600]
+            cm = re.search(r'\bCode:\s*(\d+)', raw)
+            if cm and cm.group(1) in _PG_ERR_MAP:
+                err = _PG_ERR_MAP[cm.group(1)]
+            else:
+                # review-3: version/build details stay server-side (audit keeps raw)
+                err = re.sub(r'\(version [^)]*\)', '', raw).strip()[:300]
+            _pg_audit(ip, sql, 400, None, ms, raw)
             # CH internals (user name, host:port) stay server-side; the audit
             # log keeps the full text
             if re.search(r'Authentication failed|Code: 516|no user with such name', err):
@@ -2816,7 +2859,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self._send(400, json.dumps({'error': err}),
                            headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
-        except subprocess.TimeoutExpired:
+        except TimeoutError:
+            # review-3: this branch was dead (subprocess.TimeoutExpired never
+            # fires — ch_playground is urllib now); real timeouts land here
             _pg_audit(ip, sql, 408, None, 25000)
             self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
                        headers={'Cache-Control': 'no-store'})

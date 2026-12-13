@@ -64,6 +64,9 @@ h1{font-size:16px}
 #meta{color:var(--muted);font-size:12px;min-height:16px}
 #chart{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;
   display:flex;flex-direction:column;gap:4px}
+/* review-3: display:flex above overrode the hidden attribute — the empty chart
+   bar stayed visible and old charts survived errors */
+#chart[hidden]{display:none}
 .bar-row{display:flex;align-items:center;gap:8px;font-size:12px}
 .bar-l{flex:0 0 34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar-t{flex:1;height:10px;border-radius:5px;background:var(--panel2);overflow:hidden}
@@ -110,6 +113,7 @@ td.num{text-align:right}
     </div>
     <div class="row">
       <button id="runBtn">▶ Run</button>
+      <button id="cancelBtn" class="chip" hidden title="Cancel the running query">✕ Cancel</button>
       <button id="csvBtn" class="chip" hidden title="Download the result as CSV">⬇ CSV</button>
       <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
     </div>
@@ -131,7 +135,7 @@ td.num{text-align:right}
 (function(){
   var PRESETS = [
     {label:'Top by votes', sql:"SELECT brand, name, year, rating_avg, rating_votes\nFROM fragrances\nWHERE rating_votes > 0\nORDER BY rating_votes DESC\nLIMIT 20"},
-    {label:'Find oud', sql:"SELECT brand, name, year, direction\nFROM fragrances\nWHERE positionCaseInsensitive(name, 'oud') > 0\n   OR positionCaseInsensitive(top_notes, 'oud') > 0\nLIMIT 20"},
+    {label:'Find oud', sql:"SELECT brand, name, year, direction\nFROM fragrances\nWHERE positionCaseInsensitive(name, 'oud') > 0\n   OR arrayExists(x -> positionCaseInsensitive(x, 'oud') > 0, top_notes)\nLIMIT 20"},
     {label:'Popular accords', sql:"SELECT arrayJoin(accords) AS accord, count() AS n,\n       round(avg(rating_avg), 2) AS avg_rating\nFROM fragrances\nWHERE length(accords) > 0\nGROUP BY accord\nORDER BY n DESC\nLIMIT 25"},
     {label:'Top perfumers', sql:"SELECT arrayJoin(perfumers) AS perfumer, count() AS n\nFROM fragrances\nWHERE length(perfumers) > 0\nGROUP BY perfumer\nORDER BY n DESC\nLIMIT 20"},
     {label:'Similar to #2442', sql:"SELECT f.brand, f.name, s.kind, s.up_votes\nFROM fragrance_similar s\nJOIN fragrances f ON f.id = s.similar_id\nWHERE s.id = 2442\nORDER BY s.up_votes DESC\nLIMIT 20"},
@@ -143,6 +147,8 @@ td.num{text-align:right}
       metaEl = $('meta'), wrapEl = $('tableWrap'), tableEl = $('res'), hintEl = $('hint'),
       csvBtn = $('csvBtn');
   var lastRes = null;
+  /* review-3: the ⌘ hint means nothing on touch devices */
+  try{ if (matchMedia('(pointer: coarse)').matches) statusEl.textContent = 'Tap ▶ Run to execute'; }catch(e){}
 
   // Review-2: ?q= deep link prefills the editor (the highlight module paints it).
   try{
@@ -163,6 +169,9 @@ td.num{text-align:right}
     function cell(v){
       if(v === null || v === undefined) return '';
       var s = String(v);
+      // review-3: formula-leading cells (=, +, -, @) were written raw — prefix
+      // ' like /api/export.csv so spreadsheets treat them as text
+      if('=+-@'.indexOf(s[0]) >= 0) s = "'" + s;
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
     var lines = [(lastRes.columns || []).map(cell).join(',')];
@@ -237,6 +246,10 @@ td.num{text-align:right}
       }
     }
     wrapEl.hidden = false; hintEl.hidden = true;
+    /* review-3: on phones the results started ~700 px down with no scroll
+       after Run — bring them into view */
+    if (window.innerWidth <= 900 && metaEl.scrollIntoView)
+      try{ metaEl.scrollIntoView({block:'start'}); }catch(e){}
   }
 
   function escAttr(s){
@@ -244,15 +257,25 @@ td.num{text-align:right}
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  var runCtrl = null;
+  var cancelBtn = $('cancelBtn');
+  cancelBtn.onclick = function(){ if(runCtrl) runCtrl.abort(); };
+
   function run(){
     var sql = sqlEl.value.trim();
     clearErr();
     if (!sql){ showErr('Query is empty.'); return; }
+    // review-3: the shareable URL updates when the query runs, not only on
+    // success — a failed query left the previous one in the address bar
+    try{ history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql)); }catch(e){}
     runBtn.disabled = true; statusEl.textContent = 'running…';
+    cancelBtn.hidden = false;
+    runCtrl = new AbortController();
     fetch('/api/playground', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({sql: sql})
+      body: JSON.stringify({sql: sql}),
+      signal: runCtrl.signal
     }).then(function(resp){
       // Review-2: a server error without an `error` field rendered as
       // "HTTP [object Object]", and a non-JSON 5xx died in resp.json() with a
@@ -262,14 +285,15 @@ td.num{text-align:right}
         return {ok: resp.ok, j: j, status: resp.status};
       });
     }).then(function(r){
-      runBtn.disabled = false;
+      runBtn.disabled = false; cancelBtn.hidden = true; runCtrl = null;
       if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
-      // Review-2 feature: shareable query URL — ?q= prefills the editor on load.
-      try{ history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql)); }catch(e){}
     }).catch(function(e){
-      runBtn.disabled = false; statusEl.textContent = '';
+      runBtn.disabled = false; cancelBtn.hidden = true; runCtrl = null;
+      statusEl.textContent = '';
+      // review-3: Cancel — an aborted fetch must not wipe the previous result
+      if (e && e.name === 'AbortError'){ statusEl.textContent = 'cancelled'; return; }
       showErr('Network error: ' + e);
     });
   }
@@ -348,9 +372,9 @@ renderHl();
 // ---- SQL autocomplete: keywords, functions, tables and schema columns ----
 var SCHEMA = null;
 var AC_KW = ('SELECT FROM WHERE GROUP ORDER LIMIT JOIN ON USING AS AND OR NOT IN LIKE HAVING DISTINCT ' +
-  'UNION ALL EXISTS CASE WHEN THEN ELSE END ASC DESC NULL WITH PREWHERE SETTINGS FORMAT ARRAY FINAL ' +
+  'UNION ALL EXISTS CASE WHEN THEN ELSE END ASC DESC NULL WITH PREWHERE ARRAY FINAL ' +
   'SAMPLE ANY SEMI ANTI GLOBAL LEFT INNER FULL OUTER CROSS NATURAL BETWEEN IS NULLS FIRST LAST ' +
-  'ESCAPE SIMILAR TO ONLY').split(' ');
+  'ESCAPE SIMILAR TO ONLY').split(' ');   // review-3: SETTINGS/FORMAT were suggested but are banned by the validator
 var AC_FN = ('count sum avg min max round floor ceil abs sqrt pow log exp length lower upper substring ' +
   'replace trim ltrim rtrim concat reverse position positionCaseInsensitive arrayJoin arrayCount ' +
   'arrayMap arrayFilter arraySort groupArray arrayStringConcat has hasAll hasAny uniq uniqExact ' +
@@ -370,6 +394,9 @@ function acCandidates(prefix){
   function add(name, kind, rank){
     var k = kind + name.toLowerCase();
     if (seen[k] || name.toLowerCase().indexOf(p) !== 0) return;
+    /* review-3: an exactly-typed keyword needs no popup ("pops up for
+       finished keywords") */
+    if (name.toLowerCase() === p) return;
     seen[k] = 1; out.push({ n: name, k: kind, r: rank });
   }
   var tbls = SCHEMA ? SCHEMA.map(function(t){ return t.name; }) : AC_TBL;
@@ -430,6 +457,8 @@ function acComplete(i){
   sqlEl.focus();
 }
 sqlEl.addEventListener('keydown', function(e){
+  /* review-3: the box stayed open after ⌘↵ ran the query */
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ acClose(); return; }
   if (acBox.hidden || (e.metaKey || e.ctrlKey)) return;
   if (e.key === 'ArrowDown'){ e.preventDefault(); acIdx = (acIdx + 1) % acItems.length; acRender(); }
   else if (e.key === 'ArrowUp'){ e.preventDefault(); acIdx = (acIdx - 1 + acItems.length) % acItems.length; acRender(); }
@@ -437,6 +466,7 @@ sqlEl.addEventListener('keydown', function(e){
   else if (e.key === 'Enter'){ if (acIdx >= 0){ e.preventDefault(); acComplete(); } }
   else if (e.key === 'Escape'){ e.preventDefault(); acClose(); }
 });
+document.getElementById('runBtn').addEventListener('click', acClose);
 sqlEl.addEventListener('blur', function(){ setTimeout(acClose, 150); });
 acBox.addEventListener('mousedown', function(e){
   var it = e.target.closest('.ac-it');
