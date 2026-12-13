@@ -2002,7 +2002,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     box.style.width = r.width + 'px';
     box.style.top = (r.bottom + 4) + 'px';
     box.innerHTML = items.map((it, i) =>
-      `<div class="sgRow" id="qsg-o${i}" role="option" aria-selected="false" data-n="${cEsc(it.n)}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
+      `<div class="sgRow" id="qsg-o${i}" role="option" aria-selected="false" data-n="${cEsc(it.n)}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)}${it.conc ? ' <span style="color:var(--muted);font-size:11px">· ' + cEsc(it.conc) + '</span>' : ''} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
     box.style.display = 'block';
     hi = -1;
     qi.setAttribute('aria-expanded', 'true');

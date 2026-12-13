@@ -1542,7 +1542,7 @@ SUG_TPL = {
     # review-5 :22 — rank by lookup quality (exact folded name, then prefix /
     # earliest position), not by duplicate-label counts that bury the exact
     # perfume under its flankers
-    'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c,"
+    'perfumes': "SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
                 " min(if(" + _fold_sql('name') + " = {h}, 0, 1)) AS exact,"
                 " min(positionCaseInsensitiveUTF8(" + _fold_sql('name') + ", {h})) AS pos"
                 " FROM fragrances"
@@ -1552,6 +1552,20 @@ SUG_TPL = {
 # Exclude-facet aliases (review #3): same suggestion vocabulary, negated state key
 SUG_TPL['xnotes'] = SUG_TPL['notes']
 SUG_TPL['xaccords'] = SUG_TPL['accords']
+
+
+# review-5 :22 — concentration token inside the name (Fragrantica carries
+# EDT/EDP/Parfum/... as a name suffix, not a column); longest alternatives
+# first so "Eau de Toilette" wins over "Eau"
+_CONC_RE = re.compile(
+    r'\b(EDT|EDP|EDC|EDS|Extrait|Parfum|Eau de Toilette|Eau de Parfum|'
+    r'Eau de Cologne|Eau Fra(?:c|î)c?he|Eau Claire|Eau Suave|Cologne|Mist|'
+    r'Splash|Hair Milk|Talc|Concentrate|Oil|Balm)\b')
+
+
+def _concentration(name):
+    m = _CONC_RE.search(name or '')
+    return m.group(1) if m else ''
 
 
 def build_suggest(t, q):
@@ -1571,7 +1585,12 @@ def build_suggest(t, q):
                    " (SELECT id, arrayZip(" + _NOTE_ARR + ", notes_fold) AS z FROM fragrances)"
                    " ARRAY JOIN z AS pair WHERE positionCaseInsensitiveUTF8(pair.2, {h}) > 0"
                    " GROUP BY pair.1 ORDER BY c DESC LIMIT 8")
-    return ch(tpl.format(h=h))
+    rows = ch(tpl.format(h=h))
+    if t == 'perfumes':
+        # review-5 :22 — show house AND concentration on every suggest row
+        for r in rows:
+            r['conc'] = _concentration(r.get('nm', ''))
+    return rows
 
 
 DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_norm AS family,
