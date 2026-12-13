@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House vs House — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
+/* --dir-* palette lives in shared/pg.css — single source, review-2 C3 */
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1200px;margin:0 auto;padding:22px 20px 10px}
+header h1{font-size:21px;margin:0}
+header .sub{color:var(--muted);font-size:13px}
+main{max-width:1200px;margin:0 auto;padding:6px 20px 60px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;
+padding:18px 20px;margin-top:16px;min-width:0}
+.card h2{font-size:15px;margin:0 0 4px}
+.card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+/* controls */
+#ctrlRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.brandIn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;min-width:0;flex:1 1 150px;max-width:260px}
+.brandIn:focus{outline:none;border-color:var(--accent)}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:8px;padding:8px 14px;font-size:13px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.xBtn{background:none;border:1px solid var(--border);color:var(--muted);border-radius:8px;
+padding:8px 10px;font-size:13px;line-height:1}
+.xBtn:hover{border-color:#c0564a;color:#c0564a}
+/* house grid: auto-fit so 390px stacks and 1440px shows columns */
+#houseGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:16px}
+.house{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;min-width:0}
+.house h2{font-size:16px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.house h2 a{color:var(--text);text-decoration:none}
+.house h2 a:hover{color:var(--accent)}
+.house .meta{color:var(--muted);font-size:12px;margin-bottom:12px}
+.house .secT{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+color:var(--muted);margin:14px 0 6px}
+/* decade bars */
+.decRow{display:flex;align-items:center;gap:8px;margin:3px 0}
+.decRow .lb{width:44px;font-size:11.5px;color:var(--muted);text-align:right;flex:none}
+.decRow .tr{flex:1;height:10px;background:var(--panel2);border-radius:5px;overflow:hidden;min-width:0}
+.decRow .fl{display:block;height:100%;background:var(--accent);border-radius:5px}
+.decRow .ct{width:40px;font-size:11.5px;color:var(--muted);flex:none}
+/* direction bars use the shared --dir-* palette */
+.dirRow{display:flex;align-items:center;gap:8px;margin:3px 0}
+.dirRow .nm{width:86px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+.dirRow .tr{flex:1;height:9px;background:var(--panel2);border-radius:5px;overflow:hidden;min-width:0}
+.dirRow .fl{display:block;height:100%;border-radius:5px}
+.dirRow .ct{width:64px;text-align:right;font-size:11.5px;color:var(--muted);flex:none}
+/* signature notes */
+.sigRow{display:flex;align-items:baseline;gap:8px;margin:4px 0;font-size:12.5px}
+.sigRow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sigRow .sh{color:var(--muted);font-size:11.5px;white-space:nowrap}
+.sigRow .lf{background:var(--panel2);border:1px solid var(--border);border-radius:6px;
+padding:1px 6px;font-size:11px;color:var(--star);white-space:nowrap}
+/* similar-house chips */
+.simRow{display:flex;flex-wrap:wrap;gap:6px}
+.simChip{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
+.simChip:hover{border-color:var(--accent)}
+.simChip b{color:var(--accent);font-weight:600;margin-left:4px}
+.missing{color:#c0564a;font-size:12.5px}
+#loading{padding:40px;text-align:center;color:var(--muted)}
+#err{color:#c0564a;padding:20px;display:none}
+#foot{color:var(--muted);font-size:12px;margin-top:18px}
+</style>
+<link rel="stylesheet" href="/shared/pg.css">
+<script src="/shared/pg.js"></script>
+</head>
+<body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/playground">Playground</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
+    <a class="tn-link on" href="/compare">Compare</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
+  </div>
+</nav>
+<header>
+  <h1>⚖ House vs House</h1>
+  <span class="sub" id="sub">compare up to 4 houses: releases, direction mix, signature notes, similar houses</span>
+</header>
+<main>
+  <div id="err"></div>
+  <div class="card">
+    <div id="ctrlRow"></div>
+    <div class="hint" style="margin-top:10px">Enter or “Compare” runs it — the URL keeps the house list, so links are shareable. Chips under “Similar houses” swap that column.</div>
+  </div>
+  <div id="loading" style="display:none">comparing houses…</div>
+  <div id="houseGrid"></div>
+  <div id="foot"></div>
+</main>
+<datalist id="brandList"></datalist>
+<script>
+'use strict';
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+var DIRS = ['oriental','floral','fougere','woody','gourmand','leather','chypre','fresh','other'];
+var ctrlRow = document.getElementById('ctrlRow');
+var grid = document.getElementById('houseGrid');
+var loading = document.getElementById('loading');
+var errBox = document.getElementById('err');
+var sub = document.getElementById('sub');
+var foot = document.getElementById('foot');
+
+function makeInputRow(val){
+  var wrap = document.createElement('span');
+  wrap.style.cssText = 'display:inline-flex;gap:6px;align-items:center;min-width:0';
+  var inp = document.createElement('input');
+  inp.className = 'brandIn'; inp.type = 'text'; inp.value = val || '';
+  inp.setAttribute('list', 'brandList'); inp.placeholder = 'Brand…';
+  inp.setAttribute('aria-label', 'Brand to compare');
+  inp.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); run(); } });
+  var sugT = null;
+  inp.addEventListener('input', () => {
+    clearTimeout(sugT);
+    var q = inp.value.trim();
+    if(q.length < 2) return;
+    sugT = setTimeout(() => {
+      fetch('/api/suggest?type=brands&q=' + encodeURIComponent(q)).then(r => r.json()).then(list => {
+        var dl = document.getElementById('brandList');
+        dl.innerHTML = (list || []).map(x => '<option value="' + esc(x.n) + '">').join('');
+      }).catch(() => {});
+    }, 250);
+  });
+  wrap.appendChild(inp);
+  var x = document.createElement('button');
+  x.className = 'xBtn'; x.type = 'button'; x.textContent = '✕';
+  x.title = 'Remove this house';
+  x.onclick = () => { wrap.remove(); if(rows().length === 0) addRow(''); run(); };
+  wrap.appendChild(x);
+  return wrap;
+}
+function rows(){ return [...ctrlRow.querySelectorAll('.brandIn')]; }
+function addRow(val){
+  var span = document.createElement('span');
+  span.style.cssText = 'display:inline-flex;gap:8px;align-items:center';
+  span.appendChild(makeInputRow(val));
+  if(addBtn) ctrlRow.insertBefore(span, addBtn); else ctrlRow.appendChild(span);
+}
+var addBtn = null, runBtn = null;
+function buildCtrls(){
+  addRow(''); addRow('');
+  addBtn = document.createElement('button');
+  addBtn.className = 'btn'; addBtn.type = 'button'; addBtn.textContent = '+ Add house';
+  addBtn.onclick = () => {
+    if(rows().length >= 4) return;
+    var span = document.createElement('span');
+    span.style.cssText = 'display:inline-flex;gap:8px;align-items:center';
+    span.appendChild(makeInputRow(''));
+    ctrlRow.insertBefore(span, addBtn);
+  };
+  runBtn = document.createElement('button');
+  runBtn.className = 'btn primary'; runBtn.type = 'button'; runBtn.textContent = 'Compare';
+  runBtn.onclick = run;
+  ctrlRow.appendChild(addBtn); ctrlRow.appendChild(runBtn);
+}
+function readBrands(){
+  return rows().map(i => i.value.trim()).filter(Boolean).slice(0, 4);
+}
+function syncURL(brands){
+  try{
+    history.replaceState(null, '', brands.length
+      ? '/compare?brands=' + encodeURIComponent(brands.join(',')) : '/compare');
+  }catch(e){}
+}
+function dirColor(d){
+  var key = DIRS.indexOf(d) >= 0 ? d : 'other';
+  return 'var(--dir-' + key + ')';
+}
+function decLabel(d){ return d + 's'; }
+function renderHouse(h, simList){
+  var el = document.createElement('div');
+  el.className = 'house';
+  var bUrl = '/brand/' + encodeURIComponent(h.brand.trim());
+  var maxDec = Math.max(1, ...h.decades.map(x => x.c));
+  var decHtml = h.decades.map(x =>
+    '<div class="decRow"><span class="lb">' + decLabel(x.d) + '</span>' +
+    '<span class="tr"><span class="fl" style="width:' + Math.round(100 * x.c / maxDec) + '%"></span></span>' +
+    '<span class="ct">' + x.c + '</span></div>').join('');
+  var dirHtml = h.dirs.map(x =>
+    '<div class="dirRow"><span class="nm" title="' + esc(x.d) + '">' + esc(x.d) + '</span>' +
+    '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirColor(x.d) + '"></span></span>' +
+    '<span class="ct">' + x.pct + '% · ' + x.c + '</span></div>').join('');
+  var sigHtml = h.sigNotes.map(x =>
+    '<div class="sigRow"><span class="nm">' + esc(x.note) + '</span>' +
+    '<span class="sh">' + x.share + '%</span>' +
+    '<span class="lf" title="share vs the whole corpus">×' + x.lift + '</span></div>').join('') ||
+    '<div class="hint">no note stands out enough</div>';
+  var simHtml = (simList || []).map(x =>
+    '<button class="simChip" type="button" data-brand="' + esc(x.brand) + '" title="Replace this column with ' + esc(x.brand) + '">' +
+    esc(x.brand) + '<b>' + Math.round(100 * x.cos) + '%</b></button>').join('') ||
+    '<span class="hint">no comparable houses</span>';
+  el.innerHTML =
+    '<h2><a href="' + esc(bUrl) + '">' + esc(h.brand) + '</a></h2>' +
+    '<div class="meta">' + h.launches.toLocaleString('en-US') + ' launches' +
+    (h.firstDecade ? ' · first in the ' + decLabel(h.firstDecade) : '') + '</div>' +
+    '<div class="secT">Releases per decade</div>' + decHtml +
+    '<div class="secT">Direction mix</div>' + dirHtml +
+    '<div class="secT">Signature notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(share of the house’s note mentions, ×lift vs corpus)</span></div>' + sigHtml +
+    '<div class="secT">Similar houses <span style="font-weight:400;text-transform:none;letter-spacing:0">(note-vector cosine)</span></div>' +
+    '<div class="simRow">' + simHtml + '</div>';
+  el.querySelectorAll('.simChip').forEach(ch => {
+    ch.onclick = () => {
+      var bs = readBrands();
+      var i = bs.indexOf(h.brand);
+      if(i >= 0) bs[i] = ch.dataset.brand; else bs.push(ch.dataset.brand);
+      setInputs(bs.slice(0, 4));
+      run();
+    };
+  });
+  return el;
+}
+function setInputs(brands){
+  ctrlRow.querySelectorAll('span').forEach(s => s.remove());
+  // rebuild input rows before the +/Compare buttons
+  var anchor = addBtn;
+  brands.forEach(b => {
+    var span = document.createElement('span');
+    span.style.cssText = 'display:inline-flex;gap:8px;align-items:center';
+    span.appendChild(makeInputRow(b));
+    ctrlRow.insertBefore(span, anchor);
+  });
+}
+function run(){
+  var brands = readBrands();
+  errBox.style.display = 'none';
+  if(!brands.length){
+    grid.innerHTML = '';
+    foot.textContent = '';
+    errBox.textContent = 'Type at least one house name.';
+    errBox.style.display = 'block';
+    return;
+  }
+  syncURL(brands);
+  loading.style.display = 'block';
+  grid.innerHTML = '';
+  foot.textContent = '';
+  fetch('/api/compare_houses?brands=' + encodeURIComponent(brands.join(',')))
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d => {
+      loading.style.display = 'none';
+      grid.innerHTML = '';
+      (d.houses || []).forEach(h => grid.appendChild(renderHouse(h, (d.similar || {})[h.brand])));
+      (d.missing || []).forEach(m => {
+        var el = document.createElement('div');
+        el.className = 'house';
+        el.innerHTML = '<h2>' + esc(m) + '</h2><div class="missing">not found in the corpus — check the spelling</div>';
+        grid.appendChild(el);
+      });
+      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared';
+      foot.textContent = 'Cosine pool: ' + (d.pool || 0) + ' houses with ≥ 30 launches · note profiles from top/middle/base/flat notes';
+    })
+    .catch(e => {
+      loading.style.display = 'none';
+      errBox.textContent = 'Compare failed: ' + e.message;
+      errBox.style.display = 'block';
+    });
+}
+(function init(){
+  buildCtrls();
+  var m = location.search.match(/[?&]brands=([^&]*)/);
+  var brands = m ? decodeURIComponent(m[1]).split(',').map(s => s.trim()).filter(Boolean).slice(0, 4)
+                 : ['Chanel', 'Dior'];   // the review's example pair — useful first paint
+  setInputs(brands);
+  run();
+})();
+</script>
+</body>
+</html>

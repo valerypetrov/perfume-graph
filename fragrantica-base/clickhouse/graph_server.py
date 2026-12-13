@@ -72,6 +72,7 @@ ANALYTICS_TPL = os.path.join(BASE, 'analytics-template.html')
 BRAND_TPL = os.path.join(BASE, 'brand-template.html')
 PLAYGROUND_TPL = os.path.join(BASE, 'playground-template.html')
 NOTE_TPL = os.path.join(BASE, 'note-template.html')
+COMPARE_TPL = os.path.join(BASE, 'compare-template.html')
 WATCH_TPL = os.path.join(BASE, 'watchlist-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 START_TS = time.time()
@@ -88,10 +89,10 @@ GENDER_IDX = {'female': 0, 'male': 1, 'unisex': 2}
 # the body hash): served with a snapshot-keyed weak ETag + max-age=600 instead
 # of no-store (review server-misc). Excluded: playground (POST), health, cloud
 # (own etag), export.csv (attachment), desc (own max-age), refresh.
-_CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground',
+_CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
                 '/api/search', '/api/result_stats', '/api/facets', '/api/suggest',
                 '/api/perfume', '/api/timeline', '/api/analytics', '/api/note_trend',
-                '/api/note_shifts',
+                '/api/note_shifts', '/api/compare_houses',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
                 '/api/lookup', '/api/notes', '/api/note',
@@ -2036,6 +2037,107 @@ def build_note_shifts():
             'fading': sorted(out, key=lambda x: x['d'])[:10]}
 
 
+def build_compare_houses(brands):
+    """Review-3 feature 8: house-vs-house compare. Per requested house:
+    releases per decade, direction mix, signature notes (share lift vs the
+    corpus), plus the most similar houses by note-vector cosine (share
+    profiles, so house size cannot dominate; pool = brands with >= 30
+    launches). Brand names keep trailing spaces — canonical spellings are
+    resolved case-insensitively and reported back."""
+    want = [b.strip()[:60] for b in brands if b.strip()][:4]
+    if not want:
+        return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0}
+    rows = ch("SELECT DISTINCT brand FROM fragrances WHERE lower(brand) IN (%s)"
+              % ', '.join(_hl(b.lower()) for b in want))
+    canon = {}
+    for r in rows:
+        canon.setdefault(r['brand'].strip().lower(), r['brand'])
+    # sorted: the response cache is keyed by the brand SET, so the column
+    # order must not depend on which request computed it first
+    found = []
+    for b in want:
+        cb = canon.get(b.lower())
+        if cb:
+            found.append(cb)
+    found.sort()
+    missing = [b for b in want if b.lower() not in canon]
+    if not found:
+        return {'brands': [], 'missing': missing, 'houses': [], 'similar': {}, 'pool': 0}
+    hf = ', '.join(_hl(b) for b in found)
+    decades = ch("SELECT brand, intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
+                 " WHERE year IS NOT NULL AND year >= 1700 AND brand IN (%s)"
+                 " GROUP BY brand, d ORDER BY d" % hf)
+    dirs = ch("SELECT brand, toString(direction) AS d, count() AS c FROM fragrances"
+              " WHERE brand IN (%s) GROUP BY brand, d" % hf)
+    # note profiles for the whole cosine pool (HAVING trims one-off noise)
+    bnotes = ch("SELECT brand, n AS note, count() AS c FROM fragrances"
+                " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
+                " WHERE length(n) > 2 GROUP BY brand, n HAVING c >= 3")
+    gnotes = ch("SELECT n AS note, count() AS c FROM fragrances"
+                " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
+                " WHERE length(n) > 2 GROUP BY n")
+    launches = ch("SELECT brand, count() AS c FROM fragrances GROUP BY brand")
+    launch_map = {r['brand']: r['c'] for r in launches}
+    pool = {b for b, c in launch_map.items() if c >= 30}
+    prof = {}
+    for r in bnotes:
+        if r['brand'] in pool:
+            prof.setdefault(r['brand'], {})[r['note']] = r['c']
+    gtotal = sum(r['c'] for r in gnotes) or 1
+    gshare = {r['note']: r['c'] / gtotal for r in gnotes}
+    # cosine over share profiles CENTRED on the corpus: raw profiles are all
+    # ~0.9 similar (common musks/amber dominate every house), the deviation
+    # from the corpus is what actually separates house styles
+    vecs, norms = {}, {}
+    gkeys = list(gshare.items())
+    for b, d in prof.items():
+        t = sum(d.values()) or 1
+        v = {k: c / t - gshare.get(k, 0.0) for k, c in d.items()}
+        vecs[b] = v
+        # full centred vector: notes the house never mentions deviate by -gshare
+        norms[b] = math.sqrt(sum(x * x for x in v.values()) +
+                             sum(g * g for k, g in gkeys if k not in v))
+    def cos(x, y):
+        if x not in vecs or y not in vecs or not norms[x] or not norms[y]:
+            return 0.0
+        a, b2 = (vecs[x], vecs[y]) if len(vecs[x]) <= len(vecs[y]) else (vecs[y], vecs[x])
+        # a note absent from the other profile deviates by -gshare (mentioned
+        # less than the corpus), not by 0 — keeps the centring consistent
+        dot = sum(v * b2.get(k, -gshare.get(k, 0.0)) for k, v in a.items())
+        return dot / (norms[x] * norms[y])
+    similar = {}
+    for b in found:
+        sims = sorted(((cos(b, o), o) for o in vecs if o != b), reverse=True)
+        similar[b] = [{'brand': o, 'cos': round(c, 3)} for c, o in sims[:5]]
+    dmap, dirmap = {}, {}
+    for r in decades:
+        dmap.setdefault(r['brand'], []).append({'d': r['d'], 'c': r['c']})
+    for r in dirs:
+        dirmap.setdefault(r['brand'], []).append({'d': r['d'], 'c': r['c']})
+    houses = []
+    for b in found:
+        nb = prof.get(b, {})
+        t = sum(nb.values()) or 1
+        sig = []
+        for note, c in nb.items():
+            if c < 25:
+                continue
+            g = gshare.get(note, 0.0)
+            if g <= 0 or c / t < 0.01:
+                continue   # rare-note lift is noise: need >= 1% of the house's mentions
+            sig.append({'note': note, 'c': c, 'share': round(100 * c / t, 1),
+                        'lift': round((c / t) / g, 1)})
+        sig.sort(key=lambda x: (-x['lift'], -x['c']))
+        dtot = sum(x['c'] for x in dirmap.get(b, [])) or 1
+        dlist = sorted(({'d': x['d'], 'c': x['c'], 'pct': round(100 * x['c'] / dtot, 1)}
+                        for x in dirmap.get(b, [])), key=lambda x: -x['c'])
+        dcs = dmap.get(b, [])
+        houses.append({'brand': b, 'launches': launch_map.get(b, 0),
+                       'firstDecade': min((x['d'] for x in dcs), default=None),
+                       'decades': dcs, 'dirs': dlist, 'sigNotes': sig[:8]})
+    return {'brands': found, 'missing': missing, 'houses': houses,
+            'similar': similar, 'pool': len(pool)}
+
 def build_timeline():
     """Launches per decade + direction mix + top accords + notable releases."""
     dec = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
@@ -2686,6 +2788,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/timeline':
                 self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')
+            elif path == '/compare':
+                # review-3 feature 8: house-vs-house compare page
+                self._send(200, open(COMPARE_TPL, encoding='utf-8').read(),
+                           'text/html; charset=utf-8')
+            elif path == '/api/compare_houses':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                brands = [b.strip()[:60] for v in qs.get('brands', [])
+                          for b in v.split(',') if b.strip()][:4]
+                key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
+                self._send(200, json.dumps(
+                    cached(key, lambda: build_compare_houses(brands)),
+                    ensure_ascii=False))
             elif path == '/api/timeline':
                 self._send(200, json.dumps(cached('timeline', build_timeline),
                                            ensure_ascii=False))
