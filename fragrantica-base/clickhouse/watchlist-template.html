@@ -55,6 +55,23 @@ padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap}
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none;margin:0 6px 6px 0}
 .wchip .x{color:var(--muted);cursor:pointer;font-weight:700}
 .wchip .x:hover{color:#c0564a}
+/* review-5 :56 — on phones the populated table was ~522px wide and
+   Want/Tried/Remove needed horizontal scrolling: below 640px each row
+   becomes a card with the controls stacked under the name */
+@media(max-width:640px){
+  #wlTable{display:block!important}
+  #wlTable thead{display:none}
+  #wlTable tbody{display:block}
+  #wlTable tr{display:block;border:1px solid var(--border);border-radius:12px;background:var(--panel2);padding:10px 12px;margin-bottom:10px}
+  #wlTable td{display:block;width:auto!important;padding:3px 0;border:none;text-align:left!important}
+  #wlTable td:first-child{font-size:14px}
+  #wlTable td:nth-child(2)::before{content:"Year: ";color:var(--muted)}
+  #wlTable td:nth-child(3)::before{content:"Rating: ";color:var(--muted)}
+  #wlTable td:nth-child(4)::before{content:"My stars: ";color:var(--muted)}
+  #wlTable td:nth-child(5)::before{content:"Status: ";color:var(--muted)}
+  #wlTable td:last-child{margin-top:8px}
+  #wlTable td:last-child .rm{width:100%;padding:8px;font-size:13px}
+}
 .rm{background:none;border:1px solid var(--border);color:var(--muted);border-radius:7px;
 padding:2px 8px;cursor:pointer;font-size:12px}
 .rm:hover{border-color:#c0564a;color:#c0564a}
@@ -220,7 +237,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         '<td class="num">' + (it.rating != null ? Number(it.rating).toFixed(2) : '–') + '</td>' +
         '<td>' + starsHtml(it) + '</td>' +
         '<td>' + statusHtml(it) + '</td>' +
-        '<td><button class="rm" data-id="' + it.id + '">remove</button></td></tr>';
+        '<td><button class="rm" data-id="' + it.id + '" title="Remove from your shelf">Remove</button></td></tr>';
     }).join('');
     // want-to-try chips
     renderWants(list);
@@ -415,32 +432,33 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       list.unshift(it);
       if(!it.name || !it.brand) need.push(it);
     });
-    save(list); render();
-    function doneMsg(){
-      $('addMsg').textContent = srcLabel + ' ' + added + ' item(s)' +
-        (dropped ? ' — ' + dropped + ' not found in the corpus' : '');
+    /* review-5 :57 — ID-only merges (share links, ID exports) check the
+       catalog BEFORE saving: the message states how many land and how many
+       are unavailable, instead of merging blind and dropping after */
+    function finishMsg(unavail){
+      $('addMsg').textContent = srcLabel + ' ' + (added - unavail) + ' item(s)' +
+        (unavail ? ' — ' + unavail + ' unavailable (not in the catalog)' : '');
       buildForYou(load()); buildDiff(load());
     }
-    if(!need.length){ doneMsg(); return; }
+    if(!need.length){ save(list); render(); finishMsg(0); return; }
     var doneN = 0, dropped = 0;
+    $('addMsg').textContent = srcLabel + ' ' + added + ' item(s) — checking the catalog…';
     need.forEach(function(it){
       fetch('/api/perfume?id=' + it.id).then(function(r){ if(!r.ok) throw new Error('404'); return r.json(); })
       .then(function(d){
         var p = d && d.p;
         if(!p) throw new Error('no data');
-        var cur = load();
-        cur.forEach(function(x){ if(x.id === it.id){
+        list.forEach(function(x){ if(x.id === it.id){
           x.brand = p.brand || x.brand; x.name = p.name || x.name;
           x.year = x.year || p.year || null;
           if(x.rating == null && p.rating != null) x.rating = p.rating; } });
-        save(cur);
       }).catch(function(){
         /* review-3: an id that resolves to nothing (bad share link, deleted
-           perfume) is dropped instead of leaving an empty row */
+           perfume) counts as unavailable and stays out of the merge */
         dropped++;
-        save(load().filter(function(x){ return x.id !== it.id; }));
+        list = list.filter(function(x){ return x.id !== it.id; });
       }).then(function(){
-        if(++doneN === need.length){ render(); doneMsg(); }
+        if(++doneN === need.length){ save(list); render(); finishMsg(dropped); }
       });
     });
   }
@@ -482,11 +500,18 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     fetch('/api/recommend?ids=' + ids).then(function(r){ return r.json(); }).then(function(recs){
       if(!Array.isArray(recs)) throw new Error('bad shape');
       var have = {}; load().forEach(function(it){ have[it.id] = 1; });
+      /* review-5 :57 — cite the shelf items each pick is anchored to */
+      var seedNames = {};
+      list.slice(0, 3).forEach(function(it){ seedNames[it.id] = it.name || ('shelf #' + it.id); });
       var out = recs.filter(function(p){ return p && !have[p.id]; }).slice(0, 8);
       $('forYouChips').innerHTML = out.length ? out.map(function(p){
-        return '<span class="wchip"><a href="' + detailUrl(p.id) + '">' + esc(p.brand) + ' ' +
+        var srcs = (p.in || []).map(function(sid){ return seedNames[sid] || ('shelf #' + sid); }).slice(0, 2);
+        var why = srcs.length ? 'because it smells like ' + srcs.join(' / ') + ' on your shelf — cross-brand, community-voted'
+                              : 'community-voted smells-like neighbour of your shelf';
+        return '<span class="wchip" title="' + esc(why) + '"><a href="' + detailUrl(p.id) + '">' + esc(p.brand) + ' ' +
                esc(p.name) + '</a><span style="color:var(--muted);font-size:11px">★' +
                (p.rating != null ? Number(p.rating).toFixed(2) : '–') + '</span>' +
+               (srcs.length ? '<span style="color:var(--muted);font-size:11px">← ' + esc(srcs.join(', ')) + '</span>' : '') +
                '<span class="addb" data-id="' + p.id + '" data-brand="' + esc(p.brand) +
                '" data-name="' + esc(p.name) + '" data-year="' + (p.year || '') +
                '" data-rating="' + (p.rating != null ? p.rating : '') +
