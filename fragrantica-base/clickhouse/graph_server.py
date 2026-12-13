@@ -2446,7 +2446,9 @@ def build_timeline():
     return {'decades': [by_dec[k] for k in sorted(by_dec)],
             'years': [[r['y'], r['n']] for r in years],
             'complexity': [[r['d'], round(r['c'], 2)] for r in cx],
-            'note_vocab': [[r['note'], r['c']] for r in vocab]}
+            'note_vocab': [[r['note'], r['c']] for r in vocab],
+            # review-5 :45 — the partial decade is marked with the snapshot date
+            'snapshot': _snap_tag()}
 
 
 # ---- F3: note trends (rise & fall of notes) ----

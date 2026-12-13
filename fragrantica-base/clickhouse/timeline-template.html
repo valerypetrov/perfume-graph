@@ -35,6 +35,8 @@ svg text{fill:var(--muted);font-size:11px}
 /* review-3: 1fr tracks sized to min-content — the decade cards measured
    470px in a 390px viewport; minmax(0,1fr) lets them shrink */
 #decadeGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+/* review-5 :45 — accessible-table fallback for the chart (AT + no-graphics) */
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media(max-width:760px){#decadeGrid{grid-template-columns:minmax(0,1fr)}}
 .accRow{display:flex;align-items:center;gap:8px;margin:5px 0}
 .accRow .nm{width:130px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -84,6 +86,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <h2>Launches per decade</h2>
     <div class="hint">heights on a √ scale — click a bar to inspect that decade below</div>
     <div id="launchChart"></div>
+    <table id="launchTable" class="vh"></table>
   </div>
   <div class="card" id="mixCard" style="display:none">
     <h2>Direction mix per decade</h2>
@@ -170,17 +173,37 @@ function renderLaunches(){
     const y = H - 28 - h;
     // the in-progress decade must not read as a full one (review)
     const partial = i === decs.length - 1 && d.decade + 9 >= new Date().getFullYear();
+    /* review-5 :45 — the partial decade is marked with the snapshot date:
+       the data ends at that scrape, not at the decade's end */
+    const partNote = partial ? ' — partial decade; data through ' + (DATA.snapshot || 'the snapshot date') : '';
+    /* review-5 :45 — 12 of 13 decade labels overlapped at 390 px: thin the
+       ticks to every 2nd/3rd, always keeping the selected decade */
+    const tstep = bw < 24 ? 3 : bw < 34 ? 2 : 1;
+    const showTick = (i % tstep === 0) || SEL === d.decade;
     s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}" tabindex="0" role="button"` +
          ` aria-pressed="${SEL === d.decade ? 'true' : 'false'}"` +
-         ` aria-label="${d.decade}s decade: ${fmt(d.n)} launches">` +
-         `<title>${d.decade}s: ${fmt(d.n)} launches${partial ? ' — partial decade (year in progress)' : ''}</title>` +
+         ` aria-label="${d.decade}s decade: ${fmt(d.n)} launches${partNote}">` +
+         `<title>${d.decade}s: ${fmt(d.n)} launches${partNote}</title>` +
          `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--accent)" opacity="${SEL === d.decade ? 1 : 0.55}"` +
          `${partial ? ' stroke="var(--muted)" stroke-dasharray="4 3"' : ''}/>` +
-         `<text x="${x + w / 2}" y="${H - 12}" text-anchor="middle">${d.decade}s</text>` +
-         `<text x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:10px">${fmt(d.n)}</text></g>`;
+         (showTick ? `<text x="${x + w / 2}" y="${H - 12}" text-anchor="middle">${d.decade}s</text>` : '') +
+         ((bw >= 22 || showTick) ? `<text x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:10px">${fmt(d.n)}</text>` : '') +
+         '</g>';
   });
   s += '</svg>';
   $('launchChart').innerHTML = s;
+  /* review-5 :45 — the bar tooltips carry the sample size; the accessible
+     table carries the same data for AT and no-graphics contexts */
+  const lt = $('launchTable');
+  if(lt) lt.innerHTML =
+    '<caption>Launches per decade — sample sizes behind the chart</caption>' +
+    '<tr><th scope="col">Decade</th><th scope="col">Launches</th></tr>' +
+    decs.map((dd, di) => {
+      const part = di === decs.length - 1 && dd.decade + 9 >= new Date().getFullYear();
+      return `<tr><th scope="row">${dd.decade}s${dd.decade === SEL ? ' — selected' : ''}` +
+             `${part ? ' — partial, data through ' + (DATA.snapshot || 'the snapshot date') : ''}</th>` +
+             `<td>${fmt(dd.n)}</td></tr>`;
+    }).join('');
   const pick = g => { const dec = g.dataset.d; SEL = +dec; TL_YEAR = null; render();
     /* review-3: render() replaced the focused bar — focus dropped to <body> */
     const nb = $('launchChart').querySelector('.bar[data-d="' + dec + '"]');
@@ -409,6 +432,13 @@ fetch('/api/timeline').then(r => {
   /* review-3: shareable URL state — hash decade/notes win when valid */
   SEL = (TL_DEC != null && d.decades.some(x => x.decade === TL_DEC))
     ? TL_DEC : d.decades[d.decades.length - 1].decade;
+  /* review-5 :45 — the year state must actually drive the view: ?y=1995 used
+     to show a 1995 heading over the default decade's data; now it selects
+     the decade containing the year */
+  if(TL_YEAR != null){
+    const ydec = Math.floor(TL_YEAR / 10) * 10;
+    if(d.decades.some(x => x.decade === ydec)) SEL = ydec;
+  }
   if(TL_NOTES){
     const vocab = (d.note_vocab || []).map(v => String(v[0]).toLowerCase());
     const kept = TL_NOTES.filter(n => !vocab.length || vocab.indexOf(n) >= 0);
@@ -424,6 +454,29 @@ fetch('/api/timeline').then(r => {
   $('loading').style.display = 'none';
   $('err').style.display = 'block';
   $('err').textContent = 'failed to load timeline: ' + (e.message || e);
+});
+
+/* review-5 :45 — an in-place hash edit used to leave the previous decade on
+   screen until reload; re-derive the state and re-render instead */
+window.addEventListener('hashchange', () => {
+  if(!DATA) return;
+  const before = TL_DEC + '|' + TL_YEAR + '|' + (TL_NOTES ? TL_NOTES.join(',') : '');
+  TL_DEC = null; TL_YEAR = null; TL_NOTES = null;
+  tlReadHash();
+  const after = TL_DEC + '|' + TL_YEAR + '|' + (TL_NOTES ? TL_NOTES.join(',') : '');
+  if(before === after) return;
+  const ydec = TL_YEAR != null ? Math.floor(TL_YEAR / 10) * 10 : null;
+  if(TL_DEC != null && DATA.decades.some(x => x.decade === TL_DEC)) SEL = TL_DEC;
+  else if(ydec != null && DATA.decades.some(x => x.decade === ydec)) SEL = ydec;
+  let notesChanged = false;
+  if(TL_NOTES && TL_NOTES.length){
+    const vocab = (DATA.note_vocab || []).map(v => String(v[0]).toLowerCase());
+    const kept = TL_NOTES.filter(n => !vocab.length || vocab.indexOf(n) >= 0);
+    if(kept.length){ NT_SEL = kept; notesChanged = true; }
+  }
+  render();
+  if(notesChanged){ ntRenderChips(); ntLoad(); }
+  tlSyncHash();
 });
 
 /* review-3 feature 7: rising & fading notes — automatic ranking by the change
