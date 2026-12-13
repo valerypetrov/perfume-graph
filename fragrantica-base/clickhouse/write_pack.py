@@ -50,6 +50,23 @@ def prune(current):
             print('pack: pruned ' + os.path.basename(p))
 
 
+def _validate(force_raw):
+    """review-5 :69 — build AND VALIDATE before publishing: the manifest only
+    moves once the force payload parses and carries a non-empty graph, so a
+    bad build leaves the last valid pack in place."""
+    try:
+        payload = json.loads(force_raw.decode('utf-8'))
+    except Exception as e:
+        return 'force payload does not parse: %s' % e
+    if not isinstance(payload.get('nodes'), list) or not payload['nodes']:
+        return 'force payload has no nodes'
+    if not isinstance(payload.get('edges'), list):
+        return 'force payload has no edges list'
+    if not payload.get('built'):
+        return 'force payload has no snapshot tag'
+    return None
+
+
 def main():
     sys.path.insert(0, BASE)
     import graph_server as gs
@@ -59,32 +76,45 @@ def main():
         return 1
     os.makedirs(PACK, exist_ok=True)
     t0 = time.time()
-    # cloud first: the force payload's cloudUrl must name the content-hashed
-    # cloud file (review-4 #1), so the hash has to exist before force is built
-    _etag, cloud_raw = gs.get_cloud_gz()   # the exact bytes /api/cloud serves
-    framed_len = len(gzip.decompress(cloud_raw))
-    cloud_name = 'cloud-%s-%s.bin.gz' % (snap,
-                                         hashlib.sha256(cloud_raw).hexdigest()[:12])
-    # identical recipes to the server's live builders => byte-identical blobs
-    # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
-    force_payload = gs.build_force()
-    force_payload['cloudUrl'] = '/static/' + cloud_name
-    force_raw = json.dumps(force_payload, ensure_ascii=False,
-                           separators=(',', ':')).encode('utf-8')
-    force_name = 'force-%s-%s.json.gz' % (snap,
-                                          hashlib.sha256(force_raw).hexdigest()[:12])
-    files = {}
-    for name, raw, uncompressed in (
-            (cloud_name, cloud_raw, framed_len),
-            (force_name, gzip.compress(force_raw, 9, mtime=0), len(force_raw))):
-        changed, digest = write_if_changed(os.path.join(PACK, name), raw)
-        files[name] = {'sha256': digest, 'bytes': len(raw), 'uncompressed': uncompressed}
-        print(('pack: wrote  ' if changed else 'pack: unchanged ') + name)
-    manifest = {'snapshot': snap, 'written': int(time.time()),
-                'cloud': cloud_name, 'force': force_name, 'files': files}
-    write_if_changed(os.path.join(PACK, 'manifest.json'),
-                     json.dumps(manifest, indent=1).encode('utf-8'))
-    prune(files)
+    try:
+        # cloud first: the force payload's cloudUrl must name the content-hashed
+        # cloud file (review-4 #1), so the hash has to exist before force is built
+        _etag, cloud_raw = gs.get_cloud_gz()   # the exact bytes /api/cloud serves
+        framed_len = len(gzip.decompress(cloud_raw))
+        cloud_name = 'cloud-%s-%s.bin.gz' % (snap,
+                                             hashlib.sha256(cloud_raw).hexdigest()[:12])
+        # identical recipes to the server's live builders => byte-identical blobs
+        # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
+        force_payload = gs.build_force()
+        force_payload['cloudUrl'] = '/static/' + cloud_name
+        force_raw = json.dumps(force_payload, ensure_ascii=False,
+                               separators=(',', ':')).encode('utf-8')
+        force_name = 'force-%s-%s.json.gz' % (snap,
+                                              hashlib.sha256(force_raw).hexdigest()[:12])
+        err = _validate(force_raw)
+        if err:
+            # review-5 :69 — validation gate: nothing is written, the previous
+            # manifest and its pack stay published
+            print('pack: VALIDATION FAILED (%s) — keeping the last published pack' % err)
+            return 1
+        files = {}
+        for name, raw, uncompressed in (
+                (cloud_name, cloud_raw, framed_len),
+                (force_name, gzip.compress(force_raw, 9, mtime=0), len(force_raw))):
+            changed, digest = write_if_changed(os.path.join(PACK, name), raw)
+            files[name] = {'sha256': digest, 'bytes': len(raw), 'uncompressed': uncompressed}
+            print(('pack: wrote  ' if changed else 'pack: unchanged ') + name)
+        manifest = {'snapshot': snap, 'written': int(time.time()),
+                    'cloud': cloud_name, 'force': force_name, 'files': files}
+        # review-5 :69 — the manifest is the publish point: it moves atomically
+        # (tmp + os.replace) only after both validated blobs are on disk
+        write_if_changed(os.path.join(PACK, 'manifest.json'),
+                         json.dumps(manifest, indent=1).encode('utf-8'))
+        prune(files)
+    except Exception as e:
+        # review-5 :69 — a build failure must not disturb the published pack
+        print('pack: BUILD FAILED (%s) — keeping the last published pack' % e)
+        return 1
     print('pack: snapshot %s done in %.1fs' % (snap, time.time() - t0))
     return 0
 

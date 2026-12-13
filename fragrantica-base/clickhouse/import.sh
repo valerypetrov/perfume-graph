@@ -9,6 +9,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# review-5 :69 — missing inputs mark the derived import INCOMPLETE instead of
+# failing raw mid-pipeline; a stale marker from a previous run is cleared first
+rm -f pack/DERIVED_INCOMPLETE
+MISSING_INPUTS=""
+for _f in fragrances.jsonl similar.jsonl; do
+  if [ ! -f "$_f" ]; then
+    mkdir -p pack
+    printf 'derived imports incomplete — missing:%s\n' " $_f" > pack/DERIVED_INCOMPLETE
+    echo "== DERIVED IMPORTS INCOMPLETE — missing: $_f — base files required, aborting"
+    exit 2
+  fi
+done
+
 # review-4 #10: prefer the SERVER branch when a live ClickHouse answers —
 # the clickhouse-local branch skips the whole derived pipeline and was taken
 # whenever that binary existed (a fresh deploy repeated the data failure)
@@ -53,6 +66,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
     python3 import_opinions.py ../download/perfumes.jsonl
   else
     echo "  skipped: ../download/perfumes.jsonl not found"
+    MISSING_INPUTS="$MISSING_INPUTS ../download/perfumes.jsonl"
   fi
   echo "== pipeline: build scent families =="
   python3 build_families.py
@@ -63,12 +77,25 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --multiquery < capture_snapshot.sql
   # let the graph server drop its snapshot-keyed aggregate caches (review-4
   # #9: POST + pipeline token; loopback callers pass without one)
+  # review-5 :69 — check the response, not just the exit status: curl -s without
+  # -f treats an HTTP 500 as success
   RTOK=$(cat "$HOME/.perfume-graph/refresh.token" 2>/dev/null || true)
-  curl -s --max-time 5 -X POST -H "X-Refresh-Token: $RTOK" \
-    http://127.0.0.1:8090/api/refresh >/dev/null 2>&1 \
-    || echo "  (graph server not running — caches not refreshed)"
+  RRESP=$(curl -sf --max-time 5 -X POST -H "X-Refresh-Token: $RTOK" \
+    http://127.0.0.1:8090/api/refresh 2>/dev/null || true)
+  case "$RRESP" in
+    *'"ok": true'*|*'"ok":true'*) echo "  server caches refreshed" ;;
+    *) echo "  (refresh did not confirm — caches may be stale: ${RRESP:-server not running})" ;;
+  esac
   echo "== pipeline: write static pack (immutable per-snapshot files) =="
   python3 write_pack.py || echo "  (pack write failed — the server falls back to live queries)"
+  # review-5 :69 — a run with missing inputs is incomplete: say so loudly,
+  # leave a marker, and exit non-zero so no caller reads it as a full success
+  if [ -n "$MISSING_INPUTS" ]; then
+    mkdir -p pack
+    printf 'derived imports incomplete — missing:%s\n' "$MISSING_INPUTS" > pack/DERIVED_INCOMPLETE
+    echo "== DERIVED IMPORTS INCOMPLETE — missing:$MISSING_INPUTS (marker: pack/DERIVED_INCOMPLETE)"
+    exit 2
+  fi
 else
   echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
   exit 1
