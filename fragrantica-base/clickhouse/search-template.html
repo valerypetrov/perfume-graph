@@ -89,11 +89,17 @@ input:focus,select:focus{border-color:var(--accent)}
 .mlt .chip .v{opacity:.55;margin-left:4px}
 .mlt:empty,.card:hover .mlt:empty,.card:focus-within .mlt:empty{display:none}
 .cmpAdd{position:absolute;top:6px;right:6px;z-index:2;font-size:13px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);opacity:0;transition:opacity .12s}
+.cmpAdd:focus{opacity:1} /* review-3 a11y: invisible ⚖ took Tab focus with no visual */
+.divisive{color:#d99e32}
+body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .card:hover .cmpAdd{opacity:1}
 .cmpAdd.on{opacity:1;background:var(--sel);border-color:var(--sel);color:var(--sel-text)}
 #dCmp{position:absolute;top:12px;right:48px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
 #dCmp:hover{color:var(--text);background:var(--panel2)}
 #dCmp.on{color:var(--sel)}
+/* review-3: ☆ had no CSS at all (unstyled button above the header) */
+#dWatch{position:absolute;top:12px;right:86px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#dWatch:hover{color:var(--text);background:var(--panel2)}
 #cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cmpTray .slot .x{margin-left:6px;opacity:.6;cursor:pointer}
@@ -104,7 +110,7 @@ input:focus,select:focus{border-color:var(--accent)}
 #cmpClr:hover{opacity:1;color:var(--bad)}
 #cmpPath{padding:5px 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:600;font-size:13px}
 #cmpPath:hover{background:var(--accent);color:var(--on-accent)}
-#pathOv{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:70;display:none;overflow-y:auto;padding:30px 14px}
+#pathOv{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:210;display:none;overflow-y:auto;padding:30px 14px}
 #pathOv.open{display:block}
 #pathBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
 #pathClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
@@ -113,16 +119,16 @@ input:focus,select:focus{border-color:var(--accent)}
 .pathNode .pnName{font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pathNode .pnMeta{font-size:11.5px;color:var(--muted);white-space:nowrap}
 .pathVia{text-align:center;font-size:11px;color:var(--muted);padding:5px 0;letter-spacing:.04em}
-#cmpOv{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:70;display:none;overflow-y:auto;padding:30px 14px}
+#cmpOv{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:210;display:none;overflow-y:auto;padding:30px 14px}
 #cmpOv.open{display:block}
-#cmpBox{max-width:900px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
+#cmpBox{max-width:900px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative;overflow-x:auto}
 #cmpClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
 #cmpClose:hover{color:var(--text);background:var(--panel2)}
 .cmpTable{width:100%;border-collapse:collapse;font-size:13px}
 .cmpTable th,.cmpTable td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
 .cmpTable th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;width:130px}
-.cmpTable .cname{font-weight:700;cursor:pointer}
-.cmpTable .cname:hover{color:var(--accent)}
+.cmpTable .cmpName{font-weight:700;cursor:pointer}
+.cmpTable .cmpName:hover{color:var(--accent)}
 .cmpHist{display:flex;align-items:flex-end;gap:2px;height:34px}
 .cmpHist .hb{background:var(--accent);opacity:.75;border-radius:1px}
 .cmpSec{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
@@ -153,7 +159,7 @@ input:focus,select:focus{border-color:var(--accent)}
 #empty{padding:40px 10px;text-align:center;color:var(--muted)}
 
 /* ---- detail overlay ---- */
-#overlay{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:50;display:none;overflow-y:auto;padding:30px 14px}
+#overlay{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:210;display:none;overflow-y:auto;padding:30px 14px}
 #overlay.open{display:block}
 #detail{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
 #dClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
@@ -197,7 +203,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .dsim .sc .nm{font-size:11.5px;font-weight:600;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dsim .sc .br{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsim .sc .hint{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.35;text-align:left}
-#wearOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:none;overflow-y:auto;padding:40px 16px}
+#wearOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:210;display:none;overflow-y:auto;padding:40px 16px}
 #wearBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
 .wHead{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:10px}
 .wClose{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px}
@@ -217,11 +223,11 @@ input:focus,select:focus{border-color:var(--accent)}
 .dfoot a.ext{padding:6px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);font-size:13px}
 .dfoot a.ext:hover{background:var(--accent);color:var(--on-accent)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--tip-bg);border:1px solid var(--bad);color:var(--text);padding:9px 16px;border-radius:10px;font-size:13px;z-index:80;display:none;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.4)}
-#dBack{position:absolute;top:12px;right:56px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
+#dBack{position:absolute;top:12px;right:124px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
 #dBack:hover{color:var(--text);background:var(--panel2)}
 #dLoading{padding:60px 20px;text-align:center;color:var(--muted)}
 /* perfumer profile overlay */
-#pfOverlay,#brOverlay{position:fixed;inset:0;z-index:90;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
+#pfOverlay,#brOverlay{position:fixed;inset:0;z-index:210;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
 #pfBox,#brBox{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
 #pfBox button,#brBox button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #pfBox button:hover,#brBox button:hover{border-color:var(--accent)}
@@ -229,15 +235,28 @@ input:focus,select:focus{border-color:var(--accent)}
 .pfRow:hover{background:var(--row-hov,rgba(128,128,128,.08))}
 .pfRow .pfName{flex:1}
 .pfRow .pfMeta{color:var(--muted);font-size:11.5px;white-space:nowrap}
-@media (max-width:860px){#wrap{flex-direction:column}#rail{flex:0 0 auto;max-height:38vh;border-right:none;border-bottom:1px solid var(--border)}}
+#filtBtn{display:none}
+#railClose{display:none}
+/* review-3 phone: the rail was a nested 38vh scroll box above the results
+   (first card at y=815). Below 860px it becomes a Filters sheet; the page
+   scrolls as one and the compare tray spans the width. */
+@media (max-width:860px){
+  #wrap{flex-direction:column}
+  #rail{position:fixed;left:0;right:0;top:var(--nav-h,49px);bottom:0;z-index:95;max-height:none;
+        border-right:none;border-bottom:1px solid var(--border);
+        transform:translateY(-103%);transition:transform .18s ease;visibility:hidden}
+  #rail.open{transform:none;visibility:visible}
+  #filtBtn{display:inline-block}
+  #railClose{display:flex;justify-content:flex-end;margin-bottom:8px}
+  #cmpTray{left:8px;right:8px;transform:none;max-width:none;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
+  #cmpTray .slot{max-width:55vw;flex:none}
+}
 @media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}}
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
 @media (hover:none){.mlt{display:flex;position:static;margin-top:6px}.cmpAdd{opacity:.55}}
 @media (max-width:560px){
-  #cmpTray{max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
-  #cmpTray .slot{max-width:40vw}
   #cmpBox{padding:14px}
   .cmpTable th,.cmpTable td{padding:5px 6px;font-size:12px}
   .cmpTable th{width:86px}
@@ -281,9 +300,11 @@ input:focus,select:focus{border-color:var(--accent)}
     <option value="controversial" title="Love-it-or-hate-it: highest rating-distribution spread">Most controversial</option>
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
+  <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters">☰ Filters</button>
 </div>
 <div id="wrap">
   <aside id="rail">
+    <div id="railClose"><button class="tbtn" id="railCloseBtn">✕ Close filters</button></div>
     <div class="fsec" id="secGender"><div class="fhead">Gender</div><div class="chips" id="chGender"></div></div>
     <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
@@ -341,7 +362,7 @@ input:focus,select:focus{border-color:var(--accent)}
     <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
   </main>
 </div>
-<div id="overlay"><div id="detail"></div></div>
+<div id="overlay" role="dialog" aria-modal="true" aria-label="Perfume details"><div id="detail"></div></div>
 <div id="toast"></div>
 
 <script>
@@ -381,12 +402,37 @@ try {
 } catch(e) {}
 
 let toastTimer = null;
-function toast(msg){
+function toast(msg, html){
   const t = $('toast');
-  t.textContent = msg; t.style.display = 'block';
+  if(html) t.innerHTML = msg; else t.textContent = msg;
+  t.style.display = 'block';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4200);
 }
+/* review-3 a11y: overlays are dialogs — role, modal semantics, initial focus */
+function asDialog(ov, label){
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', label);
+  _ovWatch(ov);
+  return ov;
+}
+function focusEl(el){ if(el) try{ el.focus({preventScroll:true}); }catch(e){} }
+/* review-3: Escape must close the overlay actually on top. z-index cannot
+   distinguish same-z overlays, so track open order with a MutationObserver */
+const _ovIds = ['pathOv', 'overlay', 'cmpOv', 'brOverlay', 'pfOverlay', 'wearOv', 'rail'];
+const _ovStack = [];
+const _ovIsOpen = id => { const el = $(id); return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex'); };
+const _ovSync = () => {
+  for(const id of _ovIds){
+    const o = _ovIsOpen(id), i = _ovStack.indexOf(id);
+    if(o && i < 0) _ovStack.push(id);
+    else if(!o && i >= 0) _ovStack.splice(i, 1);
+  }
+};
+const _ovMo = new MutationObserver(_ovSync);
+const _ovWatch = el => { if(el) _ovMo.observe(el, {attributes: true, attributeFilter: ['class', 'style']}); };
+_ovWatch($('overlay')); _ovWatch($('rail'));
 /* fade bottle images in once decoded (cached images never fire load) */
 document.addEventListener('load', e => { const t = e.target; if(t && t.tagName === 'IMG') t.classList.add('ld'); }, true);
 function fixLoadedImgs(root){
@@ -400,6 +446,9 @@ const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords
   xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay',
   family:'family', collection:'collection'};
 const DEFAULTS = {mv:'100', sort:'rating'};
+/* review-3: the hash the current search state reflects — var (hoisted) so
+   syncHash can update it; the close-detail history walk compares against it */
+var _appliedHash = '';
 function syncHash(){
   const p = new URLSearchParams();
   for(const k in HASH_KEYS){
@@ -407,9 +456,11 @@ function syncHash(){
     const def = DEFAULTS[k] || '';
     const sv = Array.isArray(v) ? v.join(',') : (v == null ? '' : String(v));
     if(sv && sv !== def) p.set(HASH_KEYS[k], sv);
+    else if(k === 'mv' && sv === '') p.set('mv', '0'); /* review-3: cleared min-votes must survive a reload */
   }
   const h = '#/?' + p.toString();
   if(location.hash !== h) history.replaceState(null, '', h);
+  _appliedHash = location.hash;
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const SORTS = ['best','rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
@@ -548,7 +599,7 @@ function cardHtml(p){
       '<div class="cmeta"><span class="dot" style="background:' + (DIR_COLOR[p.dir] || '#6b7280') + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
       '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
-        (p.rstd >= 1.4 ? ' <span style="color:#d99e32;font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
+        (p.rstd >= 1.4 ? ' <span class="divisive" style="font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
       '<div class="cbars">' + bar('LNG', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('SIL', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('VAL', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
       '<div class="cmeta shelf" title="Community shelf status: have / had / want">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
@@ -624,7 +675,7 @@ $('moreBtn').onclick = () => {
 /* ---------- facet chips (gender/dir/season/daypart) ---------- */
 function chipRow(el, items, isOn, onToggle){
   el.innerHTML = items.map(it =>
-    '<button class="chip' + (isOn(it.v) ? ' on' : '') + '" data-v="' + esc(it.v) + '" title="' + esc(it.l) + '">' + esc(it.l) +
+    '<button class="chip' + (isOn(it.v) ? ' on' : '') + '" aria-pressed="' + (isOn(it.v) ? 'true' : 'false') + '" data-v="' + esc(it.v) + '" title="' + esc(it.l) + '">' + esc(it.l) +
     (it.c != null ? '<span class="cnt">' + fmt(it.c) + '</span>' : '') + '</button>').join('');
   el.onclick = e => {
     const b = e.target.closest('.chip');
@@ -650,15 +701,42 @@ function renderStaticChips(){
   if(facets.families) chipRow($('chFamily'), facets.families.map(f => ({v:f.n, l:f.n, c:f.c})),
     v => F.family === v,
     v => { F.family = F.family === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
-  if(facets.collections) chipRow($('chCollection'), facets.collections.map(f => ({v:f.n, l:f.n, c:f.c})),
-    v => F.collection === v,
-    v => { F.collection = F.collection === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  if(facets.collections){
+    /* review-3: 30 Collection chips pushed Notes/Brands below the fold —
+       top 10 + show-all, same pattern as the People-say chips */
+    const allCols = facets.collections;
+    const cols = (colShowAll || allCols.length <= 10) ? allCols : allCols.slice(0, 10);
+    chipRow($('chCollection'), cols.map(f => ({v:f.n, l:f.n, c:f.c})),
+      v => F.collection === v,
+      v => { F.collection = F.collection === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+    const colBox = $('chCollection');
+    if(F.collection && !cols.some(f => f.n === F.collection)){
+      const sel = allCols.find(f => f.n === F.collection);
+      if(sel){
+        const c = document.createElement('button');
+        c.className = 'chip on';
+        c.title = 'Selected — click to remove';
+        c.innerHTML = esc(sel.n) + (sel.c != null ? '<span class="cnt">' + fmt(sel.c) + '</span>' : '');
+        c.onclick = () => { F.collection = ''; renderStaticChips(); syncHash(); doSearch(true); };
+        colBox.insertBefore(c, colBox.firstChild);
+      }
+    }
+    if(allCols.length > 10){
+      const t = document.createElement('button');
+      t.className = 'chip';
+      t.style.borderStyle = 'dashed';
+      t.textContent = colShowAll ? 'show less' : 'show all (' + allCols.length + ')';
+      t.onclick = () => { colShowAll = !colShowAll; renderStaticChips(); };
+      colBox.appendChild(t);
+    }
+  }
   renderSayChips();
 }
 
 /* ---------- "People say" facet: most frequent community opinion phrases ---------- */
 let sayPhrases = null;
 let sayShowAll = false;
+let colShowAll = false;
 function renderSayChips(){
   const box = $('chSay');
   if(!box) return;
@@ -706,6 +784,13 @@ function makeFacet(kind, stateKey){
   const sec = document.querySelector('.fsec[data-facet="' + kind + '"]');
   const input = sec.querySelector('.sugin'), drop = sec.querySelector('.sugdrop'), chips = sec.querySelector('.chips');
   let sugSeq = 0, hovIdx = -1, items = [];
+  /* review-3 a11y: combobox semantics for the suggest input */
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('aria-autocomplete', 'list');
+  if(!drop.id) drop.id = 'sugdrop-' + kind;
+  input.setAttribute('aria-controls', drop.id);
+  drop.setAttribute('role', 'listbox');
   function renderChips(){
     sec.classList.toggle('has', F[stateKey].length > 0);
     chips.innerHTML = F[stateKey].map((v, i) =>
@@ -722,18 +807,23 @@ function makeFacet(kind, stateKey){
     if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
     input.value = ''; closeDrop(); input.focus();
   }
-  function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; }
+  function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; input.setAttribute('aria-expanded', 'false'); }
   function renderDrop(){
     drop.innerHTML = items.map((it, i) =>
-      '<div class="it' + (i === hovIdx ? ' hov' : '') + '" data-i="' + i + '"><span>' + esc(it.n) + '</span><span class="cnt">' + fmt(it.c) + '</span></div>').join('') ||
+      '<div class="it' + (i === hovIdx ? ' hov' : '') + '" data-i="' + i + '" role="option" aria-selected="' + (i === hovIdx) + '"><span>' + esc(it.n) + '</span><span class="cnt">' + fmt(it.c) + '</span></div>').join('') ||
       '<div class="it"><span style="color:var(--muted)">no matches</span></div>';
     drop.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    drop.scrollIntoView({block: 'nearest'}); /* review-3 phone: keep the list un-clipped */
   }
   input.addEventListener('input', () => {
     const q = input.value.trim();
     const seq = ++sugSeq;
     clearTimeout(input._t);
-    if(q.length < 2){ closeDrop(); return; }
+    /* review-3: stale results must not survive retyping — Enter within 250 ms
+       of a new query used to add the previous list's first chip */
+    items = []; hovIdx = -1; closeDrop();
+    if(q.length < 2){ return; }
     input._t = setTimeout(() => {
       fetch('/api/suggest?type=' + kind + '&q=' + encodeURIComponent(q)).then(r => r.json()).then(list => {
         if(seq !== sugSeq) return;
@@ -793,6 +883,10 @@ $('xsayIn').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventD
 $('xsayIn').addEventListener('change', xsayCommit);
 $('xsayKind').addEventListener('change', () => { if($('xsayIn').value.trim()) xsayCommit(); });
 
+/* review-3 phone: the rail is a Filters sheet below 860px */
+$('filtBtn').onclick = () => { $('rail').classList.toggle('open'); };
+$('railCloseBtn').onclick = () => { $('rail').classList.remove('open'); };
+
 $('resetAll').onclick = () => {
   resetF();
   cmpState.ids = []; cmpState.labels = {};
@@ -828,15 +922,15 @@ function simCard(s, base){
   const hasR = s.rating != null;
   const dlt = (hasR && base != null) ? (s.rating - base) : null;
   const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
-    '<span style="color:' + (dlt > 0 ? '#4a9d6e' : '#c0564a') + ';font-weight:600">' +
+    '<span style="color:' + (dlt > 0 ? 'var(--up, #4a9d6e)' : 'var(--down, #c0564a)') + ';font-weight:600">' +
     (dlt > 0 ? '▲' : '▼') + Math.abs(dlt).toFixed(2) + '</span>';
   return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
     '<img src="' + thumbUrl(s.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
-    '<div class="vt"' + (s.v != null ? ' title="' + fmt(s.v) + ' community votes link these two' +
+    '<div class="vt"' + (s.v ? ' title="' + fmt(s.v) + ' community votes link these two' +
       (s.up != null ? ' (▲' + fmt(s.up) + ' up · ▼' + fmt(s.down) + ' down)' : '') + '"' : '') + '>' +
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
-    (s.v != null ? '<span style="color:var(--muted)">· ' +
+    (s.v ? '<span style="color:var(--muted)">· ' +
       (s.up != null ? '▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') : fmt(s.v)) + '</span>' : '') +
     (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' + pvTier(s.pv) + '</span>' : '') + '</div>' +
     (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') + '</div>';
@@ -849,6 +943,10 @@ let prevFilterHash = '';
 // Review FIX6: count of #/p/<id> history entries WE pushed — closeDetail walks
 // back over exactly that many instead of pushState-ing a restore entry on top.
 let pushedDetail = 0;
+/* review-3: a deep link (#/p/<id> from the URL) is NOT ours to pop back into —
+   deepLinkBase remembers it, closeDetail arms noReopen so the hashchange
+   handler swaps that entry for the filter view instead of reopening it */
+let deepLinkBase = null, noReopen = null, noReopenTo = '';
 function openDetail(id, isBack){
   const ov = $('overlay');
   const nav = hashNav; hashNav = false;
@@ -859,6 +957,8 @@ function openDetail(id, isBack){
   }
   curDetailId = id;
   if(!isBack && !nav){
+    /* deepLinkBase stays set through a deep-link session: the entry under our
+       push may be the deep-linked one — closeDetail's noReopen guard swaps it */
     if(location.hash.indexOf('#/p/') !== 0) prevFilterHash = location.hash;
     try{ history.pushState({pgD:id}, '', '#/p/' + id); pushedDetail++; }catch(e){}
   }
@@ -889,7 +989,7 @@ function renderDetail(d){
   const opBar = (o, good) => {
     const net = Math.max(1, (o.u || 0) - (o.d || 0));
     const w = Math.min(100, Math.round(16 + 84 * Math.log(1 + net) / Math.log(401)));
-    const col = good ? '#4a9d6e' : '#c0564a';
+    const col = good ? 'var(--up, #4a9d6e)' : 'var(--down, #c0564a)';
     return '<div style="display:flex;align-items:center;gap:9px;margin:5px 0">' +
       '<span style="flex:1;font-size:13px;line-height:1.35">' + esc(o.t) + '</span>' +
       '<span style="width:104px;height:7px;border-radius:4px;background:rgba(128,128,128,.18);overflow:hidden;flex:none">' +
@@ -962,9 +1062,11 @@ function renderDetail(d){
   $('overlay').scrollTop = 0;
   fixLoadedImgs($('detail'));
   $('dClose').onclick = closeDetail;
+  focusEl($('dClose')); /* review-3 a11y: move focus into the dialog on open */
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   syncCmpMarks();
-  $('dBack').onclick = () => { if(detailStack.length) openDetail(detailStack.pop(), true); };
+  /* review-3: history drives ← back so the URL always names the shown perfume */
+  $('dBack').onclick = () => { if(detailStack.length) history.back(); };
   // Review feature #9: watchlist star — same localStorage shape as /watchlist.
   (function(){
     const dw = $('dWatch');
@@ -985,7 +1087,7 @@ function renderDetail(d){
       } else {
         list.unshift({id: p.id, brand: p.brand, name: p.name, year: p.year || 0,
                       rating: p.rating, stars: 0, want: false, added: Date.now()});
-        toast('Added to watchlist — see /watchlist');
+        toast('Added to watchlist — <a href="/watchlist" style="color:var(--accent);text-decoration:underline">see /watchlist</a>', true);
       }
       try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){}
       paint();
@@ -1007,12 +1109,17 @@ function closeDetail(){
     // Review FIX6: walk back over exactly the #/p/<id> entries we pushed. The
     // old pushState(restore) stranded those entries mid-stack, so Back reopened
     // the perfume instead of returning to the filter hash.
-    const n = pushedDetail; pushedDetail = 0; prevFilterHash = '';
+    const n = pushedDetail; pushedDetail = 0;
+    /* review-3: the walk can land on a deep-linked entry we never pushed —
+       arm the no-reopen guard so that entry gets swapped, not reopened */
+    noReopen = deepLinkBase;
+    noReopenTo = prevFilterHash || (location.pathname + location.search);
+    prevFilterHash = '';
     try{ history.go(-n); }catch(e){}
   }else if(location.hash.indexOf('#/p/') === 0){
     // Deep link with nothing of ours to pop: swap the entry in place.
     const restore = prevFilterHash || (location.pathname + location.search);
-    prevFilterHash = '';
+    prevFilterHash = ''; noReopen = null;
     try{ history.replaceState({}, '', restore); }catch(e){}
   }
 }
@@ -1021,20 +1128,35 @@ $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) clos
 let hashNav = false;
 window.addEventListener('hashchange', () => {
   const m = location.hash.match(/^#\/p\/(\d+)/);
-  if(m){ hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(+m[1], true); }
-  else if(curDetailId != null){ hashNav = true; pushedDetail = 0; closeDetail(); }
+  if(m){
+    /* review-3: ✕ after a deep link lands back on the deep-linked entry —
+       swap it for the filter view instead of reopening the perfume */
+    if(noReopen != null && +m[1] === noReopen){
+      noReopen = null;
+      try{ history.replaceState({}, '', noReopenTo || (location.pathname + location.search)); }catch(e){}
+      return;
+    }
+    /* ← back navigates via history now — keep the stack in step */
+    if(detailStack.length && detailStack[detailStack.length - 1] === +m[1]) detailStack.pop();
+    hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(+m[1], true);
+  }
+  else if(curDetailId != null){ hashNav = true; pushedDetail = 0; noReopen = null; closeDetail(); }
 });
-(function(){ const m = location.hash.match(/^#\/p\/(\d+)/); if(m) openDetail(+m[1], true); })();
-/* Escape closes only the topmost open overlay — the Path overlay included */
+(function(){ const m = location.hash.match(/^#\/p\/(\d+)/); if(m){ deepLinkBase = +m[1]; openDetail(+m[1], true); } })();
+/* Escape closes the topmost open overlay — open order via _ovStack, z-index
+   as fallback (review-3: the old fixed order closed a hidden detail under
+   Compare/dossiers first) */
 document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
-  const isOpen = id => { const el = $(id); return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex'); };
-  if(isOpen('pathOv')) return closePath();
-  if(isOpen('overlay')) return closeDetail();
-  if(isOpen('cmpOv')) return closeCmp();
-  if(isOpen('brOverlay')) return closeBrand();
-  if(isOpen('pfOverlay')) return closePerfumer();
-  if(isOpen('wearOv')) return closeWear();
+  const CLOSE = {pathOv: closePath, overlay: closeDetail, cmpOv: closeCmp,
+                 brOverlay: closeBrand, pfOverlay: closePerfumer, wearOv: closeWear,
+                 rail: () => $('rail').classList.remove('open')};
+  _ovSync();
+  if(_ovStack.length){ const top = _ovStack[_ovStack.length - 1]; if(CLOSE[top]) return CLOSE[top](); }
+  const openOnes = [];
+  for(const id of _ovIds)
+    if(_ovIsOpen(id)) openOnes.push({fn: CLOSE[id], z: parseInt(getComputedStyle($(id)).zIndex, 10) || 0});
+  if(openOnes.length){ openOnes.sort((a, b) => b.z - a.z); return openOnes[0].fn(); }
   const kh = $('kbHelp');
   if(kh && !kh.hasAttribute('hidden')){ kh.setAttribute('hidden', ''); return; }
 });
@@ -1044,6 +1166,7 @@ function openPerfumer(name){
   let ov = $('pfOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'pfOverlay';
+    asDialog(ov, 'Perfumer profile');
     ov.innerHTML = '<div id="pfBox"></div>'; document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closePerfumer(); });
   }
@@ -1075,12 +1198,13 @@ function openPerfumer(name){
         (p.year ? ' <span style="color:var(--muted)">(' + p.year + ')</span>' : '') + '</span>' +
         '<span class="pfMeta">' + (p.rating != null ? '★ ' + (+p.rating).toFixed(2) + ' · ' : '') + fmt(p.rvotes) + ' votes</span></div>').join('') + '</div>';
     $('pfClose').onclick = closePerfumer;
+    focusEl($('pfClose'));
     $('pfBox').querySelectorAll('.pfRow').forEach(el =>
       el.onclick = () => { closePerfumer(); openDetail(+el.dataset.id); });
   }).catch(e => {
     $('pfBox').innerHTML = '<p style="color:var(--muted)">Could not load profile: ' + esc(e.message || e) + '</p>' +
       '<button id="pfClose" style="margin-top:10px">✕ close</button>';
-    const b = $('pfClose'); if(b) b.onclick = closePerfumer;
+    const b = $('pfClose'); if(b){ b.onclick = closePerfumer; focusEl(b); }
   });
 }
 function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
@@ -1090,6 +1214,7 @@ function openBrand(name){
   let ov = $('brOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'brOverlay';
+    asDialog(ov, 'Brand dossier');
     ov.innerHTML = '<div id="brBox"></div>'; document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closeBrand(); });
   }
@@ -1126,6 +1251,7 @@ function openBrand(name){
         (q.year ? ' <span style="color:var(--muted)">(' + q.year + ')</span>' : '') + '</span>' +
         '<span class="pfMeta">' + (q.rating != null ? '★ ' + (+q.rating).toFixed(2) + ' · ' : '') + fmt(q.rvotes) + ' votes</span></div>').join('') + '</div>';
     $('brClose').onclick = closeBrand;
+    focusEl($('brClose'));
     $('brBox').querySelectorAll('.pfRow').forEach(el =>
       el.onclick = () => { closeBrand(); openDetail(+el.dataset.id); });
     $('brBox').querySelectorAll('[data-pf]').forEach(el =>
@@ -1194,10 +1320,12 @@ function openPath(){
   let ov = $('pathOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'pathOv';
+    asDialog(ov, 'Similarity path');
     ov.innerHTML = '<div id="pathBox"><button id="pathClose" title="Close">×</button><div id="pathBody"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closePath(); });
     $('pathClose').onclick = closePath;
+    focusEl($('pathClose'));
   }
   ov.classList.add('open');
   $('pathBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">searching the community graph…</div>';
@@ -1236,10 +1364,12 @@ function openCmp(){
   let ov = $('cmpOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'cmpOv';
+    asDialog(ov, 'Compare perfumes');
     ov.innerHTML = '<div id="cmpBox"><button id="cmpClose" title="Close">×</button><div id="cmpBody"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closeCmp(); });
     $('cmpClose').onclick = closeCmp;
+    focusEl($('cmpClose'));
   }
   ov.classList.add('open');
   $('cmpBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">loading…</div>';
@@ -1272,8 +1402,8 @@ function renderCmp(a, b){
   $('cmpBody').innerHTML =
     '<h2 style="margin-bottom:14px">⚖ Compare</h2>' +
     '<table class="cmpTable"><tr><th></th>' +
-      '<td class="cname" data-cid="' + a.id + '">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
-      '<td class="cname" data-cid="' + b.id + '">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
+      '<td class="cmpName" data-cid="' + a.id + '">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
+      '<td class="cmpName" data-cid="' + b.id + '">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
     cmpRow('Year', a.year || 'n.d.', b.year || 'n.d.') +
     cmpRow('Gender', esc(GENDER_EN[a.gender] || a.gender), esc(GENDER_EN[b.gender] || b.gender)) +
     cmpRow('Direction', esc(DIR_EN[a.dir] || a.dir), esc(DIR_EN[b.dir] || b.dir)) +
@@ -1293,7 +1423,7 @@ function renderCmp(a, b){
       '<div style="flex:1"><div class="cmpSec">Only in ' + esc((a.brand + ' ' + a.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyA) + '</div></div>' +
       '<div style="flex:1"><div class="cmpSec">Only in ' + esc((b.brand + ' ' + b.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyB) + '</div></div>' +
     '</div>';
-  $('cmpBody').querySelectorAll('.cname').forEach(el =>
+  $('cmpBody').querySelectorAll('.cmpName').forEach(el =>
     el.onclick = () => { closeCmp(); openDetail(+el.dataset.cid); });
 }
 
@@ -1314,11 +1444,18 @@ function hsvg(pairs, w, h, fmtX, fmtTick){
   s += '<text class="lb" x="' + w + '" y="' + (h + 11) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
   if(fmtTick){
     const seen = {};
+    /* review-3: rounding ticks to 10 made neighbours print the same year
+       twice ("2020 2020") — skip repeats and near-collisions */
+    const drawn = [String(fmtX(pairs[0][0])), String(fmtX(pairs[pairs.length - 1][0]))];
+    let lastX = -99;
     [0.25, 0.5, 0.75].forEach(f => {
       const i = Math.floor(f * (pairs.length - 1));
       if(seen[i]) return; seen[i] = 1;
       const x = Math.min(w - 12, Math.max(14, i * (bw + gap) + bw / 2));
-      s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + 11) + '" text-anchor="middle">' + esc(String(fmtTick(pairs[i][0]))) + '</text>';
+      const lb = String(fmtTick(pairs[i][0]));
+      if(drawn.indexOf(lb) >= 0 || x - lastX < 26) return;
+      drawn.push(lb); lastX = x;
+      s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + 11) + '" text-anchor="middle">' + esc(lb) + '</text>';
     });
   }
   return s + '</svg>';
@@ -1364,6 +1501,7 @@ function openWear(mode){
   let ov = $('wearOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'wearOv';
+    asDialog(ov, 'Wear log');
     ov.innerHTML = '<div id="wearBox"></div>'; document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closeWear(); });
   }
@@ -1377,6 +1515,7 @@ function openWear(mode){
   $('wearBox').querySelectorAll('[data-wear-mode]').forEach(b =>
     b.addEventListener('click', () => openWear(b.dataset.wearMode)));
   $('wearBox').querySelector('.wClose').addEventListener('click', closeWear);
+  focusEl($('wearBox').querySelector('.wClose'));
   if(mode === 'today') wearTodayBody();
   else wearOccasionBody(mode);
 }
@@ -1490,6 +1629,9 @@ document.addEventListener('keydown', e => {
 /* ---------- init ---------- */
 readSearch();
 readHash();
+/* review-3: ?q= links resurrected on every reload — fold the query string into
+   the hash state once, then strip it so the hash is the single source */
+if(location.search){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
 applyStateToUI();
 fetch('/api/facets').then(r => r.json()).then(f => {
   facets = f;
@@ -1501,10 +1643,16 @@ fetch('/api/facets').then(r => r.json()).then(f => {
 const mDetail = location.hash.match(/^#\/p\/(\d+)$/);
 if(!mDetail) syncHash();
 doSearch(true);
-if(mDetail) openDetail(+mDetail[1], true);
+if(mDetail){ deepLinkBase = +mDetail[1]; openDetail(+mDetail[1], true); }
+/* review-3: closing a detail walks history back onto the applied hash —
+   that must NOT re-run the search (_appliedHash tracks syncHash writes) */
+_appliedHash = location.hash;
 window.addEventListener('hashchange', () => {
   if(/^#\/p\//.test(location.hash)) return; /* detail deep-link — keep search state */
+  if(location.hash === _appliedHash) return;
+  deepLinkBase = null; /* left the deep-link session via a filter hash */
   resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);
+  _appliedHash = location.hash;
 });
 </script>
 <div id="kbHelp" hidden aria-label="Keyboard shortcuts">

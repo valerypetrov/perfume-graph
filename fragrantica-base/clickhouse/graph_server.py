@@ -970,7 +970,7 @@ SORT_SQL = {
     'votes': 'votes DESC, id ASC',
     'popularity': 'popularity DESC, id ASC',
     'year': 'ifNull(year,0) DESC, id ASC',
-    'name': 'name ASC, id ASC',
+    'name': 'trimBoth(name) ASC, id ASC',  # review-3: leading-space names sorted first
     'longevity': _shrunk_col('longevity_avg', 'longevity_hist') + " DESC, id ASC",
     'sillage': _shrunk_col('sillage_avg', 'sillage_hist') + " DESC, id ASC",
     'price': _shrunk_col('price_value_avg', 'price_value_hist') + " DESC, id ASC",
@@ -1261,7 +1261,9 @@ def build_perfume(pid):
                   f" WHERE s.id = {pid} AND s.kind = '{kind}'"
                   f" ORDER BY s.up_votes + s.down_votes DESC, s.similar_id ASC LIMIT 40")
         rows = [r for r in rows if r['id'] is not None]
-        rows.sort(key=lambda r: (-_wilson(r['up'], r['down']), -(r['up'] + r['down'])))
+        # review-3: also_liked edges carry no votes — rank those by the
+        # neighbour's rating instead of leaving them in id order
+        rows.sort(key=lambda r: (-_wilson(r['up'], r['down']), -(r['up'] + r['down']), -(r['rating'] or 0)))
         for r in rows[:15]:
             r['v'] = r['up'] + r['down']
         return rows[:15]
