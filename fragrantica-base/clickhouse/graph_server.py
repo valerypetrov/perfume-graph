@@ -1505,9 +1505,15 @@ SUG_TPL = {
                  f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {h}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
     # review-3: the graph search box got a suggestion dropdown; it needs perfume names
-    'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c FROM fragrances"
+    # review-5 :22 — rank by lookup quality (exact folded name, then prefix /
+    # earliest position), not by duplicate-label counts that bury the exact
+    # perfume under its flankers
+    'perfumes': "SELECT concat(brand, ' — ', name) AS n, count() AS c,"
+                " min(if(" + _fold_sql('name') + " = {h}, 0, 1)) AS exact,"
+                " min(positionCaseInsensitiveUTF8(" + _fold_sql('name') + ", {h})) AS pos"
+                " FROM fragrances"
                 " WHERE positionCaseInsensitiveUTF8(" + _fold_sql("concat(brand, ' ', name)") + ", {h}) > 0"
-                " GROUP BY n ORDER BY c DESC LIMIT 8",
+                " GROUP BY n ORDER BY exact ASC, pos ASC, c DESC LIMIT 8",
 }
 # Exclude-facet aliases (review #3): same suggestion vocabulary, negated state key
 SUG_TPL['xnotes'] = SUG_TPL['notes']
@@ -2153,8 +2159,11 @@ def build_path(a, b, depth=4, kinds=None):
                   f" LIMIT {_PATH_EDGE_CAP}")
         # review-3: BFS expanded every kind unweighted — a contested 1-vote
         # link could route the whole path. Expand strong reminds edges first.
-        rows.sort(key=lambda r: 0 if (r['kind'] == 'reminds'
-                    and (r['up_votes'] or 0) > (r['down_votes'] or 0)) else 1)
+        # review-5 :64 — prefer "smells like" (reminds) edges over co-likes:
+        # contested reminds still outrank any also_liked bridge
+        rows.sort(key=lambda r: (0 if (r['kind'] == 'reminds'
+                    and (r['up_votes'] or 0) > (r['down_votes'] or 0))
+                    else 1 if r['kind'] == 'reminds' else 2))
         nxt = []
         for r in rows:
             s, t, k = r['id'], r['similar_id'], r['kind']
@@ -2571,6 +2580,26 @@ _cache_lock = threading.Lock()
 _gz_cache = OrderedDict()
 
 
+def _wants_gzip(ae):
+    """review-5 :67 — parse Accept-Encoding for gzip WITH its quality value:
+    'gzip;q=0' is an explicit refusal, not an acceptance."""
+    if 'gzip' not in (ae or ''):
+        return False
+    for part in ae.split(','):
+        name, _, params = part.partition(';')
+        if name.strip().lower() != 'gzip':
+            continue
+        for kv in params.split(';'):
+            kv = kv.strip()
+            if kv.startswith('q='):
+                try:
+                    return float(kv[2:]) > 0
+                except ValueError:
+                    return True
+        return True          # bare gzip, or params without a q
+    return True
+
+
 def _gzip_cached(body):
     k = hashlib.sha1(body).digest()[:16]
     with _cache_lock:
@@ -2838,9 +2867,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if isinstance(body, str):
             body = body.encode('utf-8')
         ae = self.headers.get('Accept-Encoding') or ''
+        # review-5 :67 — honour quality values ("gzip;q=0" is a refusal)
+        want_gz = _wants_gzip(ae)
         # pre-gzipped endpoints (cloud, note_filter, note_perfumes) must not
         # advertise gzip to clients that never asked for it
-        if gzipped and 'gzip' not in ae:
+        if gzipped and not want_gz:
             try:
                 body = gzip.decompress(body)
             except Exception:
@@ -2850,7 +2881,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # transparent gzip for bodies >1KB when the client supports it —
         # the 3MB graph page drops to ~0.6MB on the wire; the compressed
         # bytes are memoized so the 2.5MB page is not re-gzipped per request
-        if not gzipped and len(body) > 1024 and 'gzip' in ae:
+        if not gzipped and len(body) > 1024 and want_gz:
             body = _gzip_cached(body)
             gzipped = True
         headers = dict(headers or {})
@@ -2871,22 +2902,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # no-cache (not max-age=600): revalidate with the ETag, so a
                 # fixed dossier or a refresh shows up immediately (304s cheap)
                 cache = 'no-cache'
+        if etag and not etag.startswith('W/'):
+            # review-5 :67 — a strong validator must identify the encoding
+            # too: identity and gzip are separate representations of one
+            # resource (weak validators stay shared, per the review)
+            etag = etag[:-1] + ('-gz' if gzipped else '-id') + '"'
         if etag and (self.headers.get('If-None-Match') or '') == etag:
             self.send_response(304)
             self.send_header('ETag', etag)
+            self.send_header('Vary', 'Accept-Encoding')
             self.end_headers()
             return
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', cache)
+        # review-5 :67 — both representations vary by encoding, both say so
+        self.send_header('Vary', 'Accept-Encoding')
         if etag:
             self.send_header('ETag', etag)
         for k, v in headers.items():
             self.send_header(k, v)
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
-            self.send_header('Vary', 'Accept-Encoding')
         self.end_headers()
         if not getattr(self, '_head_only', False):
             self.wfile.write(body)
