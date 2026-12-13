@@ -9,6 +9,7 @@ clickhouse/fragrances.jsonl
 clickhouse/similar.jsonl
 clickhouse/fragrances.parquet
 clickhouse/ch_data/
+clickhouse/pack/
 __pycache__/
 *.pyc
 .DS_Store

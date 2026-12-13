@@ -2343,6 +2343,30 @@ def _snap_tag():
         return 'nosnap'
 
 
+PACK_DIR = os.path.join(BASE, 'pack')
+_pack_cache = None   # (manifest mtime, manifest dict or None when stale)
+
+def _pack_manifest():
+    """Review-3 feature 10: the current snapshot's static pack, or None.
+    Cached on the manifest's mtime; a pack from an older snapshot is ignored
+    and the server falls back to its live builders."""
+    global _pack_cache
+    p = os.path.join(PACK_DIR, 'manifest.json')
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return None
+    if _pack_cache and _pack_cache[0] == mt:
+        return _pack_cache[1]
+    try:
+        m = json.load(open(p, encoding='utf-8'))
+        ok = m.get('snapshot') == _snap_tag() and isinstance(m.get('files'), dict)
+    except Exception:
+        ok = False
+    _pack_cache = (mt, m if ok else None)
+    return _pack_cache[1]
+
+
 def cached(key, fn):
     """Aggregate cache: snapshot-keyed ('snap*' entries exempt), pruned when
     the snapshot advances; /api/refresh clears everything."""
@@ -2385,7 +2409,15 @@ def get_force_html():
     if _force_cache and _force_cache[2] == mtime:
         return _force_cache[0], _force_cache[1]
     tpl = open(TPL, encoding='utf-8').read()
-    payload = cached('force', build_force)
+    # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
+    # read replaces the multi-second ClickHouse cold start after a restart
+    m = _pack_manifest()
+    fn = 'force-%s.json.gz' % (m['snapshot'] if m else '')
+    if m and fn in m['files']:
+        with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
+            payload = json.loads(f.read().decode('utf-8'))
+    else:
+        payload = cached('force', build_force)
     # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
     # any literal "</script" in scraped text before it can break out of the tag
     html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
@@ -2566,9 +2598,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
-                etag, body = get_cloud_gz()
-                self._send(200, body, gzipped=True, ctype='application/octet-stream',
-                           headers={'ETag': etag, 'Cache-Control': 'public, max-age=3600'})
+                # review-3 feature 10: immutable per-snapshot pack when current
+                m = _pack_manifest()
+                cn = 'cloud-%s.bin.gz' % (m['snapshot'] if m else '')
+                if m and cn in m['files']:
+                    with open(os.path.join(PACK_DIR, cn), 'rb') as f:
+                        body = f.read()
+                    self._send(200, body, gzipped=True, ctype='application/octet-stream',
+                               headers={'ETag': '"' + m['files'][cn]['sha256'][:20] + '"',
+                                        'Cache-Control': 'public, max-age=31536000, immutable'})
+                else:
+                    etag, body = get_cloud_gz()
+                    self._send(200, body, gzipped=True, ctype='application/octet-stream',
+                               headers={'ETag': etag, 'Cache-Control': 'public, max-age=3600'})
+            elif path.startswith('/static/'):
+                # review-3 feature 10: the pack's immutable files (manifest
+                # itself is no-cache — it names the current snapshot)
+                name = path[len('/static/'):]
+                m = _pack_manifest()
+                if name == 'manifest.json':
+                    try:
+                        with open(os.path.join(PACK_DIR, name), 'rb') as f:
+                            body = f.read()
+                    except OSError:
+                        body = b'{}'
+                    self._send(200, body, headers={
+                        'ETag': '"' + hashlib.sha256(body).hexdigest()[:20] + '"',
+                        'Cache-Control': 'no-cache'})
+                elif (m and name in m['files'] and '..' not in name
+                        and all(c.isalnum() or c in '.-_' for c in name)):
+                    with open(os.path.join(PACK_DIR, name), 'rb') as f:
+                        body = f.read()
+                    self._send(200, body, gzipped=name.endswith('.gz'),
+                               ctype='application/json' if name.endswith('.json.gz')
+                                     else 'application/octet-stream',
+                               headers={'ETag': '"' + m['files'][name]['sha256'][:20] + '"',
+                                        'Cache-Control': 'public, max-age=31536000, immutable'})
+                else:
+                    self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/notes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 all_notes = (qs.get('all') or ['0'])[0] == '1'

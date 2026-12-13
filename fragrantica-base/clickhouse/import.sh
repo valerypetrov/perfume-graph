@@ -57,6 +57,8 @@ elif command -v clickhouse >/dev/null 2>&1; then
   # let the graph server drop its snapshot-keyed aggregate caches
   curl -s --max-time 5 http://127.0.0.1:8090/api/refresh >/dev/null 2>&1 \
     || echo "  (graph server not running — caches not refreshed)"
+  echo "== pipeline: write static pack (immutable per-snapshot files) =="
+  python3 write_pack.py || echo "  (pack write failed — the server falls back to live queries)"
 else
   echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
   exit 1
