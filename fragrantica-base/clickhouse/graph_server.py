@@ -30,6 +30,9 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/search    search + filter + sort + paginate the full 140k base.
   GET /api/perfume?id=
                     full detail row + "smells like" / "also liked" carousels.
+  GET /api/similar_ex?anchor=&not_family=&not_brand=&not_note=&limit=
+                    «Like this, but…» — reminds neighbours of the anchor minus
+                    one family/house/note exclusion; dropdown option counts.
   GET /api/path?a=&b=
                     shortest connection chain between two perfumes through the
                     community graph (reminds + also_liked edges, both directions).
@@ -118,6 +121,7 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
                 '/api/note_shifts', '/api/compare_houses',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
+                '/api/similar_ex',
                 '/api/lookup', '/api/notes', '/api/note',
                 '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff',
                 '/api/families', '/api/family_perfumes'}
@@ -1691,6 +1695,50 @@ def build_perfume(pid):
             'dupes': dup, 'layers': build_layer_ideas(pid, excl)}
 
 
+def build_similar_ex(pid, fam, brand, note, limit):
+    """«Like this, but…» — the anchor's reminds neighbours (dupes() vote
+    threshold, both edge directions) minus one family/house/note exclusion.
+    Dropdown options are counted over the UNFILTERED candidate set."""
+    if not ch(f"SELECT id FROM fragrances WHERE id = {pid}"):
+        return None
+    cands = ch(f"""
+        SELECT f.id AS id, f.brand AS brand, f.name AS name, f.year AS year,
+               f.family_norm AS family, f.rating_avg AS rating,
+               s.up AS up, s.down AS down, s.up + s.down AS v,
+               {_NOTE_ARR} AS notes
+        FROM (SELECT oid, sum(up_votes) AS up, sum(down_votes) AS down
+              FROM (SELECT similar_id AS oid, up_votes, down_votes
+                    FROM fragrance_similar WHERE id = {pid} AND kind = 'reminds'
+                    UNION ALL
+                    SELECT id AS oid, up_votes, down_votes
+                    FROM fragrance_similar WHERE similar_id = {pid} AND kind = 'reminds')
+              GROUP BY oid HAVING up > down AND up >= 20) AS s
+        INNER JOIN fragrances AS f ON f.id = s.oid
+        WHERE {_TROLL_GATE} AND f.id != {pid}
+        ORDER BY s.up + s.down DESC, f.id ASC LIMIT 400""")
+    fam_l, note_l = fam.lower(), note.lower()
+    rows, bc, nc = [], {}, {}
+    for c in cands:
+        for x in (c['notes'] or []):
+            if x:
+                nc[x] = nc.get(x, 0) + 1
+        bc[c['brand']] = bc.get(c['brand'], 0) + 1
+        if fam_l and (c['family'] or '').lower() == fam_l:
+            continue
+        if brand and c['brand'] == brand:
+            continue
+        if note_l and any((x or '').lower() == note_l for x in (c['notes'] or [])):
+            continue
+        rows.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'],
+                     'year': c['year'], 'rating': c['rating'],
+                     'up': c['up'], 'down': c['down'], 'v': c['v']})
+    bt = sorted(bc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    nt = sorted(nc.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    return {'rows': rows[:limit],
+            'excluded': {'family': fam, 'brand': brand, 'note': note},
+            'options': {'brands': [k for k, _ in bt], 'notes': [k for k, _ in nt]}}
+
+
 def build_opinion_phrases(kind, limit=16):
     """Most frequent community opinion phrases — powers the 'people say' facet."""
     kind = 'cons' if kind == 'cons' else 'pros'
@@ -3238,6 +3286,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/similar_ex':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('anchor') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad anchor'}))
+                    return
+                fam = (qs.get('not_family') or [''])[0][:120]
+                brand = (qs.get('not_brand') or [''])[0][:120]
+                note = (qs.get('not_note') or [''])[0][:120]
+                try:
+                    limit = int((qs.get('limit') or ['12'])[0])
+                except ValueError:
+                    self._send(400, json.dumps({'error': 'bad limit'}))
+                    return
+                limit = max(1, min(30, limit))
+                key = 'sx:%s:%s:%s:%s:%d' % (pid, fam, brand, note, limit)
+                d = _bounded(key, TTL,
+                             lambda: build_similar_ex(int(pid), fam, brand, note, limit))
+                if d is None:
+                    self._send(404, json.dumps({'error': 'not found'}))
+                else:
+                    self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/wear_today':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 season = (qs.get('season') or [''])[0][:10]
