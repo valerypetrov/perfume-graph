@@ -39,8 +39,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pname{font-weight:600}
 .pbrand{color:var(--muted);font-size:12px}
 .stars{display:inline-flex;gap:2px;cursor:pointer;user-select:none}
-.stars span{color:var(--muted);font-size:16px;line-height:1}
-.stars span.on{color:var(--star)}
+.stars span,.stars button{color:var(--muted);font-size:16px;line-height:1;background:none;border:none;padding:0;cursor:pointer}
+.stars span.on,.stars button.on{color:var(--star)}
 .wchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none;margin:0 6px 6px 0}
 .wchip .x{color:var(--muted);cursor:pointer;font-weight:700}
@@ -65,6 +65,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
     <a class="tn-link" href="/playground">Playground</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -98,7 +99,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   </div>
 
   <div class="card" id="wantCard" style="display:none">
-    <h2>Want to try</h2>
+    <h2>Want to try <span class="hint" id="wantCount"></span></h2>
     <div class="hint">tick "want to try" on a watchlist item and it shows up here</div>
     <div id="wantChips"></div>
   </div>
@@ -111,7 +112,20 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 </main>
 <script>
 (function(){
-  var KEY = '***';
+  /* review-3: the key was literally '***' while /search adds used
+     'pgWatchlist' — the two pages never saw each other's items. Merge once. */
+  var KEY = 'pgWatchlist';
+  try{
+    var _oldK = localStorage.getItem('***');
+    if(_oldK != null){
+      var _new = JSON.parse(localStorage.getItem(KEY) || '[]');
+      var _old = JSON.parse(_oldK);
+      var _ids = {}; _new.forEach(function(x){ _ids[x.id] = 1; });
+      _old.forEach(function(x){ if(x && x.id != null && !_ids[x.id]) _new.push(x); });
+      localStorage.setItem(KEY, JSON.stringify(_new));
+      localStorage.removeItem('***');
+    }
+  }catch(e){}
   var $ = function(id){ return document.getElementById(id); };
   function applyTheme(t, save){
     document.body.classList.toggle('light', t === 'light');
@@ -124,12 +138,17 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
   function save(list){ try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
-  function searchUrl(p){ return '/search?q=' + encodeURIComponent(p); }
+  /* review-3: rows linked to /search?q=<brand name> — text-searching "Dior
+     Sauvage" gave 16 hits with Sauvage outside the top 3; deep-link instead */
+  function detailUrl(id){ return '/search#/p/' + id; }
 
+  /* review-3: stars were spans — unusable from the keyboard; buttons get
+     Enter/Space activation for free */
   function starsHtml(it){
-    var out = '<span class="stars" data-id="' + it.id + '">';
+    var out = '<span class="stars" data-id="' + it.id + '" role="group" aria-label="My rating">';
     for(var i = 1; i <= 5; i++)
-      out += '<span class="' + (i <= (it.stars || 0) ? 'on' : '') + '" data-v="' + i + '">★</span>';
+      out += '<button type="button" class="' + (i <= (it.stars || 0) ? 'on' : '') + '" data-v="' + i +
+             '" aria-label="' + i + ' star' + (i > 1 ? 's' : '') + '" aria-pressed="' + (i <= (it.stars || 0) ? 'true' : 'false') + '">★</button>';
     return out + '</span>';
   }
 
@@ -140,7 +159,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     $('wlEmpty').style.display = list.length ? 'none' : 'block';
     $('wlTable').querySelector('tbody').innerHTML = list.map(function(it){
       return '<tr data-row="' + it.id + '">' +
-        '<td><span class="pname"><a href="' + searchUrl(it.brand + ' ' + it.name) + '">' +
+        '<td><span class="pname"><a href="' + detailUrl(it.id) + '">' +
         esc(it.name) + '</a></span><br><span class="pbrand">' + esc(it.brand) +
         (it.rating != null ? ' · ' + Number(it.rating).toFixed(2) : '') + '</span></td>' +
         '<td class="num">' + (it.year || '–') + '</td>' +
@@ -151,14 +170,19 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         '<td><button class="rm" data-id="' + it.id + '">remove</button></td></tr>';
     }).join('');
     // want-to-try chips
+    renderWants(list);
+    // feed: cross-brand smells-like of the first 10 items
+    buildFeed(list.slice(0, 10));
+  }
+
+  function renderWants(list){
     var wants = list.filter(function(it){ return it.want; });
     $('wantCard').style.display = wants.length ? 'block' : 'none';
     $('wantChips').innerHTML = wants.map(function(it){
-      return '<span class="wchip"><a href="' + searchUrl(it.brand + ' ' + it.name) + '">' +
+      return '<span class="wchip"><a href="' + detailUrl(it.id) + '">' +
              esc(it.name) + '</a><span class="x" data-id="' + it.id + '" title="unwant">×</span></span>';
     }).join('');
-    // feed: cross-brand smells-like of the first 10 items
-    buildFeed(list.slice(0, 10));
+    $('wantCount').textContent = wants.length ? '(' + wants.length + ')' : '';
   }
 
   function buildFeed(items){
@@ -172,14 +196,17 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
         var rows = (d.dupes || []).concat((d.reminds || []).slice(0, 4));
         rows.forEach(function(p){
+          /* review-3: the feed claims "cross-brand" but listed Creed relations
+             under Absolu Aventus — skip same-brand rows */
           if(!p || seen[p.id] || p.id === it.id || out.length >= 24) return;
+          if(String(p.brand || '').trim().toLowerCase() === String(it.brand || '').trim().toLowerCase()) return;
           seen[p.id] = 1;
           out.push({id: p.id, brand: p.brand, name: p.name, via: it.name});
         });
       }).catch(function(){}).then(function(){
         if(++done === items.length){
           $('feedChips').innerHTML = out.length ? out.map(function(p){
-            return '<span class="wchip"><a href="' + searchUrl(p.brand + ' ' + p.name) + '">' +
+            return '<span class="wchip"><a href="' + detailUrl(p.id) + '">' +
                    esc(p.name) + '</a><span class="cnt" style="color:var(--muted);font-size:11px">via ' +
                    esc(p.via) + '</span></span>';
           }).join('') : '<span class="hint">no cross-brand relations found yet</span>';
@@ -188,11 +215,23 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     });
   }
 
-  function mutate(id, fn){
-    var list = load(), hit = false;
-    list.forEach(function(it){ if(it.id === id){ fn(it); hit = true; } });
+  /* review-3: every star/want click used to re-render the table and rebuild
+     the feed (10 /api/perfume fetches + a "loading…" flash); now only the
+     touched row/chips update — the feed rebuilds when items are added/removed */
+  function mutate(id, fn, kind){
+    var list = load(), hit = false, it0 = null;
+    list.forEach(function(it){ if(it.id === id){ fn(it); hit = true; it0 = it; } });
     if(hit) save(list);
-    render();
+    if(kind === 'stars' && it0){
+      var box = document.querySelector('.stars[data-id="' + id + '"]');
+      if(box) box.outerHTML = starsHtml(it0);
+    }else if(kind === 'want' && it0){
+      var ck = document.querySelector('.wantCk[data-id="' + id + '"]');
+      if(ck) ck.checked = !!it0.want;
+      renderWants(list);
+    }else{
+      render();
+    }
   }
 
   document.addEventListener('click', function(ev){
@@ -200,7 +239,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(t.classList.contains('stars') || t.parentElement && t.parentElement.classList.contains('stars')){
       var box = t.classList.contains('stars') ? t : t.parentElement;
       var id = parseInt(box.getAttribute('data-id'), 10);
-      if(t.dataset.v) mutate(id, function(it){ it.stars = parseInt(t.dataset.v, 10); });
+      if(t.dataset.v) mutate(id, function(it){ it.stars = parseInt(t.dataset.v, 10); }, 'stars');
       return;
     }
     if(t.classList.contains('rm')){
@@ -209,14 +248,38 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       render(); return; }
     if(t.classList.contains('x') && t.dataset.id){
       var id2 = parseInt(t.dataset.id, 10);
-      mutate(id2, function(it){ it.want = false; }); return; }
+      mutate(id2, function(it){ it.want = false; }, 'want'); return; }
   });
   document.addEventListener('change', function(ev){
     if(ev.target.classList && ev.target.classList.contains('wantCk')){
       var id = parseInt(ev.target.dataset.id, 10), on = ev.target.checked;
-      mutate(id, function(it){ it.want = on; });
+      mutate(id, function(it){ it.want = on; }, 'want');
     }
   });
+
+  /* review-3: ratings were frozen at add time — refresh them from the API in
+     the background and patch only the rating cells (no re-render, no flash) */
+  function refreshRatings(list){
+    list.forEach(function(it){
+      fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
+        var p = d && d.p;
+        if(!p) return;
+        var cur = load(), cur0 = null;
+        cur.forEach(function(x){ if(x.id === it.id){ cur0 = x;
+          if(p.rating != null) x.rating = p.rating;
+          if(p.year != null) x.year = p.year; } });
+        if(!cur0) return;
+        save(cur);
+        var row = document.querySelector('tr[data-row="' + it.id + '"]');
+        if(!row) return;
+        var cells = row.querySelectorAll('td.num');
+        if(cells[0]) cells[0].textContent = (cur0.year || '–');
+        if(cells[1]) cells[1].textContent = cur0.rating != null ? Number(cur0.rating).toFixed(2) : '–';
+        var pb = row.querySelector('.pbrand');
+        if(pb) pb.textContent = (cur0.brand || '') + (cur0.rating != null ? ' · ' + Number(cur0.rating).toFixed(2) : '');
+      }).catch(function(){});
+    });
+  }
 
   function add(){
     var q = $('addQ').value.trim();
@@ -258,6 +321,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   $('addQ').addEventListener('keydown', function(e){ if(e.key === 'Enter') add(); });
 
   render();
+  refreshRatings(load());
 })();
 </script>
 </body>
