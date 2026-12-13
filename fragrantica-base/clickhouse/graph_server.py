@@ -2036,7 +2036,9 @@ def build_analytics():
                 " WHERE year >= 1900 AND year <= 2027 GROUP BY d ORDER BY d")
     return {'directions': dirs, 'most_wanted': wanted, 'hidden_gems': gems,
             'beast_modes': beasts, 'top_perfumers': noses,
-            'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends}
+            'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends,
+            # review-3: header said "catalog snapshot" with no date
+            'snapshot': _snap_tag()}
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----

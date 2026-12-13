@@ -43,6 +43,15 @@ a.row:hover{background:var(--panel2);border-color:var(--border)}
 .row .tr{flex:none;width:120px;height:8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
 .row .fl{display:block;height:100%;background:var(--accent);border-radius:5px}
 .row .vl{flex:none;width:64px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* review-3 phone: fixed-width rank+bar+value squeezed .nm to 0px — below
+   600px wrap the row and drop the bars */
+@media(max-width:600px){
+  .row{flex-wrap:wrap}
+  .row .tr{display:none}
+  .row .nm{flex:1 1 55%}
+  .opRow .tr{display:none}
+  .opRow .tx{flex:1 1 70%}
+}
 .badge{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;font-weight:600;
 background:var(--panel2);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
 .badge.gold{color:var(--star);border-color:var(--star)}
@@ -294,7 +303,10 @@ fetch('/api/analytics').then(r => {
   DATA = d;
   const total = d.directions.reduce((a, x) => a + x.n, 0);
   const opN = d.opinion_pros.reduce((a, x) => a + x.n, 0) + d.opinion_cons.reduce((a, x) => a + x.n, 0);
-  $('sub').textContent = fmt(total) + ' fragrances · ' + fmt(opN) + ' opinion votes · catalog snapshot';
+  if(!opN) $('opinionCard').style.display = 'none'; /* review-3: no empty shells */
+  $('sub').textContent = fmt(total) + ' fragrances · ' +
+    (opN ? fmt(opN) + ' opinion votes · ' : '') +
+    'catalog snapshot' + (d.snapshot ? ' ' + d.snapshot : '');
   $('opHint').textContent = 'the most-upvoted opinion phrases — covers ' + fmt(opN) +
     ' votes across rated fragrances';
   $('loading').style.display = 'none';
