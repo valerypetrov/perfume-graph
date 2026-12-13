@@ -153,9 +153,9 @@ tr.sel td{background:var(--row-sel)}
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
       <div class="sub" id="subnote"></div>
-      <input type="text" id="q" placeholder="Search: brand or perfume (Enter — center)" aria-label="Search: brand or perfume" aria-describedby="qSuggest" autocomplete="off">
+      <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" aria-describedby="qSuggest" autocomplete="off">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
-      <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Highlight perfumes whose votes cross direction clusters">⤨ Bridge mode</button>
+      <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
       <button id="famClearBtn" style="display:none;margin-top:6px;width:100%;color:var(--accent)" title="Leave the family view">✕ Clear family view</button>
       <div class="lbl">Graph space</div>
@@ -1650,6 +1650,11 @@ canvas.addEventListener('dblclick', e => {
 });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
+  /* review-5 :22 — when a suggestion row is highlighted the combobox
+     handler below owns Enter (it selects the row); don't also run the
+     plain-text lookup */
+  const _sg = document.getElementById('qSuggest');
+  if(_sg && _sg.style.display === 'block' && e.target.getAttribute('aria-activedescendant')) return;
   clearTimeout(qDebounce); state.q = e.target.value.trim().toLowerCase();   // flush pending debounce
   if(state.view === 'cloud'){
     if(cloudStatus !== 'ready' || !state.q) return;
@@ -1687,17 +1692,34 @@ document.getElementById('q').addEventListener('keydown', e => {
   box.setAttribute('role', 'listbox');
   box.style.cssText = 'display:none;position:fixed;z-index:200;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.35)';
   document.body.appendChild(box);
-  let timer = null, seq = 0;
-  const hide = () => { box.style.display = 'none'; box.innerHTML = ''; };
+  let timer = null, seq = 0, hi = -1;
+  const hide = () => { box.style.display = 'none'; box.innerHTML = ''; hi = -1;
+    qi.removeAttribute('aria-activedescendant'); qi.setAttribute('aria-expanded', 'false'); };
+  /* review-5 :22 — a proper combobox: rows get ids, the highlight moves
+     with Arrow Up/Down, Enter picks, Escape closes, and the input carries
+     aria-expanded/aria-activedescendant */
+  const setHi = i => {
+    const rows = box.querySelectorAll('.sgRow');
+    if(!rows.length) return;
+    hi = (i + rows.length) % rows.length;
+    rows.forEach((el, j) => {
+      const on = j === hi;
+      el.style.background = on ? 'var(--panel2)' : '';
+      el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if(on){ el.scrollIntoView({block: 'nearest'}); qi.setAttribute('aria-activedescendant', el.id); }
+    });
+  };
   const open = items => {
     if(!items.length){ hide(); return; }
     const r = qi.getBoundingClientRect();
     box.style.left = r.left + 'px';
     box.style.width = r.width + 'px';
     box.style.top = (r.bottom + 4) + 'px';
-    box.innerHTML = items.map(it =>
-      `<div class="sgRow" role="option" data-n="${cEsc(it.n)}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
+    box.innerHTML = items.map((it, i) =>
+      `<div class="sgRow" id="qsg-o${i}" role="option" aria-selected="false" data-n="${cEsc(it.n)}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
     box.style.display = 'block';
+    hi = -1;
+    qi.setAttribute('aria-expanded', 'true');
     box.querySelectorAll('.sgRow').forEach(el => {
       el.onmousedown = e => { e.preventDefault(); hide(); lookupFocus(el.dataset.n); };
     });
@@ -1714,7 +1736,17 @@ document.getElementById('q').addEventListener('keydown', e => {
         .catch(() => {});
     }, 250);
   });
-  qi.addEventListener('keydown', e => { if(e.key === 'Escape') hide(); });
+  qi.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){ hide(); return; }
+    if(box.style.display !== 'block') return;
+    if(e.key === 'ArrowDown'){ e.preventDefault(); setHi(hi + 1); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); setHi(hi < 0 ? box.querySelectorAll('.sgRow').length - 1 : hi - 1); }
+    else if(e.key === 'Enter' && hi >= 0){
+      e.preventDefault();
+      const rows = box.querySelectorAll('.sgRow');
+      if(rows[hi]){ const n = rows[hi].dataset.n; hide(); lookupFocus(n); }
+    }
+  });
   qi.addEventListener('blur', () => setTimeout(hide, 150));
 })();
 
@@ -2160,9 +2192,19 @@ function selectPerfume(id){
       return;
     }
     ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
-      () => { if(state.selected === id){ state.selected = null;
+      () => { if(state.selected === id){
+        /* review-5 :25 — obsolete IDs get a clear missing-perfume state
+           instead of silently dropping the selection */
+        state.selected = null;
         if(state.trail[state.trail.length-1] === id) state.trail.pop();   // dead id: drop the crumb
-        writeHashNow(); } });
+        writeHashNow();
+        document.getElementById('detBrand').textContent = '';
+        document.getElementById('detName').textContent = 'Perfume #' + id;
+        document.getElementById('detBadges').innerHTML = '';
+        document.getElementById('detBody').innerHTML =
+          '<p style="color:var(--muted);font-size:13px;line-height:1.5">This perfume is no longer in the catalog — the ID is stale (the link may predate a re-scrape, or the entry was merged or removed). Search for it by name instead.</p>';
+        document.getElementById('details').classList.add('open');
+      } });
     return;
   }
   document.getElementById('details').classList.add('open');
@@ -2179,11 +2221,17 @@ function selectPerfume(id){
   const famEl = document.getElementById('detFam');
   if(famEl && famInfo) famEl.onclick = () => openFamily(famInfo[0]);
   const sims = simsHtml(id);
+  /* review-5 :25 — note labels link to their dossiers (split the RAW string
+     first so HTML-escaped entities never end up inside the URL) */
+  const noteLink = s => String(s).split(/\s*,\s*/).map(x => {
+    const t = x.trim();
+    return t ? '<a href="/note/' + encodeURIComponent(t) + '" style="color:var(--accent);text-decoration:none" title="Open the ' + cEsc(t) + ' note dossier">' + cEsc(t) + '</a>' : '';
+  }).filter(Boolean).join(', ');
   const notes = p.flat
-    ? `<p>${cEsc(p.flat)}</p>`
-    : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${cEsc(p.top)}</p>`:''}
-       ${p.mid?`<p><b style="color:var(--muted)">Heart:</b> ${cEsc(p.mid)}</p>`:''}
-       ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${cEsc(p.base)}</p>`:''}`;
+    ? `<p>${noteLink(p.flat)}</p>`
+    : `${p.top?`<p><b style="color:var(--muted)">Top:</b> ${noteLink(p.top)}</p>`:''}
+       ${p.mid?`<p><b style="color:var(--muted)">Heart:</b> ${noteLink(p.mid)}</p>`:''}
+       ${p.base?`<p><b style="color:var(--muted)">Base:</b> ${noteLink(p.base)}</p>`:''}`;
   let bridgeSec = '';
   if(state.bridges){
     const m = computeBridges().dirs.get(p.id);
@@ -2256,6 +2304,35 @@ document.getElementById('detClose').onclick = () => {
 };
 
 // ---------- compare two perfumes side-by-side ----------
+/* review-5 :39 — dialog focus contract: move focus inside when the dialog
+   shows, contain Tab inside it, and restore focus to the opener on close */
+const DLG_FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])';
+let _dlgOpener = null;
+function dlgOpen(ov){
+  _dlgOpener = document.activeElement;
+  ov.setAttribute('tabindex', '-1');
+  if(!ov.contains(document.activeElement)){
+    const els = [...ov.querySelectorAll(DLG_FOCUSABLE)].filter(e => e.offsetWidth || e.offsetHeight);
+    (els[0] || ov).focus();
+  }
+  if(!ov._dlgKey){
+    ov._dlgKey = true;
+    ov.addEventListener('keydown', e => {
+      if(e.key !== 'Tab') return;
+      const els = [...ov.querySelectorAll(DLG_FOCUSABLE)].filter(el => el.offsetWidth || el.offsetHeight);
+      if(!els.length){ e.preventDefault(); ov.focus(); return; }
+      const first = els[0], last = els[els.length - 1];
+      if(e.shiftKey && (document.activeElement === first || !ov.contains(document.activeElement))){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+      else if(!ov.contains(document.activeElement)){ e.preventDefault(); first.focus(); }
+    });
+  }
+}
+function dlgClose(ov){
+  ov.style.display = 'none';
+  if(_dlgOpener && _dlgOpener.focus){ try{ _dlgOpener.focus(); }catch(e){} }
+  _dlgOpener = null;
+}
 (function initCompareUI(){
   const tray = document.createElement('div'); tray.id = 'cmpTray'; document.body.appendChild(tray);
   const ov = document.createElement('div'); ov.id = 'cmpOverlay';
@@ -2323,12 +2400,12 @@ function openGraphPath(){
       '<button id="pathClose" title="Close" style="position:absolute;top:10px;right:12px;font-size:17px;color:var(--muted);background:none;border:none;cursor:pointer">✕</button>' +
       '<div id="pathBody"></div></div>';
     document.body.appendChild(ov);
-    ov.addEventListener('click', e => { if(e.target === ov) ov.style.display = 'none'; });
-    ov.querySelector('#pathClose').onclick = () => { ov.style.display = 'none'; };
+    ov.addEventListener('click', e => { if(e.target === ov) dlgClose(ov); });
+    ov.querySelector('#pathClose').onclick = () => { dlgClose(ov); };
   }
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.style.display = 'block';
-  try{ ov.querySelector('#pathClose').focus(); }catch(e){}
+  dlgOpen(ov);   // review-5 :39 — focus inside + Tab containment
   document.getElementById('pathBody').innerHTML =
     '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
   fetch('/api/path?a=' + a + '&b=' + b)
@@ -2509,6 +2586,7 @@ async function openCompare(){
       <button id="cmpRec" style="width:100%">Get recommendations</button>
       <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
   document.getElementById('cmpOverlay').style.display = 'block';
+  dlgOpen(document.getElementById('cmpOverlay'));   // review-5 :39
   document.getElementById('cmpClose').onclick = closeCompare;
   // Review feature: "start from 3 favourites" — /api/recommend ranks the
   // union of the selection's smells-like neighbourhoods (server caps at 3 ids).
@@ -2575,13 +2653,13 @@ async function openCompare(){
 }
 function closeCompare(){
   const ov = document.getElementById('cmpOverlay');
-  if(ov) ov.style.display = 'none';
+  if(ov) dlgClose(ov);
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   // review r2: dialogs close first — a modal on top of the canvas must not
   // survive a highlight-clearing press (Path sits above Compare)
   const pov = document.getElementById('pathOv');
-  if(pov && pov.style.display === 'block'){ pov.style.display = 'none'; return; }
+  if(pov && pov.style.display === 'block'){ dlgClose(pov); return; }
   const fov = document.getElementById('famOverlay');
   if(fov && fov.style.display === 'block'){ closeFamOv(); return; }
   const cov = document.getElementById('cmpOverlay');
@@ -3043,13 +3121,13 @@ function buildFamOv(){
   ov.addEventListener('click', e => { if(e.target === ov) closeFamOv(); });
   document.getElementById('famClose').addEventListener('click', closeFamOv);
 }
-function closeFamOv(){ const ov = document.getElementById('famOverlay'); if(ov) ov.style.display = 'none'; }
+function closeFamOv(){ const ov = document.getElementById('famOverlay'); if(ov) dlgClose(ov); }
 function openFamOv(){
   const ov = document.getElementById('famOverlay') || (buildFamOv(), document.getElementById('famOverlay'));
   ov.style.display = 'block';
   /* review-3: dialogs lacked role + focus management */
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
-  const fc = document.getElementById('famClose'); if(fc) fc.focus();
+  dlgOpen(ov);   // review-5 :39 — focus inside + Tab containment
   const list = document.getElementById('famList');
   list.innerHTML = '<div class="sub" style="padding:14px">loading…</div>';
   fetch('/api/families').then(r => r.json()).then(d => {
