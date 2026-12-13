@@ -124,6 +124,18 @@ tr.sel td{background:var(--row-sel)}
   #cmpTray{max-width:94vw;overflow-x:auto}
   main:has(#details.open) #tablewrap{right:0}
 }
+/* ── saved views (roadmap) ── */
+#viewsPop{position:fixed;z-index:120;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.4);padding:10px;width:300px;max-height:60vh;overflow:auto}
+#viewsPop[hidden]{display:none}
+#viewsPop .sp-row{display:flex;gap:6px;margin-bottom:8px}
+#viewsPop .sp-row input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:6px 8px;font-size:13px}
+.sp-item{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px dashed var(--border);font-size:13px}
+.sp-item .sp-name{flex:1;cursor:pointer;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-item .sp-name:hover{color:var(--accent)}
+.sp-item .sp-del{cursor:pointer;color:var(--muted);border:none;background:none;font-size:13px;padding:2px 4px}
+.sp-item .sp-del:hover{color:#e06c75}
+.sp-note{color:var(--muted);font-size:11px;margin-top:8px}
+.sp-empty{color:var(--muted);font-size:12.5px;padding:6px 2px}
 /* ── unified top nav ── */
 </style>
 <link rel="stylesheet" href="/shared/pg.css">
@@ -144,9 +156,15 @@ tr.sel td{background:var(--row-sel)}
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
     <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
+    <button class="tn-btn" id="savedViewsBtn" title="Saved views">🔖 Views</button>
     <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view">🔗 Share</button>
   </div>
 </nav>
+<div id="viewsPop" hidden aria-label="Saved views">
+  <div class="sp-row"><input id="viewsLabel" type="text" placeholder="Name this view…" maxlength="60" aria-label="Saved view name"><button class="tn-btn" id="viewsSave">Save</button></div>
+  <div id="viewsList"></div>
+  <div class="sp-note">Saved in this browser only (localStorage) — filters, selection and zoom.</div>
+</div>
 <button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
 <div id="app">
   <div id="sidebar">
@@ -3530,14 +3548,90 @@ function applyGraphHashToUI(){
 }
 window.addEventListener('hashchange', () => {
   if(_applying) return;
-  if(readGraphHash()){ applyGraphHashToUI(); return; }
+  if(readGraphHash()){ applyGraphHashToUI(); applyPendingCam(); return; }
   // Back/Forward landed on an entry without a #/? hash -> restore full defaults
+  _pendingCam = null;
   document.getElementById('resetAll').click();
   state.colorMode = 'dir';
   const cm = document.getElementById('colorMode'); if(cm) cm.value = 'dir';
   setView('graph');
   _sig = stateSig(); _prevSel = null;
 });
+/* ---------- saved views (roadmap: saved searches & graph views) ----------
+   Hash carries the filter state; the camera rides alongside in localStorage. */
+let _pendingCam = null;
+function applyPendingCam(){
+  const c = _pendingCam; _pendingCam = null;
+  if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
+  transform.k = c[0]; transform.x = c[1]; transform.y = c[2];
+  draw();
+}
+(function(){
+  const KEY = 'pgSavedViews';
+  const pop = document.getElementById('viewsPop');
+  const btn = document.getElementById('savedViewsBtn');
+  if(!pop || !btn) return;
+  const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
+  const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
+  const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  function place(){
+    const r = btn.getBoundingClientRect();
+    pop.style.top = (r.bottom + 6) + 'px';
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 308, r.right - 300)) + 'px';
+  }
+  function paint(){
+    const list = read(), el = document.getElementById('viewsList');
+    if(!list.length){
+      el.innerHTML = '<div class="sp-empty">Nothing saved yet — set up a view, then save it here.</div>';
+      return;
+    }
+    el.innerHTML = list.map((it, i) =>
+      '<div class="sp-item"><span class="sp-name" data-i="' + i + '" title="' + esc(it.label) + '">' +
+      esc(it.label) + '</span>' +
+      '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved view">✕</button></div>').join('');
+    el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
+      const it = read()[+n.dataset.i]; if(it) applyView(it);
+    });
+    el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
+      const l = read(); l.splice(+n.dataset.i, 1); write(l); paint();
+    });
+  }
+  function applyView(it){
+    pop.hidden = true;
+    if(location.hash === it.hash){
+      if(readGraphHash()) applyGraphHashToUI();
+      applyPendingCam();
+    }else{
+      _pendingCam = it.cam || null;
+      location.hash = it.hash;
+    }
+  }
+  function save(){
+    const label = (document.getElementById('viewsLabel').value || '').trim()
+      || ('View · ' + new Date().toLocaleDateString());
+    const l = read();
+    l.unshift({label: label.slice(0, 60), hash: location.hash || '#/?',
+               cam: state.view === 'graph' ? [transform.k, transform.x, transform.y] : null,
+               ts: Date.now()});
+    write(l);
+    document.getElementById('viewsLabel').value = '';
+    paint();
+    btn.textContent = '✓ Saved';
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔖 Views'; }, 1400);
+  }
+  btn.onclick = e => {
+    e.stopPropagation();
+    pop.hidden = !pop.hidden;
+    if(!pop.hidden){ place(); paint(); document.getElementById('viewsLabel').focus(); }
+  };
+  document.getElementById('viewsSave').onclick = save;
+  document.getElementById('viewsLabel').addEventListener('keydown', e => { if(e.key === 'Enter') save(); });
+  document.addEventListener('click', e => {
+    if(!pop.hidden && !pop.contains(e.target) && e.target !== btn) pop.hidden = true;
+  });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape' && !pop.hidden) pop.hidden = true; });
+})();
+
 // shareBtn: handled by shared/pg.js (review-5 :20 — one implementation,
 // with the selectable-URL fallback for plain-HTTP clipboard failures)
 
