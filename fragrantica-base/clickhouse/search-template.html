@@ -100,8 +100,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 /* review-3: ☆ had no CSS at all (unstyled button above the header) */
 #dWatch{position:absolute;top:12px;right:86px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
 #dWatch:hover{color:var(--text);background:var(--panel2)}
-#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:480px){#cmpTray .slot{max-width:42vw}}
 #cmpTray .slot .x{margin-left:6px;opacity:.6;cursor:pointer}
 #cmpTray .slot .x:hover{opacity:1;color:var(--bad)}
 #cmpGo{padding:5px 14px;border-radius:8px;border:1px solid var(--sel-border);background:var(--sel);color:var(--sel-text);font-weight:600;font-size:13px}
@@ -327,7 +328,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
     <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
     <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
-    <div class="fsec"><div class="fhead">Min votes (have+had+want)</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
+    <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
       <label>Rating<input id="mr" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
       <label>Longevity<input id="ml" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
@@ -369,9 +370,10 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       <button id="wearGo" style="width:100%;margin-top:6px;padding:7px 0;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Show picks</button>
     </div>
     <button id="resetAll">Reset all filters</button>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a></div>
+    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="statsRow" style="display:none"></div>
     <div id="grid"></div>
     <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
@@ -649,6 +651,10 @@ function renderHead(){
   }
   const cp = new URLSearchParams(params()); cp.delete('limit'); cp.delete('offset');
   $('csvBtn').href = '/api/export.csv?' + cp.toString();
+  /* review-5 :33 — the CSV export caps at 10,000 rows: say so when the
+     result set is larger instead of silently truncating the download */
+  const csvTr = $('csvTrunc');
+  if(csvTr) csvTr.textContent = total > 10000 ? '(first 10,000 of ' + fmt(total) + ')' : '';
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
   $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
 }
@@ -1689,13 +1695,13 @@ function wearOccasionBody(mode){
   }).then(rows => {
     const tab = WEAR_TABS.find(t => t[0] === mode) || [mode, mode];
     $('wBody').innerHTML = '<div class="wHead"><b>' + esc(tab[1]) + '</b>' +
-      '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text</span></div>' +
+      '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text · support floor: pro phrases &gt; con with ≥2 mentions · corpus-wide, ignores your filters</span></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
           '<div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) +
             (p.year ? ' · ' + p.year : '') + '</div>' +
-            (p.why ? '<div class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">“' + esc(p.why) + '”</div>' : '') +
+            (p.why ? '<div class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">“' + esc(p.why) + '” <span style="opacity:.6">— review text, not votes</span></div>' : '') +
           '</div>' +
           '<div class="wMeta">★ ' + (p.rating != null ? (+p.rating).toFixed(2) : '—') +
             '<span class="v">net ▲' + fmt(p.net) + '</span></div>' +
