@@ -613,7 +613,7 @@ const state = {
 
 // ---------- point-cloud (all 140k) ----------
 let CLOUD = null;          // columnar payload from /api/cloud
-let cloudStatus = 'idle';  // idle | loading | ready | error
+let cloudStatus = 'idle';  // idle | loading | laying out | ready | error
 let CX = null, CY = null;  // Float32Array world positions
 let CGRID = null;          // Map<"gx:gy", number[]> spatial index
 let cloudHover = null;     // hovered cloud point index
@@ -1302,7 +1302,7 @@ function decodeCloud(buf){
 }
 function ensureCloud(cb){
   if(cloudStatus === 'ready'){ cb(); return; }
-  if(cloudStatus === 'loading'){ cloudPendingCbs.push(cb); return; }
+  if(cloudStatus === 'loading' || cloudStatus === 'laying out'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
   // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
@@ -1311,9 +1311,23 @@ function ensureCloud(cb){
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
     .then(buf => {
       const c = decodeCloud(buf);
-      CLOUD = c; cloudStatus = 'ready'; computeCloudLayout();
-      const cbs = [cb].concat(cloudPendingCbs); cloudPendingCbs = [];
-      cbs.forEach(f => f());
+      CLOUD = c;
+      /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
+         compete with the 12 MB decode + first-paint frame: defer it to an
+         idle slice and hold the 'ready' gate (and the draw callbacks) until
+         positions exist */
+      cloudStatus = 'laying out';
+      document.getElementById('stats').textContent = 'laying out 140k points…';
+      const runLayout = () => {
+        if (cloudStatus !== 'laying out') return;   // superseded by a retry
+        computeCloudLayout();
+        cloudStatus = 'ready';
+        const cbs = [cb].concat(cloudPendingCbs); cloudPendingCbs = [];
+        cbs.forEach(f => f());
+        if (state.view === 'cloud') drawCloud();
+      };
+      if (window.requestIdleCallback) requestIdleCallback(runLayout, { timeout: 2000 });
+      else setTimeout(runLayout, 0);
     })
     .catch(e => {
       cloudStatus = 'error'; cloudPendingCbs = [];
