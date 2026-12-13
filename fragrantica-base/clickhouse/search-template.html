@@ -1126,6 +1126,11 @@ function renderDetail(d){
   };
   const opSec = ((ops.pros || []).length || (ops.cons || []).length)
     ? '<div class="dsec"><h3>What people say</h3>' +
+      /* review-5 :38 — sample size beside the confidence bars, and records
+         kept distinct from votes (same rule as the Analytics page) */
+      '<div style="color:var(--muted);font-size:12px;margin:-2px 0 6px">' +
+      (ops.n ? fmt(ops.n) + ' opinion records · ' : '') +
+      'bars ranked by net votes (▲ up − ▼ down) — review text, not shelf votes</div>' +
       (ops.pros || []).map(o => opBar(o, true)).join('') +
       (ops.cons || []).map(o => opBar(o, false)).join('') + '</div>'
     : '';

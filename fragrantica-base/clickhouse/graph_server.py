@@ -1663,8 +1663,12 @@ def build_perfume(pid):
     dup = dupes()
     # Review FIX4: layering must not repeat the smells-like/dupe lists.
     excl = {r['id'] for r in rem} | {d['id'] for d in dup}
+    # review-5 :38 — sample size beside the phrase bars: the number of
+    # opinion records behind them (records ≠ votes)
+    _orow = ch(f"SELECT count() AS n FROM perfume_opinions WHERE perfume_id = {int(pid)}")
+    oprec = _orow[0]['n'] if _orow else 0
     return {'p': p, 'reminds': rem, 'alsoLiked': carousel('also_liked'),
-            'opinions': {'pros': opinions('pros'), 'cons': cons_rows},
+            'opinions': {'pros': opinions('pros'), 'cons': cons_rows, 'n': oprec},
             'dupes': dup, 'layers': build_layer_ideas(pid, excl)}
 
 
