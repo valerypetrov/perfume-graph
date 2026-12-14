@@ -101,6 +101,11 @@ elif command -v clickhouse >/dev/null 2>&1; then
     *'"ok": true'*|*'"ok":true'*) echo "  server caches refreshed" ;;
     *) echo "  (refresh did not confirm — caches may be stale: ${RRESP:-server not running})" ;;
   esac
+  # review-7 #3: prune AFTER the refresh (publishing stays before it, review-6):
+  # cleanup must not race the moment new data goes live
+  if ! python3 write_pack.py --prune-only; then
+    echo "  (warning: pack prune failed — non-fatal)" >&2
+  fi
   # review-5 :69 — a run with missing inputs is incomplete: say so loudly,
   # leave a marker, and exit non-zero so no caller reads it as a full success
   if [ -n "$MISSING_INPUTS" ]; then

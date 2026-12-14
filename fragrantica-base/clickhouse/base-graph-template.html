@@ -1034,6 +1034,7 @@ function decodeCloud(buf){
            ev: view('ev', Uint32Array), ed: view('ed', Uint32Array) };
 }
 function ensureCloud(cb){
+  cb = cb || function(){};   // review-7 #3: Retry used to call with no callback → TypeError in runLayout
   if(cloudStatus === 'ready'){ cb(); return; }
   if(cloudStatus === 'loading' || cloudStatus === 'laying out'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
@@ -1041,7 +1042,7 @@ function ensureCloud(cb){
   // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
   // points at (immutable-cached); the bare /api/cloud URL is the fallback
   fetch(DATA.cloudUrl || '/api/cloud')
-    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(r => { if(!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.arrayBuffer(); })
     .then(buf => {
       const c = decodeCloud(buf);
       CLOUD = c;
@@ -1064,18 +1065,26 @@ function ensureCloud(cb){
     })
     .catch(e => {
       cloudStatus = 'error'; cloudPendingCbs = [];
-      document.getElementById('stats').textContent =
-        'cloud unavailable — the full-corpus point cloud needs the local server; the focused graph still works';
+      const st = document.getElementById('stats');
+      // review-7 #3: a 404 means the hashed blob was superseded+pruned between
+      // publish and fetch — only a fresh load can name the current one
+      const gone = e && e.status === 404;
+      st.textContent = gone
+        ? 'the cached point cloud was replaced by a newer publish — reload the page to fetch the current one'
+        : 'cloud unavailable — the full-corpus point cloud needs the local server; the focused graph still works';
       // review-5: surface a retry instead of a dead end
       let rb = document.getElementById('cloudRetry');
       if(!rb){
         rb = document.createElement('button'); rb.id = 'cloudRetry'; rb.type = 'button';
         rb.style.cssText = 'display:block;margin-top:6px;width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px;cursor:pointer';
-        rb.addEventListener('click', () => { rb.style.display = 'none'; cloudStatus = 'idle'; ensureCloud(); });
-        const st = document.getElementById('stats');
         st.parentNode.insertBefore(rb, st.nextSibling);
       }
-      rb.style.display = 'block'; rb.textContent = '↻ Retry point cloud';
+      // review-7 #3: Retry re-runs the Cloud view's own callback (legend+fit+
+      // draw) instead of calling ensureCloud() bare, which crashed runLayout
+      rb.onclick = gone ? (() => location.reload())
+        : (() => { rb.style.display = 'none'; cloudStatus = 'idle'; setView('cloud'); });
+      rb.style.display = 'block';
+      rb.textContent = gone ? '↻ Reload page' : '↻ Retry point cloud';
     });
 }
 function buildCloudClusters(){

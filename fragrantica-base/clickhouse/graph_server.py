@@ -2821,7 +2821,12 @@ def _pack_manifest():
         return _pack_cache[1]
     try:
         m = json.load(open(p, encoding='utf-8'))
-        ok = m.get('snapshot') == _snap_tag() and isinstance(m.get('files'), dict)
+        # review-7 #3: blobs are served by content-hash NAME whatever the live
+        # snapshot tag says — during an import the tag changes before
+        # write_pack rewrites the manifest, and gating here 404'd the very
+        # blobs open tabs still load (indefinitely after a failed pack step).
+        # Pack staleness is reported via /api/status, not by refusing bytes.
+        ok = isinstance(m.get('files'), dict)
     except Exception:
         ok = False
     _pack_cache = (mt, m if ok else None, now)

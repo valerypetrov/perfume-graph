@@ -43,22 +43,72 @@ def write_if_changed(path, raw):
 GRACE = int(os.environ.get('PACK_GRACE_SECONDS', '86400'))
 
 
+def _load_json(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _write_json(path, obj):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+def _stamp_superseded(old_manifest, new_files):
+    """review-7 #3: a replaced blob is stamped when it LEAVES the manifest.
+    Blob mtimes say when a file was first written, not when it was superseded
+    (the live blobs dated from the first publish while the manifest moved on),
+    so the grace window has to key off these stamps instead."""
+    sup_path = os.path.join(PACK, 'superseded.json')
+    sup = _load_json(sup_path)
+    if not isinstance(sup, dict):
+        sup = {}
+    now = int(time.time())
+    for name in ((old_manifest or {}).get('files') or {}):
+        if name not in new_files:
+            sup[name] = now
+    for name in new_files:
+        sup.pop(name, None)
+    _write_json(sup_path, sup)
+
+
 def prune(current):
-    """Drop pack files the current manifest does not reference. Content-hashed
-    names mean a rewritten file gets a NEW name, so anything unreferenced is
-    dead weight (review-4 #1) — EXCEPT files younger than the grace window:
-    tabs opened before this publish still reference the previous hash names,
-    and deleting those blobs strands them (review-6 P1-4)."""
-    cutoff = time.time() - GRACE
+    """Drop pack files the current manifest does not reference once they have
+    been superseded for longer than the grace window (review-7 #3: prune on
+    superseded_at, not mtime). Content-hashed names mean a rewritten file gets
+    a NEW name, so anything unreferenced is dead weight (review-4 #1) — but
+    tabs opened before a publish still reference the previous names, so a
+    replaced blob survives GRACE seconds from when it was REPLACED
+    (review-6 P1-4). Unstamped orphans are stamped at first sight."""
+    sup_path = os.path.join(PACK, 'superseded.json')
+    sup = _load_json(sup_path)
+    if not isinstance(sup, dict):
+        sup = {}
+    now = int(time.time())
+    changed = False
     for p in glob.glob(os.path.join(PACK, '*.gz')):
-        if os.path.basename(p) not in current:
+        name = os.path.basename(p)
+        if name in current:
+            continue
+        stamp = sup.get(name)
+        if not isinstance(stamp, (int, float)):
+            sup[name] = now          # first sight — start the window
+            changed = True
+            continue
+        if now - stamp >= GRACE:
             try:
-                if os.path.getmtime(p) >= cutoff:
-                    continue   # inside the grace window — keep for open tabs
+                os.remove(p)
+                sup.pop(name, None)
+                changed = True
+                print('pack: pruned ' + name)
             except OSError:
                 pass
-            os.remove(p)
-            print('pack: pruned ' + os.path.basename(p))
+    if changed:
+        _write_json(sup_path, sup)
 
 
 def _validate(force_raw):
@@ -79,6 +129,17 @@ def _validate(force_raw):
 
 
 def main():
+    os.makedirs(PACK, exist_ok=True)
+    if '--prune-only' in sys.argv[1:]:
+        # review-7 #3: import.sh runs this AFTER the refresh — cleanup only,
+        # never builds or publishes
+        m = _load_json(os.path.join(PACK, 'manifest.json'))
+        if not isinstance(m, dict):
+            print('pack: prune-only — no manifest, nothing to do')
+            return 0
+        prune(m.get('files') or {})
+        print('pack: prune-only done')
+        return 0
     sys.path.insert(0, BASE)
     import graph_server as gs
     snap = gs._snap_tag()
@@ -117,18 +178,18 @@ def main():
             print(('pack: wrote  ' if changed else 'pack: unchanged ') + name)
         manifest = {'snapshot': snap, 'written': int(time.time()),
                     'cloud': cloud_name, 'force': force_name, 'files': files}
-        # review-6 P1-4: keep the replaced manifest so the server can keep
-        # serving the previous blobs by their valid hashes (grace window)
+        # review-7 #3: stamp the blobs that leave the file set (prune keys off
+        # superseded_at, not mtimes), then rotate prev ONLY when the file set
+        # actually changed — same-day reruns keep the names and rewrite
+        # 'written', and the old unconditional rotation threw away the very
+        # manifest.prev the open tabs still needed
         man_path = os.path.join(PACK, 'manifest.json')
         prev_path = os.path.join(PACK, 'manifest.prev.json')
-        if os.path.exists(man_path):
-            with open(man_path, 'rb') as f:
-                prev_raw = f.read()
-            with open(prev_path + '.tmp', 'wb') as f:
-                f.write(prev_raw)
-            os.replace(prev_path + '.tmp', prev_path)
-        elif os.path.exists(prev_path):
-            os.remove(prev_path)
+        old_manifest = _load_json(man_path)
+        _stamp_superseded(old_manifest, files)
+        if isinstance(old_manifest, dict) and \
+                set((old_manifest.get('files') or {})) != set(files):
+            _write_json(prev_path, old_manifest)
         # review-5 :69 — the manifest is the publish point: it moves atomically
         # (tmp + os.replace) only after both validated blobs are on disk
         write_if_changed(man_path,
