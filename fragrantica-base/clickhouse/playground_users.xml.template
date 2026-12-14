@@ -30,7 +30,9 @@
             <networks><ip>::/0</ip></networks>
             <profile>default</profile>
             <quota>default</quota>
-            <access_management>1</access_management>
+            <!-- review-7 #2: no access_management here — it is a user-level
+                 setting, and a playground re-render must not override the VPS
+                 hardening (users.d/90-perfume.xml sets it to 0) back to 1 -->
         </default>
         <playground>
             <password_sha256_hex>__PW_SHA256__</password_sha256_hex>

@@ -22,11 +22,12 @@
 # the tables are already populated).
 set -euo pipefail
 
-DATA_DIR="" SRC_DIR="" DOMAIN="" EMAIL="" PORT="8090"
+DATA_DIR="" SRC_DIR="" OPINIONS="" DOMAIN="" EMAIL="" PORT="8090"
 while [ $# -gt 0 ]; do
   case "$1" in
     --data-dir) DATA_DIR="$2"; shift 2 ;;
     --src-dir)  SRC_DIR="$2";  shift 2 ;;
+    --opinions) OPINIONS="$2"; shift 2 ;;
     --domain)   DOMAIN="$2";   shift 2 ;;
     --email)    EMAIL="$2";    shift 2 ;;
     --port)     PORT="$2";     shift 2 ;;
@@ -79,14 +80,17 @@ cat > /etc/clickhouse-server/config.d/90-perfume.xml <<EOF
 EOF
 # review-4 pipeline: the packaged 'default' user ships with
 # access_management=1; nothing in the pipeline issues GRANTs, so drop it —
-# the loopback listen_host above stays the real wall
+# the loopback listen_host above stays the real wall.
+# review-7 #2: access_management is a USER property — under <profiles>
+# ClickHouse refuses to start ("Unknown setting 'access_management' …
+# profile 'default'"), which killed every fresh deploy at step 3.
 cat > /etc/clickhouse-server/users.d/90-perfume.xml <<EOF
 <clickhouse>
-    <profiles>
+    <users>
         <default>
             <access_management>0</access_management>
         </default>
-    </profiles>
+    </users>
 </clickhouse>
 EOF
 systemctl enable --now clickhouse-server > /dev/null 2>&1 || true
@@ -110,7 +114,25 @@ if [ -f "$SRC_DIR/import.sh" ]; then
   for f in fragrances.jsonl similar.jsonl; do
     [ -e "$SRC_DIR/$f" ] || ln -sf "$DATA_DIR/$f" "$SRC_DIR/$f"
   done
+  # review-7 #2: the opinions input is optional on a VPS — import.sh exits 2
+  # (missing input) when ../download/perfumes.jsonl is absent, which used to
+  # kill the deploy under set -e. Tolerate 2 with a loud note; fail on anything
+  # else (3 = pack publish failed). --opinions FILE wires it in when present.
+  if [ -n "$OPINIONS" ]; then
+    [ -f "$OPINIONS" ] || { echo "opinions file not found: $OPINIONS" >&2; exit 1; }
+    mkdir -p "$SRC_DIR/../download"
+    ln -sf "$(cd "$(dirname "$OPINIONS")" && pwd)/$(basename "$OPINIONS")" \
+           "$SRC_DIR/../download/perfumes.jsonl"
+  fi
+  set +e
   bash "$SRC_DIR/import.sh"
+  IRC=$?
+  set -e
+  case "$IRC" in
+    0) ;;
+    2) echo "    WARNING: import finished with missing optional inputs (pack/DERIVED_INCOMPLETE set) — no opinions? re-run with --opinions FILE" >&2 ;;
+    *) echo "import.sh failed (exit $IRC) — see output above" >&2; exit 1 ;;
+  esac
 else
   echo "    (import.sh not found in \$SRC_DIR — manual base import only)"
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
@@ -143,6 +165,39 @@ install -m 0644 "$SRC_DIR/shared/pg.css" "$SRC_DIR/shared/pg.js" \
                 "$SRC_DIR/shared/chsql.js" /opt/perfume-graph/shared/
 chown -R perfume-graph:perfume-graph /opt/perfume-graph
 
+# review-7 #2: the app must be self-contained. The import ran in $SRC_DIR and
+# left pack/ there, but the service runs from /opt/perfume-graph — copy the
+# published pack and install the scripts that regenerate it.
+for f in write_pack.py import.sh capture_snapshot.sql schema.sql \
+         backfill_folds.py normalize_family.py build_families.py \
+         import_opinions.py setup_playground.sh playground_users.xml.template; do
+  if [ -f "$SRC_DIR/$f" ]; then install -m 0644 "$SRC_DIR/$f" /opt/perfume-graph/; fi
+done
+if [ -d "$SRC_DIR/pack" ]; then
+  install -d -m 0755 /opt/perfume-graph/pack
+  cp -a "$SRC_DIR/pack/." /opt/perfume-graph/pack/ 2>/dev/null || true
+fi
+
+# review-7 #2: playground wall-2 was never set up on a VPS → /api/playground
+# 503'd. Secrets live in /etc/perfume-graph (readable by the service user);
+# the rendered user config goes to a users.d OVERLAY, not the packaged
+# users.xml, so 90-perfume.xml hardening survives re-renders.
+install -d -m 0755 /etc/perfume-graph
+for s in playground.pass api.pass; do
+  if [ ! -s "/etc/perfume-graph/$s" ]; then
+    (umask 077; openssl rand -hex 32 > "/etc/perfume-graph/$s")
+    echo "    generated /etc/perfume-graph/$s"
+  fi
+  chown root:perfume-graph "/etc/perfume-graph/$s"
+  chmod 0640 "/etc/perfume-graph/$s"
+done
+PLAYGROUND_PASS_FILE=/etc/p...ass \
+  API_PASS_FILE=/etc/p...ass \
+  CLICKHOUSE_CFG_DIR=/etc/clickhouse-server \
+  PLAYGROUND_USERS_XML=/etc/clickhouse-server/users.d/50-playground.xml \
+  sh /opt/perfume-graph/setup_playground.sh
+chown -R perfume-graph:perfume-graph /opt/perfume-graph
+
 echo "==> [6/8] systemd service"
 # behind nginx the app stays on localhost; direct mode binds all interfaces
 BIND="0.0.0.0"; [ -n "$DOMAIN" ] && BIND="127.0.0.1"
@@ -158,6 +213,8 @@ User=perfume-graph
 Group=perfume-graph
 Environment=GRAPH_BIND=$BIND
 Environment=PYTHONUNBUFFERED=1
+Environment=PLAYGROUND_PASS_FILE=/etc/p...ass
+Environment=PERFUME_API_PASS_FILE=/etc/p...ass
 ExecStart=/usr/bin/python3 /opt/perfume-graph/graph_server.py $PORT
 Restart=always
 RestartSec=3

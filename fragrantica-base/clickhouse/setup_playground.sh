@@ -8,7 +8,10 @@ set -e
 DIR=$(cd "$(dirname "$0")" && pwd)
 PWFILE="${PLAYGROUND_PASS_FILE:-$HOME/.perfume-graph/playground.pass}"
 CFGDIR="${CLICKHOUSE_CFG_DIR:-$DIR/../../clickhouse-server}"
-USERS_XML="$CFGDIR/users.xml"
+# review-7 #2: VPS deploys render into a users.d overlay instead of replacing
+# the packaged users.xml (PLAYGROUND_USERS_XML env override)
+USERS_XML="${PLAYGROUND_USERS_XML:-$CFGDIR/users.xml}"
+mkdir -p "$(dirname "$USERS_XML")"
 [ -r "$PWFILE" ] || { echo "password file not readable: $PWFILE" >&2; exit 1; }
 [ -f "$CFGDIR/config.xml" ] || { echo "config dir not found: $CFGDIR" >&2; exit 1; }
 # Hash exactly like the server does (graph_server._pg_password): strip() the

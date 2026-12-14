@@ -190,7 +190,16 @@ def ch(sql):
 # Password: ~/.perfume-graph/playground.pass (0600, outside the repo).
 PG_PASS_FILE = os.environ.get('PLAYGROUND_PASS_FILE',
                               os.path.expanduser('~/.perfume-graph/playground.pass'))
-PG_LOG = os.path.expanduser('~/Library/Logs/perfume-graph-playground.log')
+# review-7 #2: the audit log path must exist on Linux too — ~/Library/Logs is
+# macOS-only, and on a VPS the service home is /opt/perfume-graph
+if sys.platform == 'darwin':
+    PG_LOG = os.path.expanduser('~/Library/Logs/perfume-graph-playground.log')
+else:
+    PG_LOG = os.path.expanduser('~/.perfume-graph/playground.log')
+try:
+    os.makedirs(os.path.dirname(PG_LOG), exist_ok=True)
+except OSError:
+    pass  # audit is best-effort; _pg_audit already swallows write errors
 PG_TABLES = {'fragrances', 'fragrance_similar', 'fragrance_snapshots', 'perfume_opinions'}
 PG_MAX_SQL = 4096
 PG_MAX_BODY = 8192
