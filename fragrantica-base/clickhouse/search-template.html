@@ -1270,6 +1270,7 @@ function initSimilarEx(p){
   if(!box) return;
   const pid = p.id, seq = ++simExSeq;
   const st = {family:'', brand:'', note:''};
+  let req = 0;   // review-6 P1-1: per-request sequence
   const alive = () => seq === simExSeq && curDetailId === pid && box.isConnected;
   box.innerHTML =
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
@@ -1313,6 +1314,7 @@ function initSimilarEx(p){
   };
   const go = () => {
     st.family = sF.value; st.brand = sB.value; st.note = sN.value;
+    const my = ++req;   // a late stale response must not outrank the newest
     const q = new URLSearchParams({anchor: pid, limit: 12});
     if(st.family) q.set('not_family', st.family);
     if(st.brand) q.set('not_brand', st.brand);
@@ -1322,14 +1324,15 @@ function initSimilarEx(p){
       if(!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(d => {
-      if(!alive() || d.error) return;
+      if(!alive() || my !== req || d.error) return;
       if(sB.options.length <= 1){   // first response: fill house/note options
         fill(sB, [p.brand].concat((d.options.brands || []).filter(b => b && b !== p.brand)), st.brand, 'any house');
         fill(sN, d.options.notes || [], st.note, 'any note');
       }
       paint(d);
     }).catch(() => {
-      if(alive()) list.innerHTML = '<div style="color:var(--muted);font-size:12.5px">Could not load narrowed list.</div>';
+      // review-6 P1-1: errors ride the same per-request guard as responses
+      if(alive() && my === req) list.innerHTML = '<div style="color:var(--muted);font-size:12.5px">Could not load narrowed list.</div>';
     });
   };
   fill(sF, famOpts(), st.family, 'any family');
