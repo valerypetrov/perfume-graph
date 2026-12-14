@@ -76,6 +76,8 @@ import time
 import sys
 import os
 import secrets
+import select
+import socket
 import threading
 import unicodedata
 import urllib.parse
@@ -360,7 +362,7 @@ def _pg_audit(ip, sql, status, rows, ms, err=None):
         pass
 
 
-def ch_playground(sql, pwd, params=None):
+def ch_playground(sql, pwd, params=None, qid=None):
     """Wall 2. Runs as the locked-down ClickHouse user; the server-side profile
     enforces readonly=1, 15 s, 50 M rows read, 2100 result rows and an hourly
     quota regardless of what wall 1 let through. HTTP interface with credential
@@ -369,9 +371,12 @@ def ch_playground(sql, pwd, params=None):
     (verified 2026-12), so the CLI subprocess cannot be used here.
     review-3 feature 9: `params` fills {name:Type} query placeholders via
     param_<name> URL args; the X-ClickHouse-Summary header is returned for
-    run stats."""
+    run stats. review-7: `qid` tags the query so a client abort can
+    KILL QUERY it (see _pg_kill)."""
     qd = {'database': 'fragrantica', 'default_format': 'JSONCompact',
           'wait_end_of_query': '1'}
+    if qid:
+        qd['query_id'] = qid
     for k, v in (params or {}).items():
         if re.fullmatch(r'\w{1,40}', str(k)):
             qd['param_' + str(k)] = str(v)[:200]
@@ -399,6 +404,20 @@ def ch_playground(sql, pwd, params=None):
             'data': obj.get('data', []),
             'rows': obj.get('rows', len(obj.get('data', []))),
             'summary': summary}
+
+
+def _pg_kill(qid):
+    """review-7: cancel stopped the browser but the query kept running on CH
+    and held 1 of the 2 slots — KILL QUERY frees it at once. Best-effort:
+    the 15 s profile cap is the backstop. Runs as the loopback default user
+    (the api/playground accounts are readonly and cannot kill)."""
+    try:
+        req = urllib.request.Request('http://127.0.0.1:8123/?database=fragrantica',
+                                     data=("KILL QUERY WHERE query_id = '%s'" % qid).encode('utf-8'))
+        with urllib.request.urlopen(req, timeout=5) as r:
+            r.read()
+    except Exception:
+        pass
 
 
 # ---- playground schema: the four SELECT-able tables --------------------------
@@ -4268,6 +4287,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(429, json.dumps({'error': 'too many concurrent queries — try again'}),
                        headers={'Cache-Control': 'no-store'})
             return
+        # review-7: watch the client socket while the query runs — an aborted
+        # fetch (EOF) KILL QUERYs it instead of holding the slot until the
+        # 15 s cap. select() on an idle socket cannot race the handler.
+        qid = secrets.token_hex(8)
+        _pg_stop = threading.Event()
+
+        def _pg_watch():
+            while not _pg_stop.wait(0.4):
+                try:
+                    if select.select([self.connection], [], [], 0)[0] and \
+                            self.connection.recv(1, socket.MSG_PEEK) == b'':
+                        _pg_kill(qid)
+                        return
+                except (OSError, ValueError):
+                    return
+
+        _pg_th = threading.Thread(target=_pg_watch, daemon=True)
+        _pg_th.start()
         t0 = time.time()
         try:
             # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
@@ -4288,7 +4325,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # LIMIT 10, 5000 failed outright). Wrap instead: 2001 rows
                 # prove the 2000-row cap fired, the SQL runs as typed.
                 run_sql = 'SELECT * FROM (\n' + sql.rstrip().rstrip(';') + '\n) LIMIT 2001'
-            res = ch_playground(run_sql, pwd, params)
+            try:
+                res = ch_playground(run_sql, pwd, params, qid=qid)
+            finally:
+                _pg_stop.set()
             ms = int((time.time() - t0) * 1000)
             _pg_audit(ip, sql, 200, len(res['data']), ms)
             self._send(200, json.dumps({'columns': res['meta'], 'rows': res['data'][:2000],
@@ -4340,6 +4380,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             _pg_audit(ip, sql, 408, None, 25000)
             self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
                        headers={'Cache-Control': 'no-store'})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # review-7: aborted client — the KILL QUERY answer has nowhere to go
+            pass
         finally:
             _pg_sem.release()
 
