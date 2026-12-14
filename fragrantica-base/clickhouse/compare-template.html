@@ -23,9 +23,19 @@ padding:18px 20px;margin-top:16px;min-width:0}
 .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
 /* controls */
 #ctrlRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bhWrap{position:relative;display:inline-flex;min-width:0;flex:1 1 150px;max-width:260px}
 .brandIn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;min-width:0;flex:1 1 150px;max-width:260px}
+border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;min-width:0;width:100%}
 .brandIn:focus{outline:none;border-color:var(--accent)}
+/* house picker popup: top-300 list from /api/facets, fold-filtered client-side */
+.bhPop{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:60;display:none;
+background:var(--panel);border:1px solid var(--border);border-radius:8px;max-height:260px;overflow:auto;
+box-shadow:0 8px 24px rgba(0,0,0,.35);padding:4px 0}
+.bhPop.open{display:block}
+.bhRow{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;font-size:13px;cursor:pointer}
+.bhRow.hi,.bhRow:hover{background:var(--panel2)}
+.bhRow .ct{color:var(--muted);font-size:11.5px;flex:none}
+.bhHint{color:var(--muted);font-size:11.5px;padding:6px 10px}
 button{font:inherit;cursor:pointer}
 .btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
 border-radius:8px;padding:8px 14px;font-size:13px}
@@ -112,7 +122,6 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
   <div id="houseGrid"></div>
   <div id="foot"></div>
 </main>
-<datalist id="brandList"></datalist>
 <script>
 'use strict';
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -124,27 +133,101 @@ var errBox = document.getElementById('err');
 var sub = document.getElementById('sub');
 var foot = document.getElementById('foot');
 
+/* house picker popup: the top-300 houses (with launch counts) from
+   /api/facets, fold-filtered client-side; the list is discoverability,
+   not a boundary — typed names still resolve server-side (folded) */
+var bhPopN = 0, bhCache = null, bhLoad = null;
+function bhList(){
+  if(bhCache) return Promise.resolve(bhCache);
+  if(!bhLoad) bhLoad = fetch('/api/facets').then(r => r.json())
+    .then(d => { bhCache = (d.brands || []).map(x => ({n: x.n, c: x.c})); return bhCache; })
+    .catch(() => { bhLoad = null; return []; });
+  return bhLoad;
+}
+function bhFold(s){
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function attachHousePopup(inp, pop){
+  var items = [], hi = -1, navUsed = false, suppress = false;
+  function render(){
+    var q = bhFold(inp.value.trim());
+    items = (bhCache || []).filter(x => !q || bhFold(x.n).indexOf(q) >= 0).slice(0, 80);
+    if(hi >= items.length) hi = items.length - 1;
+    pop.innerHTML = items.map((x, i) =>
+      '<div class="bhRow' + (i === hi ? ' hi' : '') + '" role="option" aria-selected="' +
+      (i === hi ? 'true' : 'false') + '" data-i="' + i + '"><span>' + esc(x.n) +
+      '</span><span class="ct">' + x.c + '</span></div>').join('') ||
+      (bhCache
+        ? '<div class="bhHint">no match among the top 300 houses — Enter still searches the whole corpus</div>'
+        : '<div class="bhHint">loading houses…</div>');
+    var h = pop.querySelector('.bhRow.hi');
+    if(h && h.scrollIntoView) h.scrollIntoView({block: 'nearest'});
+  }
+  function open(){
+    if(pop.classList.contains('open')) return;
+    pop.classList.add('open'); inp.setAttribute('aria-expanded', 'true');
+    navUsed = false; hi = items.length ? 0 : -1; render();
+    if(!bhCache) bhList().then(render);
+  }
+  function close(){
+    pop.classList.remove('open'); inp.setAttribute('aria-expanded', 'false');
+    hi = -1; navUsed = false;
+  }
+  function pick(i){
+    var x = items[i];
+    if(!x) return;
+    inp.value = x.n; suppress = true; close(); inp.focus();
+  }
+  inp.addEventListener('focus', () => { if(suppress){ suppress = false; return; } open(); });
+  inp.addEventListener('click', open);
+  inp.addEventListener('input', () => { navUsed = false; hi = 0; open(); render(); });
+  pop.addEventListener('mousedown', e => {
+    var r = e.target.closest ? e.target.closest('.bhRow') : null;
+    if(r){ e.preventDefault(); pick(+r.dataset.i); }
+  });
+  document.addEventListener('mousedown', e => {
+    if(pop.classList.contains('open') && e.target !== inp && !pop.contains(e.target)) close();
+  });
+  inp.addEventListener('keydown', e => {
+    var isOpen = pop.classList.contains('open');
+    if(e.key === 'ArrowDown'){
+      e.preventDefault();
+      if(!isOpen){ open(); return; }
+      navUsed = true; hi = Math.min(hi + 1, items.length - 1); render();
+    } else if(e.key === 'ArrowUp'){
+      if(!isOpen) return;
+      e.preventDefault(); navUsed = true; hi = Math.max(hi - 1, 0); render();
+    } else if(e.key === 'Enter'){
+      /* arrow-nav active → confirm the highlighted house; plain Enter keeps
+         the old behavior and runs the comparison */
+      if(isOpen && navUsed && hi >= 0){ e.preventDefault(); pick(hi); }
+      else { close(); e.preventDefault(); run(); }
+    } else if(e.key === 'Escape'){
+      if(isOpen){ e.preventDefault(); close(); }
+    } else if(e.key === 'Tab'){
+      close();
+    }
+  });
+}
 function makeInputRow(val){
   var wrap = document.createElement('span');
   wrap.style.cssText = 'display:inline-flex;gap:6px;align-items:center;min-width:0';
+  var box = document.createElement('span');
+  box.className = 'bhWrap';
   var inp = document.createElement('input');
   inp.className = 'brandIn'; inp.type = 'text'; inp.value = val || '';
-  inp.setAttribute('list', 'brandList'); inp.placeholder = 'Brand…';
+  inp.placeholder = 'Brand…';
   inp.setAttribute('aria-label', 'Brand to compare');
-  inp.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); run(); } });
-  var sugT = null;
-  inp.addEventListener('input', () => {
-    clearTimeout(sugT);
-    var q = inp.value.trim();
-    if(q.length < 2) return;
-    sugT = setTimeout(() => {
-      fetch('/api/suggest?type=brands&q=' + encodeURIComponent(q)).then(r => r.json()).then(list => {
-        var dl = document.getElementById('brandList');
-        dl.innerHTML = (list || []).map(x => '<option value="' + esc(x.n) + '">').join('');
-      }).catch(() => {});
-    }, 250);
-  });
-  wrap.appendChild(inp);
+  inp.setAttribute('role', 'combobox');
+  inp.setAttribute('aria-expanded', 'false');
+  inp.setAttribute('aria-autocomplete', 'list');
+  var pop = document.createElement('div');
+  pop.className = 'bhPop'; pop.setAttribute('role', 'listbox');
+  pop.id = 'bhPop' + (bhPopN++);
+  inp.setAttribute('aria-controls', pop.id);
+  box.appendChild(inp); box.appendChild(pop);
+  wrap.appendChild(box);
+  attachHousePopup(inp, pop);
   var x = document.createElement('button');
   x.className = 'xBtn'; x.type = 'button'; x.textContent = '✕';
   x.title = 'Remove this house';
