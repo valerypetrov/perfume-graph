@@ -137,7 +137,11 @@ $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light
 // kind + name come from the real-page URL: /brand/<name> or /perfumer/<name>
 const parts = location.pathname.split('/').filter(Boolean);
 const KIND = parts[0] === 'perfumer' ? 'perfumer' : 'brand';
-const NAME = decodeURIComponent(parts.slice(1).join('/')) || '';
+let NAME = '';
+/* review-7: a truncated %E0%A4 sequence threw URIError and hung the page
+   before any fetch ran — fall back to the raw path segment */
+try { NAME = decodeURIComponent(parts.slice(1).join('/')) || ''; }
+catch(e){ NAME = parts.slice(1).join('/'); }
 // Review-2: signature/accord chips link into /search filtered by this house/perfumer.
 // review-3: &mv=0 — Search's default min-votes (100) hid perfumes and made the
 // chip counts disagree with Search (×11 → 9)

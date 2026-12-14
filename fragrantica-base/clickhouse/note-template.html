@@ -128,7 +128,10 @@ svg text{fill:var(--muted);font-size:11px}
   $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
   /* review-5 :49 — decode the WHOLE suffix as one name: /note/Beer/Ale used
      to reach the page but the client asked for just 'Ale' */
-  var noteName = decodeURIComponent(location.pathname.replace(/^\/note\//, '') || '');
+  /* review-7: a truncated %E0%A4 sequence threw URIError and hung the page */
+  var noteName = '';
+  try { noteName = decodeURIComponent(location.pathname.replace(/^\/note\//, '') || ''); }
+  catch(e){ noteName = location.pathname.replace(/^\/note\//, ''); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fail(msg){ $('loading').style.display = 'none'; $('err').style.display = 'block';

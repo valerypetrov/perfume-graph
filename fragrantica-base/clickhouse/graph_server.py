@@ -555,17 +555,26 @@ _fold_cols = None
 def _fold_cols_ready():
     """review-5 :65 — true once the import-normalized fold columns are
     populated (backfill_folds.py): search/lookup/suggest then match the
-    precomputed keys instead of the per-row replaceRegexpAll chain."""
+    precomputed keys instead of the per-row replaceRegexpAll chain.
+    review-7: keyed per snapshot with a 60 s TTL on False — a False
+    remembered forever pinned the slow path even after the backfill ran."""
     global _fold_cols
-    if _fold_cols is None:
+    try:
+        snap = cached('snap', lambda: ch(SNAP_SQL)[0])['d']
+    except Exception:
+        return False
+    now = time.time()
+    if (_fold_cols is None or _fold_cols[0] != snap
+            or (not _fold_cols[1] and now - _fold_cols[2] > 60)):
         try:
-            _fold_cols = bool(ch(
+            ok = bool(ch(
                 "SELECT countIf(name != '' AND name_fold = '') = 0"
                 " AND countIf(brand != '' AND brand_fold = '') = 0 AS ok"
                 " FROM fragrances")[0]['ok'])
         except Exception:
-            _fold_cols = False
-    return _fold_cols
+            ok = False
+        _fold_cols = (snap, ok, now)
+    return _fold_cols[1]
 
 
 def _make_favicon():
@@ -1404,10 +1413,13 @@ def search_clauses(p):
         w.append(f"collection = {_hl(coll)}")
     for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
                      ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
-        try:
-            f = float((p.get(key) or [''])[0])
-        except ValueError:
+        raw_v = (p.get(key) or [''])[0]
+        # review-7: float() accepts full-width digits ('mr=４' was taken as
+        # 4) and out-of-range values silently filtered nothing (mr=6) —
+        # ASCII-only, clamped into (0, 5]
+        if not re.fullmatch(r'[0-9]+(\.[0-9]+)?', raw_v or ''):
             continue
+        f = min(float(raw_v), 5.0)
         if 0 < f <= 5:
             w.append(f"{col} >= {f}")
     return w
@@ -1721,6 +1733,29 @@ SUG_TPL = {
 SUG_TPL['xnotes'] = SUG_TPL['notes']
 SUG_TPL['xaccords'] = SUG_TPL['accords']
 
+# review-7: accords/perfumers suggestion vocabulary — folded once per
+# snapshot, filtered in Python (ms) instead of a 0.66 s per-row regex fold
+# over ARRAY JOINs on every new prefix
+_SUG_VOCAB = {}
+
+
+def _suggest_vocab(t, q):
+    col = 'accords' if t.startswith('accord') else 'perfumers'
+    try:
+        snap = cached('snap', lambda: ch(SNAP_SQL)[0])['d']
+    except Exception:
+        snap = 'x'
+    e = _SUG_VOCAB.get(col)
+    if not e or e[0] != snap:
+        rows = ch("SELECT x AS n, count() AS c FROM (SELECT arrayJoin(%s) AS x"
+                  " FROM fragrances) WHERE x != '' GROUP BY x" % col)
+        e = (snap, [(_fold(r['n']), r['n'], int(r['c'])) for r in rows])
+        _SUG_VOCAB[col] = e
+    h = _fold(q[:40])
+    hits = [(n, c) for fk, n, c in e[1] if (not h or h in fk)]
+    hits.sort(key=lambda nc: -nc[1])
+    return [{'n': n, 'c': c} for n, c in hits[:8]]
+
 
 # review-5 :22 — concentration token inside the name (Fragrantica carries
 # EDT/EDP/Parfum/... as a name suffix, not a column); longest alternatives
@@ -1736,9 +1771,28 @@ def _concentration(name):
     return m.group(1) if m else ''
 
 
+_IDS = {}
+
+
+def _id_exists(pid):
+    """review-7: neighbors/recommend answered 200 with an empty result for
+    ids that do not exist — the id set is built once per snapshot."""
+    try:
+        snap = cached('snap', lambda: ch(SNAP_SQL)[0])['d']
+    except Exception:
+        return True          # CH down: do not 404 on a server problem
+    if _IDS.get('snap') != snap:
+        _IDS['snap'] = snap
+        _IDS['set'] = {int(r['id']) for r in ch('SELECT id FROM fragrances')}
+    return pid in _IDS['set']
+
+
 def build_suggest(t, q):
     # review-4 #4: fold the query so accented/case variants stop caching []
     h = _hl(_fold(q[:40]))
+    if t in ('accords', 'perfumers', 'xaccords'):
+        # review-7: per-snapshot vocabulary + Python substring filter
+        return _suggest_vocab(t, q)
     if t == 'perfumes':
         # review-7 #6: token-AND matching — a contiguous substring missed
         # 'lattafa khamrah' and 'terre d hermes' entirely; every folded
@@ -2162,7 +2216,11 @@ def build_brand(name):
     # rating_avg IS NOT NULL filter counted only rated ones — Dua Brand showed
     # 2,095 against its own charts' 3,347), and the quality averages skip
     # NULLs instead of counting them as 0 (Clash price-value 0.94 vs 3.75).
-    stats = ch(f"SELECT count() AS n, round(avg(rating_avg),2) AS avg_r,"
+    stats = ch(f"SELECT count() AS n,"
+               # review-7: the tooltip said vote-weighted, the code was
+               # avg(rating_avg) — Dua showed 3.79 against 4.01 weighted
+               f" round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
+               f" / nullIf(sum(ifNull(rating_votes,0)), 0), 2) AS avg_r,"
                f" min(year) AS y0, max(year) AS y1,"
                f" sum(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS votes,"
                f" round(avg(longevity_avg),2) AS lng,"
@@ -2684,9 +2742,12 @@ def build_compare_houses(brands):
     # sorted: the response cache is keyed by the brand SET, so the column
     # order must not depend on which request computed it first
     found = []
+    seen_f = set()
     for b in want:
         cb = canon.get(_fold(b.lower()))
-        if cb:
+        # review-7: "Dior" and "dior" resolved to two identical columns
+        if cb and cb not in seen_f:
+            seen_f.add(cb)
             found.append(cb)
     found.sort()
     missing = [b for b in want if _fold(b.lower()) not in canon]
@@ -2708,9 +2769,13 @@ def build_compare_houses(brands):
     launches = ch("SELECT brand, count() AS c FROM fragrances GROUP BY brand")
     launch_map = {r['brand']: r['c'] for r in launches}
     pool = {b for b, c in launch_map.items() if c >= 30}
+    # review-7: Clash (28 launches) got no signature notes or similar houses —
+    # requested houses always get a profile; the 30-launch floor stays for
+    # the neighbour pool
+    wanted = set(found)
     prof = {}
     for r in bnotes:
-        if r['brand'] in pool:
+        if r['brand'] in pool or r['brand'] in wanted:
             prof.setdefault(r['brand'], {})[r['note']] = r['c']
     gtotal = sum(r['c'] for r in gnotes) or 1
     gshare = {r['note']: r['c'] / gtotal for r in gnotes}
@@ -2771,13 +2836,19 @@ def build_compare_houses(brands):
                         for x in dirmap.get(b, [])), key=lambda x: -x['c'])
         dcs = dmap.get(b, [])
         houses.append({'brand': b, 'launches': launch_map.get(b, 0),
+                       # review-7: label small samples — the neighbour pool
+                       # floor (30) no longer hides small houses entirely
+                       'small': launch_map.get(b, 0) < 30,
                        'firstDecade': min((x['d'] for x in dcs), default=None),
                        'decades': dcs, 'dirs': dlist, 'sigNotes': sig[:8]})
     return {'brands': found, 'missing': missing, 'houses': houses,
             'similar': similar, 'pool': len(pool)}
 
-def build_timeline():
-    """Launches per decade + direction mix + top accords + notable releases."""
+def build_timeline(y=None):
+    """Launches per decade + direction mix + top accords + notable releases.
+    review-7: y=<year> answers the year drill-down — the card used to be
+    titled "1995" over 1992–1999 launches (LIMIT 3 BY d) claiming nothing
+    was recorded for that year."""
     dec = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
              " WHERE year IS NOT NULL AND year >= 1900 GROUP BY d ORDER BY d")
     dirs = ch("SELECT intDiv(year,10)*10 AS d, toString(direction) AS dir, count() AS c"
@@ -2785,11 +2856,18 @@ def build_timeline():
     accs = ch("SELECT intDiv(year,10)*10 AS d, a AS acc, count() AS c FROM fragrances"
               " ARRAY JOIN accords AS a WHERE year IS NOT NULL AND year >= 1900"
               " GROUP BY d, acc ORDER BY c DESC")
-    notables = ch("SELECT d, id, brand, name, year, rating, rvotes FROM"
-                  " (SELECT intDiv(year,10)*10 AS d, id, brand, name, year,"
-                  "  rating_avg AS rating, ifNull(rating_votes,0) AS rvotes"
-                  "  FROM fragrances WHERE year IS NOT NULL AND year >= 1900)"
-                  " ORDER BY d, rvotes DESC LIMIT 3 BY d")
+    if y is not None:
+        notables = ch(f"SELECT d, id, brand, name, year, rating, rvotes FROM"
+                      f" (SELECT intDiv(year,10)*10 AS d, id, brand, name, year,"
+                      f"  rating_avg AS rating, ifNull(rating_votes,0) AS rvotes"
+                      f"  FROM fragrances WHERE year = {int(y)})"
+                      f" ORDER BY rvotes DESC LIMIT 12")
+    else:
+        notables = ch("SELECT d, id, brand, name, year, rating, rvotes FROM"
+                      " (SELECT intDiv(year,10)*10 AS d, id, brand, name, year,"
+                      "  rating_avg AS rating, ifNull(rating_votes,0) AS rvotes"
+                      "  FROM fragrances WHERE year IS NOT NULL AND year >= 1900)"
+                      " ORDER BY d, rvotes DESC LIMIT 3 BY d")
     by_dec = {}
     for r in dec:
         by_dec[r['d']] = {'decade': r['d'], 'n': r['n'], 'dirs': {},
@@ -2824,7 +2902,9 @@ def build_timeline():
             'complexity': [[r['d'], round(r['c'], 2)] for r in cx],
             'note_vocab': [[r['note'], r['c']] for r in vocab],
             # review-5 :45 — the partial decade is marked with the snapshot date
-            'snapshot': _snap_tag()}
+            'snapshot': _snap_tag(),
+            # review-7: echo the drill-down year so the card can title itself
+            'year': int(y) if y is not None else None}
 
 
 # ---- F3: note trends (rise & fall of notes) ----
@@ -2966,7 +3046,7 @@ _gz_cache = OrderedDict()
 def _wants_gzip(ae):
     """review-5 :67 — parse Accept-Encoding for gzip WITH its quality value:
     'gzip;q=0' is an explicit refusal, not an acceptance."""
-    if 'gzip' not in (ae or ''):
+    if 'gzip' not in (ae or '').lower():
         return False
     for part in ae.split(','):
         name, _, params = part.partition(';')
@@ -3073,12 +3153,18 @@ def _do_refresh():
     """Clear every server-side cache (audit-2 F6: the _force_cache reset needs
     _force_lock so a refresh landing mid-build cannot be overwritten by the
     building thread's stale write)."""
-    global _force_cache
+    global _force_cache, _fold_cols
     with _cache_lock:
         _agg_cache.clear()
         _item_cache.clear()
         _note_cache.clear()
+        _gz_cache.clear()
         _pg_schema_cache['v'] = None
+    # review-7: snapshot-keyed caches must reset on refresh too — a False
+    # fold check or a stale vocabulary was remembered forever
+    _fold_cols = None
+    _SUG_VOCAB.clear()
+    _IDS.clear()
     with _force_lock:
         _force_cache = None
     return json.dumps({'ok': True})
@@ -3307,7 +3393,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # the 3MB graph page drops to ~0.6MB on the wire; the compressed
         # bytes are memoized so the 2.5MB page is not re-gzipped per request
         if not gzipped and len(body) > 1024 and want_gz:
-            body = _gzip_cached(body)
+            # review-7: memoize page/static/dossier bodies only — every
+            # per-query API body evicted the graph page's entry (LRU thrash:
+            # / went 3-5 ms -> 96 ms after 30 perfume calls)
+            _ppz = urllib.parse.urlparse(self.path).path
+            if (_ppz in ('/', '/index.html', '/base-graph.html')
+                    or _ppz.startswith(('/shared/', '/brand/', '/perfumer/', '/note/'))):
+                body = _gzip_cached(body)
+            else:
+                body = gzip.compress(body, 6)
             gzipped = True
         headers = dict(headers or {})
         etag = headers.pop('ETag', None)
@@ -3332,9 +3426,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # too: identity and gzip are separate representations of one
             # resource (weak validators stay shared, per the review)
             etag = etag[:-1] + ('-gz' if gzipped else '-id') + '"'
-        if etag and (self.headers.get('If-None-Match') or '') == etag:
+        inm = (self.headers.get('If-None-Match') or '').strip()
+        # review-7: a list ("old, etag") or * must match too; the 304 needs
+        # its Cache-Control or clients cache the revalidation itself
+        if etag and (inm == '*' or any(t.strip() == etag for t in inm.split(','))):
             self.send_response(304)
             self.send_header('ETag', etag)
+            self.send_header('Cache-Control', cache)
             self.send_header('Vary', 'Accept-Encoding')
             self.end_headers()
             return
@@ -3354,8 +3452,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not getattr(self, '_head_only', False):
             self.wfile.write(body)
 
+    def _drain_body(self):
+        """review-7: a GET/HEAD/OPTIONS with a body left the bytes on the
+        socket — the next pipelined read parsed them as a request, so the
+        client got two responses"""
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = 0
+        if 0 < n <= (1 << 20):
+            self.rfile.read(n)
+
+    def _method_not_allowed(self):
+        # review-7: PUT/DELETE/PATCH fell through to the base 501; 405 with
+        # Allow says the server understood the method but does not offer it
+        self._drain_body()
+        self._send(405, json.dumps({'error': 'method not allowed'}),
+                   headers={'Allow': 'GET, HEAD, POST, OPTIONS',
+                            'Cache-Control': 'no-store'})
+
+    do_PUT = _method_not_allowed
+    do_DELETE = _method_not_allowed
+    do_PATCH = _method_not_allowed
+
+    def send_error(self, code, message=None, explain=None):
+        # review-7: protocol errors close the socket — say so, or keep-alive
+        # clients pipeline onto a connection the server is dropping
+        self.close_connection = True
+        super().send_error(code, message, explain)
+
     def do_HEAD(self):
         # review-3 server: HEAD used to fall through to a 501
+        self._t0 = time.time()
+        self._drain_body()
         self._head_only = True
         try:
             self.do_GET()
@@ -3363,10 +3492,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._head_only = False
 
     def do_OPTIONS(self):
+        self._t0 = time.time()
+        self._drain_body()
         self._send(204, b'', headers={
             'Allow': 'GET, HEAD, POST, OPTIONS', 'Cache-Control': 'no-store'})
 
     def do_GET(self):
+        self._t0 = time.time()
+        self._drain_body()
         path = urllib.parse.urlparse(self.path).path
         try:
             if path in ('/', '/index.html', '/base-graph.html'):
@@ -3472,6 +3605,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif not (0 < int(pid) < 10**7):
                     # review-5 :63 — well-formed but out of range: missing, not malformed
                     self._send(404, json.dumps({'error': 'not found'}))
+                elif not _id_exists(int(pid)):
+                    # review-7: an unknown id answered 200 with an empty list
+                    self._send(404, json.dumps({'error': 'unknown id'}))
                 else:
                     self._send(200, json.dumps(_bounded('nbr' + pid, TTL,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
@@ -3480,9 +3616,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ids = (qs.get('ids') or [''])[0].split(',')
                 # sha1 of the full key: the old 300-char cut let different
                 # searches share one cached answer (review 3 ff9)
+                valid = [x.strip() for x in ids if _dig(x.strip())]
+                if qs.get('ids') is not None and not valid:
+                    # review-7: ?ids=abc answered 200 {}
+                    self._send(400, json.dumps(
+                        {'error': 'ids must be comma-separated perfume ids'}))
+                    return
                 key = 'sb:' + hashlib.sha1(','.join(
-                    sorted(x.strip() for x in ids if x.strip().isdigit())).encode()).hexdigest()[:16]
-                self._send(200, json.dumps(_bounded(key, TTL, lambda: get_similar_batch(ids)), ensure_ascii=False))
+                    sorted(valid)).encode()).hexdigest()[:16]
+                self._send(200, json.dumps(_bounded(key, TTL, lambda: get_similar_batch(valid)), ensure_ascii=False))
             elif path == '/api/result_stats':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
@@ -3505,7 +3647,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # strip(): "Clash " is its own brand row, not "Clash"
                 name = urllib.parse.unquote(rest)[:200]
                 if kind not in ('brand', 'perfumer', 'note') or not name.strip():
-                    self._send(404, 'not found')
+                    # review-7: page routes answered a JSON-labelled 404
+                    self._send(404, 'not found', 'text/plain; charset=utf-8')
                 else:
                     self._send(200, open(NOTE_TPL if kind == 'note' else BRAND_TPL,
                                          encoding='utf-8').read(),
@@ -3569,7 +3712,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad limit'}))
                     return
                 limit = max(1, min(30, limit))
-                key = 'sx:%s:%s:%s:%s:%d' % (pid, fam, brand, note, limit)
+                # review-7: a JSON-list key — free text joined with ":" let
+                # different filter combos collide ("a:b"+"c" == "a"+"b:c")
+                key = 'sx:' + json.dumps([pid, fam, brand, note, limit])
                 d = _bounded(key, TTL,
                              lambda: build_similar_ex(int(pid), fam, brand, note, limit))
                 if d is None:
@@ -3664,9 +3809,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if qs.get('ids') is not None and not ids:
                     self._send(400, json.dumps({'error': 'ids must be comma-separated perfume ids'}))
                     return
-                key = 'rec:' + ','.join(map(str, sorted(set(ids))))
+                # review-7: unknown ids answered 200 with an empty result
+                known = [i for i in ids if _id_exists(i)]
+                if ids and not known:
+                    self._send(404, json.dumps({'error': 'unknown id'}))
+                    return
+                key = 'rec:' + ','.join(map(str, sorted(set(known))))
                 self._send(200, json.dumps(
-                    _bounded(key, TTL, lambda: build_recommend(ids)), ensure_ascii=False))
+                    _bounded(key, TTL, lambda: build_recommend(known)), ensure_ascii=False))
             elif path == '/api/occasion':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 name = (qs.get('name') or [''])[0].strip().lower()
@@ -3686,8 +3836,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            'text/html; charset=utf-8')
             elif path == '/api/compare_houses':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                brands = [b.strip()[:60] for v in qs.get('brands', [])
-                          for b in v.split(',') if b.strip()][:6]
+                bvals = qs.get('brands', [])
+                # review-7: split a SINGLE legacy comma-joined value only —
+                # repeated brands= params carry names verbatim ("Hové
+                # Parfumeur, Ltd." failed to resolve after either split)
+                if len(bvals) == 1:
+                    brands = [b.strip()[:60] for b in bvals[0].split(',') if b.strip()][:6]
+                else:
+                    brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
                 key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
                 # _bounded, not cached(): user-keyed entries must be LRU-capped
                 # (audit: 300 unique brand combos grew RSS ~230 MB unbounded)
@@ -3695,8 +3851,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     _bounded(key, TTL, lambda: build_compare_houses(brands)),
                     ensure_ascii=False))
             elif path == '/api/timeline':
-                self._send(200, json.dumps(cached('timeline', build_timeline),
-                                           ensure_ascii=False))
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                yv = (qs.get('y') or [''])[0]
+                if _dig(yv, 4):
+                    # review-7: the year drill-down was ignored — ?y=1995
+                    # answered the whole decade
+                    y = int(yv)
+                    self._send(200, json.dumps(
+                        _bounded('timeline:y:%d' % y, TTL,
+                                 lambda y=y: build_timeline(y=y)), ensure_ascii=False))
+                else:
+                    self._send(200, json.dumps(cached('timeline', build_timeline),
+                                               ensure_ascii=False))
             elif path == '/api/note_shifts':
                 # review-3 feature 7: automatic rising/fading note ranking
                 self._send(200, json.dumps(
@@ -3710,6 +3876,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'max 8 notes'}))
                     return
                 notes = all_notes
+                if any(len(n) > 64 for n in notes):
+                    # review-7: the endpoint echoed note names of any length
+                    self._send(400, json.dumps({'error': 'note name too long (max 64)'}))
+                    return
                 if not notes:
                     self._send(200, json.dumps({'notes': [], 'series': {}, 'display': {}}))
                 else:
@@ -3837,9 +4007,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200 if st['ok'] else 503, json.dumps(st))
             elif path == '/api/snapshot':
                 sn = cached('snap', lambda: ch(SNAP_SQL)[0])
+                # review-7: max-age=3600 kept the pre-import snapshot alive
+                # for an hour after the pipeline ran — revalidate instead
                 self._send(200, json.dumps({'built': sn['d'], 'rows': sn['n']}),
                            headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
-                                    'Cache-Control': 'public, max-age=3600'})
+                                    'Cache-Control': 'no-cache'})
             elif path == '/api/snapshot_diff':
                 self._send(200, json.dumps(
                     cached('_snapdiff', build_snapshot_diff), ensure_ascii=False))
@@ -3880,6 +4052,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
 
     def do_POST(self):
+        self._t0 = time.time()
         path = urllib.parse.urlparse(self.path).path
         if path == '/api/refresh':
             # review-4 #9: pipeline POSTs with X-Refresh-Token (proxied
@@ -3981,17 +4154,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if explain:
                 run_sql = 'EXPLAIN ' + sql
             else:
-                m_lim = re.search(r'\bLIMIT\s+(\d+)', sql, re.IGNORECASE)
-                if not m_lim:
-                    run_sql = sql + '\nLIMIT 2001'
-                elif int(m_lim.group(1)) > 2000:
-                    # review-5 :59 — LIMIT 3000 hit the profile's 2,100-row
-                    # wall and answered "add LIMIT" despite having one: cap
-                    # the LIMIT at 2,000 and say so instead of erroring
-                    run_sql = sql[:m_lim.start(1)] + '2000' + sql[m_lim.end(1):]
-                    capped = True
-                else:
-                    run_sql = sql
+                # review-7: never rewrite the user's LIMIT — the first match
+                # could sit inside a subquery or a string (count() over a
+                # LIMIT 5000 subquery answered 2000; LIMIT 1 BY brand and
+                # LIMIT 10, 5000 failed outright). Wrap instead: 2001 rows
+                # prove the 2000-row cap fired, the SQL runs as typed.
+                run_sql = 'SELECT * FROM (\n' + sql.rstrip().rstrip(';') + '\n) LIMIT 2001'
             res = ch_playground(run_sql, pwd, params)
             ms = int((time.time() - t0) * 1000)
             _pg_audit(ip, sql, 200, len(res['data']), ms)
@@ -4036,8 +4204,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         # one access-log line per request (review-3 server: there was none)
+        # review-7: client IP + latency — the line had neither
         try:
-            sys.stderr.write('%s %s\n' % (self.log_date_time_string(), format % args))
+            lat = (time.time() - getattr(self, '_t0', time.time())) * 1000.0
+            sys.stderr.write('%s %s %.1fms %s\n' % (
+                _real_ip(self), self.log_date_time_string(), lat, format % args))
         except Exception:
             pass
 
