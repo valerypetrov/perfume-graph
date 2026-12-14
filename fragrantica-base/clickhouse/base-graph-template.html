@@ -2043,7 +2043,11 @@ function renderPathBar(d){
       html += '<span style="color:var(--muted);margin:0 6px">⤳ ' +
         (nd.via === 'reminds' ? 'smells like' : 'also liked') + '</span>';
     }
-    const inBase = !!nodeById[nd.id];
+    /* review-7 #7: compute BEFORE setPathHL seats satellites into nodeById —
+       otherwise every out-of-base stop looks in-base and the /search route
+       for it never fires */
+    const inBase = !(state.pathHl && state.pathHl.satIds &&
+                     state.pathHl.satIds.indexOf(nd.id) >= 0);
     html += '<button class="pbChip" data-id="' + nd.id + '" data-base="' + (inBase?1:0) +
       '" style="margin:0;cursor:pointer;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 9px;font-size:12px">' +
       ((i === 0 || i === d.path.length-1) ? '📍 ' : '') +
@@ -2158,9 +2162,23 @@ function ensureById(id, cb, failCb){
       // id (sel=/cmp= links, playground "show in graph") dead-ended
       const q = d && d.p;
       if(q && q.id){
+        /* review-7 #7 — copy EVERY field the dossier reads, mapped from the
+           API's key shape (rating_votes→rvotes, accords→acc, top_notes→top,
+           description→descr); nulls stay null so the panel shows '—', not 0 */
+        const j = a => Array.isArray(a) ? a.join(', ') : (a || '');
         byId[q.id] = {id: q.id, brand: q.brand || '', name: q.name || ('#' + q.id),
                       year: q.year || null, gender: q.gender || '', dir: q.dir || '',
-                      family: q.family || null};
+                      family: q.family || null,
+                      perfumers: Array.isArray(q.perfumers) ? q.perfumers.join('; ') : (q.perfumers || ''),
+                      top: j(q.top_notes), mid: j(q.middle_notes),
+                      base: j(q.base_notes), flat: j(q.flat_notes), acc: j(q.accords),
+                      rating: q.rating == null ? null : q.rating,
+                      rvotes: q.rating_votes == null ? null : q.rating_votes,
+                      have: q.have == null ? null : q.have, had: q.had == null ? null : q.had,
+                      want: q.want == null ? null : q.want,
+                      votes: (q.have == null && q.had == null && q.want == null) ? null
+                             : (q.have || 0) + (q.had || 0) + (q.want || 0),
+                      url: q.url || '', descr: q.description || ''};
         if(cb) cb();
       } else if(failCb) failCb();
     })
@@ -2222,7 +2240,10 @@ function selectPerfume(id){
   const _sb = document.getElementById('sidebar');
   if(_sb && _sb.classList.contains('open')) _sb.classList.remove('open');
   if(state.hoodHl){ state.hoodHl = null; hoodHops = 0; const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops'; }
-  const p = byId[id] || (nodeById[id] && nodeById[id].p);   // fallback: node-carried perfume (dyn/expand sources)
+  /* review-7 #7: path satellites are layout stubs (votes:0, dir:0) — never
+     let a satellite's stub p stand in for the real dossier; fall through to
+     ensureById so an out-of-base stop shows the API's actual numbers */
+  const p = byId[id] || (nodeById[id] && !nodeById[id].sat && nodeById[id].p);
   if(!p){
     const ci = cloudIndexOf(id);
     if(ci >= 0 && state.view === 'cloud'){ selectCloudPoint(ci); return; }
@@ -2283,8 +2304,10 @@ function selectPerfume(id){
       bridgeSec = `<div class="sec"><h3>Cross-direction bridges</h3>${rows}</div>`;
     }
   }
-  const detUrl = (DATA.urls && DATA.urls[p.id]) || '';
+  const detUrl = (DATA.urls && DATA.urls[p.id]) || p.url || '';
   const detHref = !detUrl ? '' : (detUrl.startsWith('http') ? detUrl : 'https://www.fragrantica.com' + detUrl);
+  /* review-7 #7: unknown numbers render '—', never a fabricated 0 */
+  const nz = v => (v == null || v === '') ? '—' : Number(v).toLocaleString('en-US');
   document.getElementById('detBody').innerHTML = `
     <div class="sec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
@@ -2295,8 +2318,8 @@ function selectPerfume(id){
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
     <div class="sec"><h3>Notes</h3>${notes}</div>
     ${p.acc?`<div class="sec"><h3>Accords</h3><p>${cEsc(p.acc)}</p></div>`:''}
-    <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${(p.rvotes||0).toLocaleString('en-US')} ratings) · ${(p.votes||0).toLocaleString('en-US')} votes
-    <br>have: ${(p.have||0).toLocaleString('en-US')} · had: ${(p.had||0).toLocaleString('en-US')} · want: ${(p.want||0).toLocaleString('en-US')}</p></div>
+    <div class="sec"><h3>Community</h3><p>★ ${p.rating||'—'} (${nz(p.rvotes)} ratings) · ${nz(p.votes)} votes
+    <br>have: ${nz(p.have)} · had: ${nz(p.had)} · want: ${nz(p.want)}</p></div>
     <div class="sec" id="detDescr"${p.descr?'':' style="display:none"'}><h3>Description</h3><p style="color:var(--muted)">${p.descr?cEsc(p.descr)+(p.descr.length>=220?'…':''):''}</p></div>
     <div class="sec"><p style="color:var(--muted);font-size:11px">id ${p.id}<span id="detUrlSpan">${detHref?` · <a href="${cEsc(detHref)}" target="_blank" rel="noopener" style="color:var(--accent)">page on Fragrantica</a>`:''}</span></p></div>`;
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
