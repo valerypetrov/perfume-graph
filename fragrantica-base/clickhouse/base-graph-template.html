@@ -1585,11 +1585,13 @@ window.addEventListener('pointermove', e => {
       return;
     }
     if(dragNode){
-      dragNode.x = (mx - W/2 - transform.x)/transform.k;
-      dragNode.y = (my - H/2 - transform.y)/transform.k;
-      dragNode.vx = dragNode.vy = 0;
-      if(!simRunning){ simRunning = true; alpha = Math.max(alpha, 0.15); requestAnimationFrame(tick); }
-      else alpha = Math.max(alpha, 0.15);
+      if(moved){   // sub-threshold hand jitter is a click: don't teleport the node or reheat the sim (click-clunk fix); the pointerup selection gate uses the same flag
+        dragNode.x = (mx - W/2 - transform.x)/transform.k;
+        dragNode.y = (my - H/2 - transform.y)/transform.k;
+        dragNode.vx = dragNode.vy = 0;
+        if(!simRunning){ simRunning = true; alpha = Math.max(alpha, 0.15); requestAnimationFrame(tick); }
+        else alpha = Math.max(alpha, 0.15);
+      }
     } else if(panning){
       const dx = mx-lastM.mx, dy = my-lastM.my;
       transform.x += dx; transform.y += dy;
