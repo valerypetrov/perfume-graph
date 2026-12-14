@@ -29,6 +29,8 @@ input:focus,select:focus{border-color:var(--accent)}
 #sort{max-width:190px}
 .tbtn{width:34px;height:34px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:15px}
 .tbtn:hover{border-color:var(--accent)}
+/* review-7: the 34 px .tbtn box made "🔖 Saved" overflow its label */
+#savedBtn{width:auto;padding:0 10px}
 #graphLink{font-size:13px;white-space:nowrap}
 
 /* ---- layout ---- */
@@ -97,8 +99,11 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 #dCmp{position:absolute;top:12px;right:48px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
 #dCmp:hover{color:var(--text);background:var(--panel2)}
 #dCmp.on{color:var(--sel)}
+/* review-7: share lives on the sheet — the nav 🔗 sits under the overlay */
+#dShare{position:absolute;top:12px;right:82px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#dShare:hover{color:var(--text);background:var(--panel2)}
 /* review-3: ☆ had no CSS at all (unstyled button above the header) */
-#dWatch{position:absolute;top:12px;right:86px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
+#dWatch{position:absolute;top:12px;right:116px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
 #dWatch:hover{color:var(--text);background:var(--panel2)}
 #cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -170,7 +175,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dthumb svg{width:44px;height:58px;opacity:.5}
 .dthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
 .dthumb img.ld{opacity:1}
-.dtitle{flex:1;min-width:0}
+.dtitle{flex:1;min-width:0;padding-right:150px}   /* review-7: long names touched ☆ ⚖ × at 1440 */
 .dbrand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .dname{font-size:24px;font-weight:700;line-height:1.15;margin:2px 0 6px}
 .dbadges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -224,7 +229,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dfoot a.ext{padding:6px 14px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);font-size:13px}
 .dfoot a.ext:hover{background:var(--accent);color:var(--on-accent)}
 #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--tip-bg);border:1px solid var(--bad);color:var(--text);padding:9px 16px;border-radius:10px;font-size:13px;z-index:80;display:none;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.4)}
-#dBack{position:absolute;top:12px;right:124px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
+#dBack{position:absolute;top:12px;right:152px;font-size:13px;color:var(--muted);padding:4px 10px;border-radius:6px;display:none}
 #dBack:hover{color:var(--text);background:var(--panel2)}
 #dLoading{padding:60px 20px;text-align:center;color:var(--muted)}
 /* perfumer profile overlay */
@@ -264,7 +269,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   /* review-4 #3: the full-width bottle box painted over ☆ ⚖ × and ← back —
      lift the buttons above it and push the head below the button row */
   .dhead{padding-top:40px}
-  #dBack,#dWatch,#dCmp,#dClose{z-index:3}}
+  #dBack,#dWatch,#dCmp,#dShare,#dClose{z-index:3}}
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
@@ -272,8 +277,25 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 @media (max-width:560px){
   #cmpBox{padding:14px}
   .cmpTable th,.cmpTable td{padding:5px 6px;font-size:12px}
+  /* review-7: compare clipped the second column on phones (502 px in 360) */
+  .cmpTable{table-layout:fixed}
+  .cmpTable td,.cmpTable th{overflow-wrap:anywhere;word-break:break-word}
   .cmpTable th{width:86px}
-  #statsRow{gap:8px}
+  /* review-7: phones started the first card at y≈560 — the topbar wrapped
+     into a 208 px block and the histograms stacked; two compact rows and
+     side-by-side charts instead */
+  #topbar{gap:6px;padding:6px 8px}
+  #topbar .logo{font-size:13px;flex:1 1 auto;min-width:0}
+  #topbar .logo small{display:none}
+  #sort{order:2;flex:0 1 120px;min-width:0}
+  #q{order:3;flex:1 1 100%;min-width:0}
+  /* icon-only so logo + sort + three buttons fit one row */
+  #randBtn{order:1}
+  #filtBtn,#savedBtn{width:38px;padding:0;font-size:0}
+  #filtBtn{order:1}#filtBtn::after{content:"☰";font-size:15px}
+  #savedBtn{order:1}#savedBtn::after{content:"🔖";font-size:15px}
+  #statsRow{flex-wrap:nowrap;overflow-x:auto;gap:10px}
+  #statsRow .hst{flex:0 0 auto;width:44vw;max-width:none}
 }
 /* ── saved searches (roadmap) ── */
 #savedPop{position:fixed;z-index:120;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.4);padding:10px;width:300px;max-height:60vh;overflow:auto}
@@ -281,7 +303,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 #savedPop .sp-row{display:flex;gap:6px;margin-bottom:8px}
 #savedPop .sp-row input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:6px 8px;font-size:13px}
 .sp-item{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px dashed var(--border);font-size:13px}
-.sp-item .sp-name{flex:1;cursor:pointer;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-item .sp-name{flex:1;cursor:pointer;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:none;text-align:left;font:inherit;padding:2px 0}
 .sp-item .sp-name:hover{color:var(--accent)}
 .sp-item .sp-del{cursor:pointer;color:var(--muted);border:none;background:none;font-size:13px;padding:2px 4px}
 .sp-item .sp-del:hover{color:#e06c75}
@@ -450,10 +472,36 @@ function asDialog(ov, label){
   ov.setAttribute('role', 'dialog');
   ov.setAttribute('aria-modal', 'true');
   ov.setAttribute('aria-label', label);
+  trapTab(ov);
   _ovWatch(ov);
   return ov;
 }
 function focusEl(el){ if(el) try{ el.focus({preventScroll:true}); }catch(e){} }
+/* review-7: dialogs keep Tab inside themselves and return focus to whatever
+   opened them — closing a sheet, Wear log or dossier dropped it on the body */
+let _dlgOpener = null;
+function saveFocus(){
+  const a = document.activeElement;
+  if(a && a.closest && a.closest('[role="dialog"],#overlay')) return;
+  try{ _dlgOpener = a; }catch(e){ _dlgOpener = null; }
+}
+function restoreFocus(){
+  const el = _dlgOpener; _dlgOpener = null;
+  if(el && el.isConnected && el.focus) focusEl(el);
+}
+const _trapped = new WeakSet();
+function trapTab(ov){
+  if(_trapped.has(ov)) return;
+  _trapped.add(ov);
+  ov.addEventListener('keydown', e => {
+    if(e.key !== 'Tab') return;
+    const f = ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+    if(!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+  });
+}
 /* review-3: Escape must close the overlay actually on top. z-index cannot
    distinguish same-z overlays, so track open order with a MutationObserver */
 const _ovIds = ['pathOv', 'overlay', 'cmpOv', 'brOverlay', 'pfOverlay', 'wearOv', 'rail'];
@@ -512,6 +560,17 @@ function syncHash(){
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
+/* review-7: numeric filters validate and clamp on change — "mr:6" in the
+   summary told the user nothing and mv=1e3 silently fell back to the default */
+const NUM_RANGE = {ymin:[1800,2100], ymax:[1800,2100], mv:[0,10000000],
+                   mr:[0,5], ml:[0,5], ms:[0,4], mpv:[0,5]};
+function clampNum(k, v){
+  const r = NUM_RANGE[k];
+  const x = parseFloat(v);
+  if(!r || !isFinite(x)) return DEFAULTS[k] || '';
+  return String(k === 'mv' ? Math.round(Math.min(r[1], Math.max(r[0], x)))
+                           : Math.round(Math.min(r[1], Math.max(r[0], x)) * 10) / 10);
+}
 /* review-3: split list values on RAW commas before percent-decoding —
    "H%C3%B6v%C3%A9+Parfumeur%2C+Ltd." is one brand (Brand-page chip), while
    "Dior,Chanel" is two; decoding first turns %2C into a separator */
@@ -547,8 +606,10 @@ function readParams(p){
       F.daypart = DAYPARTS.includes(v) ? v : '';
     } else if(k === 'say' || k === 'xsay'){
       F[k] = v.slice(0, 120);
-    } else if(NUM_KEYS.includes(k)){
-      F[k] = /^\d+(\.\d+)?$/.test(v) ? v.slice(0, 8) : (DEFAULTS[k] || '');
+    }else if(NUM_KEYS.includes(k)){
+      /* review-7: scientific notation ("mv=1e3") is a valid number — accept
+         it and clamp like any other */
+      F[k] = /^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v) ? clampNum(k, v.slice(0, 8)) : (DEFAULTS[k] || '');
     } else {
       F[k] = v.slice(0, 60);
     }
@@ -557,8 +618,13 @@ function readParams(p){
   if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
 }
 function readHash(){
+  /* review-7: contract C1 — #/?p=<id> (and the legacy #/p/<id> deep link)
+     open the perfume sheet; both used to be ignored here */
+  const pm = location.hash.match(/^#\/(?:\?p=(\d+)|p\/(\d+))/);
+  if(pm) return +(pm[1] || pm[2]);
   const m = location.hash.match(/^#\/\?(.*)$/);
   if(m) readParams(paramsFromRaw(m[1]));
+  return 0;
 }
 /* ?query-parameter links (e.g. from /analytics "search this perfume") —
    the hash still wins when both are present (review #4) */
@@ -604,7 +670,16 @@ function params(){
 let debTimer = null;
 function scheduleSearch(){ clearTimeout(debTimer); debTimer = setTimeout(() => doSearch(true), 350); }
 function doSearch(reset){
-  if(reset) offset = 0;
+  if(reset){
+    offset = 0;
+    /* review-7: a filter change while "Show more" was pending left the
+       button stuck on "Loading…" forever, and the auto relevance sort
+       survived a cleared query via paths that skipped the q listener */
+    if(pendingMore){ pendingMore = false; const mb = $('moreBtn'); if(mb){ mb.textContent = 'Show more'; mb.disabled = false; } }
+    if(!F.sortUser && !F.q && F.sort === 'best'){
+      F.sort = 'rating'; const sv = $('sort'); if(sv) sv.value = 'rating';
+    }
+  }
   const seq = ++searchSeq;
   $('resN').textContent = '…';
   $('resSub').textContent = 'searching…';
@@ -655,8 +730,16 @@ function renderHead(){
   if(F.collection) active.push('coll: ' + F.collection);
   if(F.say) active.push((F.say.startsWith('pros') ? '👍 ' : '👎 ') + F.say.split(':').slice(1).join(':').slice(0, 40));
   if(F.xsay) active.push('excl ' + (F.xsay.startsWith('cons') ? '👎 ' : '👍 ') + F.xsay.split(':').slice(1).join(':').slice(0, 36));
-  for(const k of ['mr','ml','ms','mpv']) if(F[k]) active.push(k + ':' + F[k]);
+  /* review-7: name the numeric ranges — "mr:6" told the user nothing */
+  const NUM_LBL = {mr: 'rating ≥', ml: 'longevity ≥', ms: 'sillage ≥', mpv: 'price value ≥'};
+  for(const k of ['mr','ml','ms','mpv']) if(F[k]) active.push(NUM_LBL[k] + ' ' + F[k]);
   if(+F.mv > 0) active.push('≥' + fmt(+F.mv) + ' votes');
+  if(F.ymin || F.ymax) active.push((F.ymin || '1800') + '–' + (F.ymax || 'now'));
+  /* review-7: quality sorts carry an evidence gate — say so instead of
+     silently shrinking the set to 33–43k */
+  const SORT_GATE = {loved: '≥3 opinions', longevity: '≥20 longevity votes',
+                     sillage: '≥20 sillage votes', price: '≥20 price-value votes'};
+  if(SORT_GATE[F.sort]) active.push('only perfumes with ' + SORT_GATE[F.sort]);
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
   const rc = $('railCount');
   if(rc) rc.textContent = fmt(total) + (total === 1 ? ' perfume' : ' perfumes');
@@ -850,8 +933,14 @@ function renderSayChips(){
     const sec = $('secSay');
     /* review-3 ff1: hide the whole section while the opinions table is empty */
     if(!res || !Array.isArray(res[0])){ if(sec) sec.style.display = 'none'; return; }
-    const items = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}))
-      .concat(res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c})));
+    /* review-7: pros-then-cons concat made the default twelve chips all 👍 —
+       interleave by count so both kinds appear as they actually rank */
+    const pros = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}));
+    const cons = res[1].map(o => ({v:'cons:' + o.t, l:'👎 ' + o.t, c:o.c}));
+    const items = [];
+    let pi = 0, ci = 0;
+    while(pi < pros.length || ci < cons.length)
+      items.push((ci >= cons.length || (pi < pros.length && (pros[pi].c || 0) >= (cons[ci].c || 0))) ? pros[pi++] : cons[ci++]);
     if(sec) sec.style.display = items.length ? '' : 'none';
     if(!items.length) return;
     const dl = $('xsayList');
@@ -967,7 +1056,7 @@ function makeFacet(kind, stateKey){
     if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
     else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
     else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); }
-    else if(e.key === 'Escape') closeDrop();
+    else if(e.key === 'Escape'){ e.stopPropagation(); closeDrop(); }   // review-7: phone drawer stayed closed too
   });
   drop.addEventListener('click', e => {
     const it = e.target.closest('.it');
@@ -993,7 +1082,11 @@ $('q').addEventListener('input', () => {
 $('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); doSearch(true); } });
 $('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUser = true; syncHash(); doSearch(true); });
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
-  $(id).addEventListener('change', () => { F[key] = $(id).value.trim(); syncHash(); doSearch(true); });
+  $(id).addEventListener('change', () => {
+    const cv = clampNum(key, $(id).value.trim());
+    F[key] = cv; $(id).value = cv;
+    syncHash(); doSearch(true);
+  });
 }
 /* review-3 feature 3: "include variants" — Vanilla also matches Vanille/Vanila */
 $('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1' : ''; syncHash(); doSearch(true); });
@@ -1065,7 +1158,7 @@ function simCard(s, base, basePv){
   const dlt = (hasR && base != null) ? (s.rating - base) : null;
   const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
     '<span style="color:' + (dlt > 0 ? 'var(--up, #4a9d6e)' : 'var(--down, #c0564a)') + ';font-weight:600">' +
-    (dlt > 0 ? '▲' : '▼') + Math.abs(dlt).toFixed(2) + '</span>';
+    (dlt > 0 ? '↑' : '↓') + Math.abs(dlt).toFixed(2) + '</span>';   // review-7: ▲ meant both rating change and up-votes
   return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
     '<img src="' + thumbUrl(s.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
@@ -1108,6 +1201,7 @@ function openDetail(id, isBack){
     if(detailStack.length > 20) detailStack.shift();
   }
   curDetailId = id;
+  saveFocus(); trapTab(ov);   // review-7: focus management for the sheet
   if(!isBack && !nav){
     /* deepLinkBase stays set through a deep-link session: the entry under our
        push may be the deep-linked one — closeDetail's noReopen guard swaps it */
@@ -1167,6 +1261,7 @@ function renderDetail(d){
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
     '<button id="dWatch" title="Add / remove from watchlist">☆</button>' +
     '<button id="dCmp" title="Add to compare">⚖</button>' +
+    '<button id="dShare" title="Copy a link to this perfume">🔗</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
@@ -1232,6 +1327,13 @@ function renderDetail(d){
   $('dClose').onclick = closeDetail;
   focusEl($('dClose')); /* review-3 a11y: move focus into the dialog on open */
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
+  $('dShare').onclick = () => {
+    const u = location.origin + location.pathname + '#/?p=' + p.id;
+    const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓'; setTimeout(() => { b.textContent = '🔗'; }, 1200); } };
+    if(navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(u).then(done, () => showUrlField(u));
+    else showUrlField(u);
+  };
   syncCmpMarks();
   /* review-3: history drives ← back so the URL always names the shown perfume */
   $('dBack').onclick = () => { if(detailStack.length) history.back(); };
@@ -1339,11 +1441,24 @@ function initSimilarEx(p){
       if(sB.options.length <= 1){   // first response: fill house/note options
         fill(sB, [p.brand].concat((d.options.brands || []).filter(b => b && b !== p.brand)), st.brand, 'any house');
         fill(sN, d.options.notes || [], st.note, 'any note');
+        /* review-7: family options came from the catalog top-30 — prefer
+           the candidates' own families */
+        if((d.options.families || []).length) fill(sF, d.options.families, sF.value, 'any family');
       }
       paint(d);
     }).catch(() => {
       // review-6 P1-1: errors ride the same per-request guard as responses
-      if(alive() && my === req) list.innerHTML = '<div style="color:var(--muted);font-size:12.5px">Could not load narrowed list.</div>';
+      if(alive() && my === req){
+        list.innerHTML = '<div style="color:var(--muted);font-size:12.5px">Could not load narrowed list.</div>';
+        /* review-7: the summary kept the OLD exclusions while the selects
+           showed the new ones — redraw it from the current selection */
+        const parts = [];
+        if(st.family) parts.push('not ' + st.family);
+        if(st.brand) parts.push('not ' + st.brand);
+        if(st.note) parts.push('not ' + st.note);
+        sum.innerHTML = esc(parts.length ? parts.join(' · ') : 'no exclusions') +
+          ' <span style="color:var(--bad)">— list failed to load</span>';
+      }
     });
   };
   fill(sF, famOpts(), st.family, 'any family');
@@ -1354,6 +1469,7 @@ function initSimilarEx(p){
   go();
 }
 function closeDetail(){
+  restoreFocus();   // review-7: closing the sheet gave focus back to the body
   const nav = hashNav; hashNav = false;
   $('overlay').classList.remove('open'); detailStack.length = 0; curDetailId = null;
   if(nav) return;
@@ -1415,6 +1531,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- perfumer profile ---------- */
 function openPerfumer(name){
+  saveFocus();
   let ov = $('pfOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'pfOverlay';
@@ -1459,10 +1576,11 @@ function openPerfumer(name){
     const b = $('pfClose'); if(b){ b.onclick = closePerfumer; focusEl(b); }
   });
 }
-function closePerfumer(){ const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+function closePerfumer(){ restoreFocus(); const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- brand / house dossier (F6) ---------- */
 function openBrand(name){
+  saveFocus();
   let ov = $('brOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'brOverlay';
@@ -1514,7 +1632,7 @@ function openBrand(name){
     const b = $('brClose'); if(b) b.onclick = closeBrand;
   });
 }
-function closeBrand(){ const ov = $('brOverlay'); if(ov) ov.style.display = 'none'; }
+function closeBrand(){ restoreFocus(); const ov = $('brOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- compare mode (C7) ---------- */
 const cmpState = { ids: [], labels: {} };
@@ -1565,9 +1683,9 @@ function fetchPerf(id){
     return r.json();
   }).then(d => d.p);
 }
-function closeCmp(){ const ov = $('cmpOv'); if(ov) ov.classList.remove('open'); }
+function closeCmp(){ restoreFocus(); const ov = $('cmpOv'); if(ov) ov.classList.remove('open'); }
 /* ---------- community pathfinder (E5) ---------- */
-function closePath(){ const ov = $('pathOv'); if(ov) ov.classList.remove('open'); }
+function closePath(){ restoreFocus(); const ov = $('pathOv'); if(ov) ov.classList.remove('open'); }
 function openPath(){
   let ov = $('pathOv');
   if(!ov){
@@ -1577,12 +1695,17 @@ function openPath(){
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closePath(); });
     $('pathClose').onclick = closePath;
-    focusEl($('pathClose'));
   }
   ov.classList.add('open');
+  /* review-7: focus runs after .open and on every open — it used to run
+     inside the creation branch, before .open, so later opens left focus
+     on the body */
+  saveFocus();
+  focusEl($('pathClose'));
   $('pathBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">searching the community graph…</div>';
   const a = cmpState.ids[0], b = cmpState.ids[1];
-  fetch('/api/path?a=' + a + '&b=' + b).then(r => {
+  /* review-7: smells-like by default, like the graph's path dialog */
+  fetch('/api/path?a=' + a + '&b=' + b + '&kinds=reminds').then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(renderPath).catch(e => {
@@ -1613,6 +1736,7 @@ function renderPath(d){
     el.onclick = () => { closePath(); openDetail(+el.dataset.id); });
 }
 function openCmp(){
+  saveFocus();
   let ov = $('cmpOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'cmpOv';
@@ -1744,12 +1868,13 @@ function wearSeasonNow(){
   return (m === 11 || m <= 1) ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn';
 }
 function wearDayNow(){ const h = new Date().getHours(); return (h >= 20 || h < 6) ? 'night' : 'day'; }
-function closeWear(){ const ov = $('wearOv'); if(ov) ov.style.display = 'none'; }
+function closeWear(){ restoreFocus(); const ov = $('wearOv'); if(ov) ov.style.display = 'none'; }
 // Review feature: occasion picker — the Wear-today overlay grows tabs
 // (Wear today / Office / Date night / Gym); each tab is one cached fetch.
 const WEAR_TABS = [['today', '☀ Wear today'], ['office', '💼 Office'], ['date', '💕 Date night'], ['gym', '🏃 Gym']];
 function openWear(mode){
   mode = mode || 'today';
+  saveFocus();
   let ov = $('wearOv');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'wearOv';
@@ -1880,7 +2005,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- init ---------- */
 readSearch();
-readHash();
+const _pHash = readHash();
 /* review-3: ?q= links resurrected on every reload — fold the query string into
    the hash state once, then strip it so the hash is the single source */
 if(location.search){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
@@ -1893,9 +2018,10 @@ fetch('/api/facets').then(r => r.json()).then(f => {
 /* A detail deep-link (#/p/<id> — e.g. opened from Timeline/Analytics) must
    survive init: syncHash() would overwrite it, so open it after the search */
 const mDetail = location.hash.match(/^#\/p\/(\d+)$/);
-if(!mDetail) syncHash();
+if(!mDetail && !_pHash) syncHash();
 doSearch(true);
-if(mDetail){ deepLinkBase = +mDetail[1]; openDetail(+mDetail[1], true); }
+if(_pHash){ deepLinkBase = _pHash; openDetail(_pHash, true); }
+else if(mDetail){ deepLinkBase = +mDetail[1]; openDetail(+mDetail[1], true); }
 /* review-3: closing a detail walks history back onto the applied hash —
    that must NOT re-run the search (_appliedHash tracks syncHash writes) */
 _appliedHash = location.hash;
@@ -1928,14 +2054,15 @@ window.addEventListener('hashchange', () => {
       return;
     }
     el.innerHTML = list.map((it, i) =>
-      '<div class="sp-item"><span class="sp-name" data-i="' + i + '" title="' + esc(it.label) + '">' +
-      esc(it.label) + '</span>' +
+      '<div class="sp-item"><button class="sp-name" data-i="' + i + '" title="' + esc(it.label) + '">' +
+      esc(it.label) + '</button>' +
       '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved search">✕</button></div>').join('');
     el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
       const it = read()[+n.dataset.i]; if(it) apply(it.hash);
     });
     el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
       const l = read(); l.splice(+n.dataset.i, 1); write(l); paint();
+      focusEl(btn);   // review-7: deleting a row dropped focus to the body
     });
   }
   function apply(h){

@@ -1392,7 +1392,18 @@ def search_clauses(p):
     for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
         vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
         if vals:
-            w.append(f"NOT hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
+            # review-7: exclusion takes the note's known variants too —
+            # excluding "Agarwood (Oud)" used to leave plain "Oud" rows;
+            # stored notes keep their spelling, so compare case-insensitively
+            if key == 'xnotes':
+                vs = set(vals)
+                for v in vals:
+                    vs.update(_note_alias_siblings(v.lower()))
+                    vs.update(NOTE_ALIASES.get(v, ()))
+                w.append("NOT arrayExists(x -> lower(x) IN ("
+                         + ','.join(_hl(v.lower()) for v in sorted(vs)) + "), " + arr + ")")
+            else:
+                w.append(f"NOT hasAny({arr}, [" + ','.join(_hl(v) for v in vals) + "])")
     xsay = (p.get('xsay') or [''])[0].strip()[:120]
     if xsay:
         if ':' in xsay:
@@ -1991,9 +2002,15 @@ def build_similar_ex(pid, fam, brand, note, limit):
                              * math.log1p((r['up'] or 0) + (r['down'] or 0)), r['id']))
     bt = sorted(bc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     nt = sorted(nc.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    fc = {}   # review-7: family options came from the catalog top-30 — count
+    for c in cands:   # the candidates' own families instead
+        if c['family']:
+            fc[c['family']] = fc.get(c['family'], 0) + 1
+    ft = sorted(fc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     return {'rows': rows[:limit],
             'excluded': {'family': fam, 'brand': brand, 'note': note},
-            'options': {'brands': [k for k, _ in bt], 'notes': [k for k, _ in nt]}}
+            'options': {'brands': [k for k, _ in bt], 'notes': [k for k, _ in nt],
+                        'families': [k for k, _ in ft]}}
 
 
 def build_opinion_phrases(kind, limit=16):
@@ -2076,25 +2093,30 @@ def build_layer_ideas(pid, excl=None):
     cands = ch(f"""
         SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
                f.accords AS accords, f.top_notes AS top_notes, f.middle_notes AS middle_notes,
-               f.base_notes AS base_notes, s.v AS v
-        FROM ((SELECT similar_id AS sid, up_votes + down_votes AS v
+               f.base_notes AS base_notes, s.v AS v, s.kind AS kind
+        FROM ((SELECT similar_id AS sid, up_votes + down_votes AS v, 'reminds' AS kind
               FROM fragrance_similar
               WHERE id = {pid} AND kind = 'reminds' AND up_votes + down_votes >= 5
               ORDER BY v DESC, similar_id ASC LIMIT 25)
              UNION ALL
-             (SELECT similar_id AS sid, 0 AS v
+             /* review-7: also-liked candidates need votes too and are ranked
+                behind the smells-like ones below — they used to fill 4 of the
+                top 5 layer ideas for Sauvage/Aventus */
+             (SELECT similar_id AS sid, up_votes + down_votes AS v, 'also_liked' AS kind
              FROM fragrance_similar
-             WHERE id = {pid} AND kind = 'also_liked'
-             ORDER BY sid ASC LIMIT 25)) AS s
+             WHERE id = {pid} AND kind = 'also_liked' AND up_votes + down_votes >= 5
+             ORDER BY v DESC, similar_id ASC LIMIT 25)) AS s
         INNER JOIN fragrances AS f ON f.id = s.sid
         ORDER BY s.v DESC, s.sid ASC LIMIT 60""")
     accX = set(x['accords'])
     baseX = set(x['base_notes'])
     heartX = set(x['top_notes']) | set(x['middle_notes'])
     out = []
+    seen = set()   # review-7: a perfume on both edge kinds counts once, as reminds
     for c in cands:
-        if c['id'] == pid or c['id'] in excl:
+        if c['id'] == pid or c['id'] in excl or c['id'] in seen:
             continue
+        seen.add(c['id'])
         accY = set(c['accords'])
         baseY = set(c['base_notes'])
         heartY = set(c['top_notes']) | set(c['middle_notes'])
@@ -2113,8 +2135,10 @@ def build_layer_ideas(pid, excl=None):
         if adds:
             hint.append('adds ' + ', '.join(adds))
         out.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'], 'rating': c['rating'],
-                    'v': c['v'], 'hint': '; '.join(hint), 'score': blend * 2 + comp})
-    out.sort(key=lambda r: (-r['score'], r['id']))
+                    'v': c['v'], 'hint': '; '.join(hint), 'score': blend * 2 + comp,
+                    'kind': c['kind']})
+    # review-7: smells-like first — also-liked pairs only fill the gaps
+    out.sort(key=lambda r: (0 if r['kind'] == 'reminds' else 1, -r['score'], r['id']))
     return out[:5]
 
 
@@ -2638,8 +2662,11 @@ def build_path(a, b, depth=4, kinds=None):
 # ---- CSV export (E-backlog) ----
 def build_csv(p):
     """Same clauses/sort as /api/search, as CSV text. BOM so Excel detects
-    UTF-8; the header row is written even when nothing matches; a trailing
-    comment marks the 10 000-row export cap (review-3 search-minor)."""
+    UTF-8; the header row is written even when nothing matches. review-7:
+    direction in English like the UI, NULL quality columns stay empty (the
+    API's ifNull(...,0) wrote 0 for "no data" in 878 of 10 000 rows), rstd
+    rounded, descr cut on a word boundary, and the 10 000-row cap rides the
+    X-Export-Truncated header instead of a comment line inside the data."""
     w, sort_key = _search_where(p)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
@@ -2648,8 +2675,25 @@ def build_csv(p):
         order = 'o.net DESC, id ASC'
     elif sort_key == 'best':
         order = _best_rel((p.get('q') or [''])[0])
-    rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{join}{where}"
+    cols = (SEARCH_COLS
+            .replace('ifNull(longevity_avg,0) lng', 'longevity_avg AS lng')
+            .replace('ifNull(sillage_avg,0) sil', 'sillage_avg AS sil')
+            .replace('ifNull(price_value_avg,0) val', 'price_value_avg AS val'))
+    rows = ch(f"SELECT {cols} FROM fragrances{join}{where}"
               f" ORDER BY {order} LIMIT 10000")
+    DIR_EN_CSV = {'восточный': 'Oriental', 'цветочный': 'Floral', 'фужерный': 'Fougère',
+                  'древесный': 'Woody', 'гурманский': 'Gourmand', 'кожаный': 'Leather',
+                  'шипр': 'Chypre', 'свежий': 'Fresh', 'другое': 'Other'}
+    for r in rows:
+        if r.get('dir') in DIR_EN_CSV:
+            r['dir'] = DIR_EN_CSV[r['dir']]
+        if isinstance(r.get('rstd'), float):
+            r['rstd'] = round(r['rstd'], 2)
+        dsc = r.get('descr')
+        if isinstance(dsc, str) and len(dsc) >= 218:
+            cut = dsc.rfind(' ')
+            if cut > 150:
+                r['descr'] = dsc[:cut] + '…'
     buf = io.StringIO()
     buf.write('\ufeff')
     wr = csv.writer(buf)
@@ -2670,9 +2714,7 @@ def build_csv(p):
                 return "'" + s if s[:1] in ('=', '+', '-', '@') else s
             return v
         wr.writerow([_cell(v) for v in r.values()])
-    if len(rows) >= 10000:
-        buf.write('# export capped at 10000 rows — narrow the filters for the full set\n')
-    return buf.getvalue()
+    return buf.getvalue(), len(rows) >= 10000
 
 
 # ---- corpus timeline (E-backlog) ----
@@ -3896,9 +3938,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/export.csv':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
-                self._send(200, build_csv(qs), 'text/csv; charset=utf-8',
+                csv_text, truncated = build_csv(qs)
+                self._send(200, csv_text, 'text/csv; charset=utf-8',
                            headers={'Content-Disposition':
-                                    'attachment; filename="perfumes.csv"'})
+                                    'attachment; filename="perfumes.csv"',
+                                    **({'X-Export-Truncated': '1'} if truncated else {})})
             elif path == '/api/path':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]
@@ -3928,8 +3972,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             ks = [k for k in (qs.get('kinds') or [''])[0].split(',') if k]
                             res = _bounded('pth:%d:%d:%s' % (int(a), int(b), ','.join(sorted(ks))), TTL,
                                            lambda: build_path(int(a), int(b), kinds=ks or None))
-                            # unknown/disconnected ids -> 404, not an empty 200
-                            self._send(200 if res.get('found') else 404, json.dumps(res))
+                            # review-7: 200 for a valid "no path found" — the
+                            # 404 made clients throw before renderPath could
+                            # say it; unknown ids above keep their 404
+                            self._send(200, json.dumps(res))
             elif path == '/favicon.ico':
                 self._send(200, FAVICON_PNG, 'image/png',
                            headers={'Cache-Control': 'public, max-age=86400'})
