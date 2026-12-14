@@ -125,6 +125,13 @@ def _validate(force_raw):
         return 'force payload has no edges list'
     if not payload.get('built'):
         return 'force payload has no snapshot tag'
+    # review-7: a scent-families failure used to ship a pack with no badges —
+    # the family map and the accord edges must be present and non-empty
+    fams = payload.get('fams')
+    if not isinstance(fams, dict) or not fams:
+        return 'force payload has no fams (scent families missing — did build_families run?)'
+    if not isinstance(payload.get('edgesAcc'), list) or not payload['edgesAcc']:
+        return 'force payload has no edgesAcc'
     return None
 
 

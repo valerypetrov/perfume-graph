@@ -172,6 +172,13 @@ td.num{text-align:right}
       if (_pv[inp.dataset.name] != null) inp.value = _pv[inp.dataset.name];
     });
   }catch(e){}
+  /* review-7: a shared link prefilled the editor but never ran — run it,
+     the URL was produced by a real execution. Deferred: run() touches
+     buttons assigned further down the script. */
+  try{
+    if (new URLSearchParams(location.search).get('q'))
+      setTimeout(function(){ run(false); }, 0);
+  }catch(e){}
   // Review-2: the subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
     if(s && s.built) $('pgSub').textContent =
@@ -327,6 +334,15 @@ td.num{text-align:right}
       }
     }
     metaEl.textContent = bits.join(' · ');
+    /* review-7: wide results scroll sideways with no cue on phones */
+    requestAnimationFrame(function(){
+      if (wrapEl && !wrapEl.hidden && wrapEl.scrollWidth > wrapEl.clientWidth + 4){
+        var cue = document.createElement('span');
+        cue.textContent = ' · wide — scroll →';
+        cue.style.color = 'var(--muted)';
+        metaEl.appendChild(cue);
+      }
+    });
     // review-3 feature 9: "show these in the graph" when the result has ids —
     // one id centers the graph, up to four open the compare view
     var idCol = (res.columns || []).indexOf('id');
@@ -384,6 +400,9 @@ td.num{text-align:right}
 
   function run(explain){
     if (runCtrl) return;  // review-5 :59 — one active run owns button, id and results; Ctrl+Enter mid-run is a no-op
+    if (_urlT){ clearTimeout(_urlT); _urlT = null; }   // review-7: a pending debounce
+                                                       // would rewrite the URL after a
+                                                       // cancel restores the old one
     var sql = sqlEl.value.trim();
     clearErr();
     if (!sql){ showErr('Query is empty.'); return; }
@@ -393,8 +412,15 @@ td.num{text-align:right}
     // shared link reproduces the run instead of the SQL without its values
     var params = {};
     var pIn = document.querySelectorAll('.pg-param');
-    for (var pi = 0; pi < pIn.length; pi++)
-      if (pIn[pi].value) params[pIn[pi].dataset.name] = pIn[pi].value;
+    /* review-7: empty String params were dropped, so CH answered
+       "Substitution `house` is not set" — an empty value is a valid
+       substitution; only empty NON-string params stay omitted */
+    for (var pi = 0; pi < pIn.length; pi++){
+      var pv = pIn[pi].value;
+      if (pv !== '' || /string/i.test(pIn[pi].dataset.type || ''))
+        params[pIn[pi].dataset.name] = pv;
+    }
+    var _prevUrl = location.pathname + location.search;
     try{
       history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql) +
         (Object.keys(params).length ? '&params=' + encodeURIComponent(JSON.stringify(params)) : ''));
@@ -428,13 +454,42 @@ td.num{text-align:right}
       cancelBtn.hidden = true; runCtrl = null;
       statusEl.textContent = '';
       // review-3: Cancel — an aborted fetch must not wipe the previous result
-      if (e && e.name === 'AbortError'){ statusEl.textContent = 'cancelled'; return; }
+      if (e && e.name === 'AbortError'){
+        /* review-7: the URL followed the cancelled SQL while the old results
+           stayed on screen — restore the URL of what is still displayed */
+        try{ history.replaceState(null, '', _prevUrl); }catch(e2){}
+        statusEl.textContent = 'cancelled'; return;
+      }
       showErr('Network error: ' + e);
     });
   }
 
   runBtn.onclick = function(){ run(false); };
   explainBtn.onclick = function(){ run(true); };
+  /* review-7: Share copies the address bar, which only moved when a query
+     ran — keep it in step with the editor (debounced) so a shared link is
+     the query on screen, not the last run */
+  var _urlT;
+  function syncUrl(){
+    clearTimeout(_urlT);
+    _urlT = setTimeout(function(){
+      var sq = sqlEl.value.trim();
+      var pm = {};
+      var pin = document.querySelectorAll('.pg-param');
+      for (var pi = 0; pi < pin.length; pi++){
+        var pv = pin[pi].value;
+        if (pv !== '' || /string/i.test(pin[pi].dataset.type || ''))
+          pm[pin[pi].dataset.name] = pv;
+      }
+      try{
+        history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sq) +
+          (Object.keys(pm).length ? '&params=' + encodeURIComponent(JSON.stringify(pm)) : ''));
+      }catch(e){}
+    }, 300);
+  }
+  sqlEl.addEventListener('input', syncUrl);
+  var _pb = $('paramBox');
+  if (_pb) _pb.addEventListener('input', syncUrl);
   sqlEl.addEventListener('keydown', function(e){
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); run(); }
   });
@@ -515,7 +570,7 @@ var AC_FN = ('count sum avg min max round floor ceil abs sqrt pow log exp length
   'replace trim ltrim rtrim concat reverse position positionCaseInsensitive arrayJoin arrayCount ' +
   'arrayMap arrayFilter arraySort groupArray arrayStringConcat has hasAll hasAny uniq uniqExact ' +
   'quantile median stddev varPop if multiIf coalesce nullIf empty notEmpty toString toFloat64 toInt64 ' +
-  'assumeNotNull tuple array flatten range numbers modulo intDiv').split(' ');
+  'assumeNotNull tuple array flatten range modulo intDiv').split(' ');
 var AC_TBL = ['fragrances', 'fragrance_similar', 'fragrance_snapshots', 'perfume_opinions'];
 var acBox = document.createElement('div');
 acBox.id = 'acBox'; acBox.hidden = true;
@@ -624,6 +679,22 @@ fetch('/api/playground/schema').then(function(r){ return r.json(); }).then(funct
   }).join('');
   box.hidden = false;
 }).catch(function(){});
+
+/* review-7: at 390px the schema panel sat between the editor and the
+   results — below the breakpoint it moves under the results */
+function placeSchema(){
+  var sb = document.getElementById('schemaBox');
+  var rc = document.getElementById('resultCol');
+  var ec = document.getElementById('editorCol');
+  if (!sb || !rc || !ec) return;
+  if (window.matchMedia('(max-width:900px)').matches){
+    if (sb.parentElement !== rc) rc.appendChild(sb);
+  } else {
+    if (sb.parentElement !== ec) ec.appendChild(sb);
+  }
+}
+window.addEventListener('resize', placeSchema);
+placeSchema();
 </script>
 </body>
 </html>

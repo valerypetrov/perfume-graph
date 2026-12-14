@@ -86,6 +86,15 @@ def main():
     if rc != 0:
         sys.exit(f'INSERT failed rc={rc}')
     if fresh:
+        # review-7: a truncated source used to EXCHANGE an empty opinions
+        # table over the live one — sanity-check the new rows first
+        new_n = _count('perfume_opinions_new')
+        old_n = _count('perfume_opinions')
+        if new_n == 0 or (old_n and new_n < old_n // 2 and '--force' not in sys.argv):
+            subprocess.run(CH + ['--query', 'TRUNCATE TABLE IF EXISTS perfume_opinions_new'],
+                           capture_output=True, text=True, timeout=120)
+            sys.exit(f'refusing to EXCHANGE: {new_n} new rows vs {old_n} live '
+                     f'(source truncated? pass --force to override)')
         r = subprocess.run(CH + ['--query',
             'EXCHANGE TABLES perfume_opinions AND perfume_opinions_new'],
             capture_output=True, text=True, timeout=120)
@@ -99,7 +108,20 @@ def main():
         capture_output=True, text=True, timeout=120)
     print(f'DONE in {time.time()-t0:.0f}s | perfumes with opinions: {n_perf} | bad lines: {n_skip}')
     print('verify (rows, perfumes, pros, cons):', v.stdout.strip())
-    _refresh_server()
+    # review-7: import.sh refreshes ONCE at the END of the full pipeline
+    # (after the pack publishes); refreshing here exposed partially-built
+    # state (opinions in, families not yet) mid-pipeline
+    if os.environ.get('PG_PIPELINE') != '1':
+        _refresh_server()
+
+
+def _count(table):
+    r = subprocess.run(CH + ['--format', 'TSV', '--query', f'SELECT count() FROM {table}'],
+                       capture_output=True, text=True, timeout=120)
+    try:
+        return int(r.stdout.strip())
+    except ValueError:
+        return 0
 
 
 def _refresh_server():

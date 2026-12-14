@@ -63,6 +63,13 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   echo "== parquet export (optional) =="
   clickhouse-local --path ./ch_data -q "INSERT INTO FUNCTION file('fragrances.parquet', Parquet) SELECT * FROM file('fragrances.jsonl', JSONEachRow)" || echo "(parquet skipped)"
   ls -la fragrances.parquet 2>/dev/null || true
+  # review-7: the local branch builds ./ch_data only — the live site is NOT
+  # updated; leave a marker and exit non-zero instead of a silent success
+  mkdir -p pack
+  printf 'clickhouse-local branch — live pipeline NOT run (ClickHouse server down); data in ./ch_data\n' \
+    > pack/DERIVED_INCOMPLETE
+  echo "== clickhouse-local done — live site NOT updated (server down); run marked incomplete =="
+  exit 2
 elif command -v clickhouse >/dev/null 2>&1; then
   echo "== clickhouse server (localhost:9000) =="
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
@@ -88,7 +95,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
   python3 normalize_family.py
   echo "== pipeline: import opinions (ai_summary) =="
   if [ -f ../download/perfumes.jsonl ]; then
-    python3 import_opinions.py ../download/perfumes.jsonl
+    PG_PIPELINE=1 python3 import_opinions.py ../download/perfumes.jsonl
   else
     echo "  skipped: ../download/perfumes.jsonl not found"
     MISSING_INPUTS="$MISSING_INPUTS ../download/perfumes.jsonl"

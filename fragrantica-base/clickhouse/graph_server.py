@@ -243,6 +243,10 @@ _PG_ERR_MAP = {
     '159': 'query exceeded the 15 s limit — narrow the scan or aggregate',
     '158': 'server limit reached — narrow the query (WHERE, LIMIT, aggregate)',
     '241': 'query aborted by server limits — narrow the query',
+    # review-7: a bad/missing {name} parameter showed the raw "Code: 457"
+    '457': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
+    # this CH build answers UNKNOWN_QUERY_PARAMETER with 456
+    '456': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
 }
 
 
@@ -1446,6 +1450,17 @@ def search_clauses(p):
         if 0 < f <= 5:
             w.append(f"{col} >= {f}")
     return w
+
+
+def _num_param_errors(qs):
+    """review-7: malformed numeric params (mv=abc, ymin=x) were silently
+    dropped — the filter just did not apply; the siblings answer 400."""
+    bad = []
+    for k in ('ymin', 'ymax', 'mv', 'mr', 'ml', 'ms', 'mpv'):
+        v = (qs.get(k) or [''])[0]
+        if v and not re.fullmatch(r'[0-9]+(\.[0-9]+)?', v):
+            bad.append(k + '=' + v[:16])
+    return bad
 
 
 # shared by /api/search, /api/result_stats and /api/export.csv so the loved
@@ -3496,6 +3511,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = gzip.compress(body, 6)
             gzipped = True
         headers = dict(headers or {})
+        # review-7: paths that set close_connection still sent keep-alive
+        # headers — the client pipelined onto a connection about to drop
+        if self.close_connection:
+            headers.setdefault('Connection', 'close')
         etag = headers.pop('ETag', None)
         cache = headers.pop('Cache-Control', 'no-store')
         # Review server-misc: pages/APIs over daily-snapshot data shipped
@@ -3720,6 +3739,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/result_stats':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
+                _bad = _num_param_errors(qs)
+                if _bad:
+                    self._send(400, json.dumps({'error': 'bad numeric parameter: ' + ', '.join(_bad)}))
+                    return
                 key = 'rs:' + hashlib.sha1(
                     urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
                 self._send(200, json.dumps(_bounded(key, TTL, lambda: build_result_stats(qs)), ensure_ascii=False))
@@ -3773,6 +3796,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/search':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
+                _bad = _num_param_errors(qs)
+                if _bad:
+                    self._send(400, json.dumps({'error': 'bad numeric parameter: ' + ', '.join(_bad)}))
+                    return
                 # in-memory LRU too: the HTTP max-age layer alone left every
                 # call at ~0.2-0.7 s (review 3 ff2 "search never cached")
                 key = 'q:' + hashlib.sha1(
@@ -3986,6 +4013,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/export.csv':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
+                _bad = _num_param_errors(qs)
+                if _bad:
+                    self._send(400, json.dumps({'error': 'bad numeric parameter: ' + ', '.join(_bad)}))
+                    return
                 csv_text, truncated = build_csv(qs)
                 self._send(200, csv_text, 'text/csv; charset=utf-8',
                            headers={'Content-Disposition':
@@ -4270,6 +4301,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except RuntimeError as e:
             ms = int((time.time() - t0) * 1000)
             raw = ' '.join(str(e).split())[:600]
+            if not explain and re.search(r'\bCode:\s*62\b', raw):
+                # review-7: the wrapper shifts positions and quotes its own
+                # LIMIT — re-run the SQL as typed (a parse fails fast, no
+                # scan) so the message carries the user's coordinates
+                try:
+                    ch_playground(sql, pwd, params)
+                except RuntimeError as e2:
+                    raw2 = ' '.join(str(e2).split())[:600]
+                    if re.search(r'\bCode:\s*62\b', raw2):
+                        raw = raw2
             cm = re.search(r'\bCode:\s*(\d+)', raw)
             if cm and cm.group(1) in _PG_ERR_MAP:
                 err = _PG_ERR_MAP[cm.group(1)]
@@ -4280,7 +4321,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        'budget is spent; try again later')
             else:
                 # review-3: version/build details stay server-side (audit keeps raw)
-                err = re.sub(r'\(version [^)]*\)', '', raw).strip()[:300]
+                # review-7: the build suffix has NESTED parens — "(version X
+                # (official build))" — the old single-level regex left a stray ")"
+                err = re.sub(r'\s*\(version\b.*?\)\s*\)\s*$', '', raw)
+                err = re.sub(r'\s*\(version\b[^()]*\)\s*$', '', err).strip()[:300]
             _pg_audit(ip, sql, 400, None, ms, raw)
             # CH internals (user name, host:port) stay server-side; the audit
             # log keeps the full text
