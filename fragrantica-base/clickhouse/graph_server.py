@@ -1325,6 +1325,10 @@ def search_clauses(p):
                         # ('Ethiopian Black Pepper') still match
                         clauses.append("arrayExists(n -> match(lower(n), '\\\\b"
                                        + st + "'), " + arr + ")")
+                    # review-7 #8: alias-table siblings are exact spellings
+                    for alt in _note_alias_siblings(v.lower()):
+                        clauses.append("arrayExists(n -> n = " + _hl(alt)
+                                       + ", " + arr + ")")
             w.append('(' + ' OR '.join(clauses) + ')')
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
@@ -1515,16 +1519,65 @@ def _best_rel(q):
     return ', '.join(parts)
 
 
+# review-7 #8: ONE reviewed alias table — spelling variants of the same note,
+# keyed by the canonical (most frequent) corpus spelling. Used by note_trend
+# merging, the note dossier's "same note, other spelling" list and the nvar
+# expansion, so a renamed note counts as one note everywhere. Distinct notes
+# (Lily vs Lily-of-the-Valley, Virginia Cedar vs Cedar, Madagascar Vanilla
+# vs Vanilla) are NOT aliases and must never be added here.
+NOTE_ALIASES = {
+    'Mandarin Orange': ('mandarin',),
+    'Lily-of-the-Valley': ('lily of the valley',),
+    'Agarwood (Oud)': ('oud', 'agarwood'),
+    'Cedar': ('cedarwood',),
+    'Vanilla': ('vanille',),
+}
+# shrunk-lift constant: (c+k·p)/(n+k) pulls tiny-sample lifts toward 1
+_LIFT_K = 10
+
+
+def _note_canon(low):
+    """Canonical display name for a lower-cased note, or None when the note
+    has no reviewed aliases."""
+    for canon, variants in NOTE_ALIASES.items():
+        if low == canon.lower() or low in variants:
+            return canon
+    return None
+
+
+def _note_alias_siblings(low):
+    """Other spellings of the same note per the alias table."""
+    canon = _note_canon(low)
+    if not canon:
+        return []
+    return [a for a in [canon] + list(NOTE_ALIASES[canon])
+            if a.lower() != low]
+
+
+def _shrunk_lift(c, n, p, k=_LIFT_K):
+    """review-7 #8: one shrunk lift for every page — (c+k·p)/(n+k) over the
+    base rate p, so tiny samples (Beer/Ale ×1001.63 on 1 perfume) collapse
+    toward 1 instead of topping the list."""
+    if not p or n + k <= 0:
+        return 0.0
+    return ((c + k * p) / (n + k)) / p
+
+
 def _note_variant_expansion(vals):
     """review-5: which distinct corpus note names the nvar stems actually
     pull in — the UI shows this next to the Include-variants checkbox so the
     expansion is never a black box."""
     stems = []
+    sib = []
     for v in vals:
-        stems.extend(NOTE_VARIANTS.get(v.strip().lower(), ()))
-    if not stems:
+        lv = v.strip().lower()
+        stems.extend(NOTE_VARIANTS.get(lv, ()))
+        sib.extend(_note_alias_siblings(lv))
+    if not stems and not sib:
         return []
-    cond = ' OR '.join("match(lower(n), '\\\\b%s')" % s for s in stems)
+    parts = ["match(lower(n), '\\\\b%s')" % s for s in stems]
+    parts += ["n = %s" % _hl(s) for s in dict.fromkeys(sib)]
+    cond = ' OR '.join(parts)
     rows = ch(f"SELECT DISTINCT note AS n FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
               f" ARRAY JOIN ns AS note WHERE {cond} AND note != '' ORDER BY n LIMIT 40")
     return [r['n'] for r in rows]
@@ -2003,7 +2056,8 @@ def _catalog_note_counts():
 def _signature(notes, cat, slice_tot=None):
     """Signature notes measured against the whole catalogue (review #10):
     lift = slice's share of note occurrences / catalogue's share — not raw
-    counts. Guard: >= 3 occurrences in the slice so tiny slices don't top it.
+    counts. Guard: >= 5 occurrences in the slice (review-7 #8) so tiny
+    slices don't top it.
     review-4 #5: slice_tot = the slice's WHOLE note occurrences — the old
     top-40-only denominator inflated lifts (Chanel ×1.34)."""
     tot = slice_tot or sum(x['c'] for x in notes) or 1
@@ -2011,10 +2065,10 @@ def _signature(notes, cat, slice_tot=None):
     out = []
     for x in notes:
         cc = cat.get(x['n'], 0)
-        if x['c'] < 3 or not cc:
+        if x['c'] < 5 or not cc:
             continue
         out.append({'n': x['n'], 'c': x['c'],
-                    'lift': round((x['c'] / tot) / (cc / cat_tot), 1)})
+                    'lift': round(_shrunk_lift(x['c'], tot, cc / cat_tot), 1)})
     out.sort(key=lambda r: (-r['lift'], -r['c']))
     return out[:10]
 
@@ -2326,8 +2380,10 @@ def build_note_page(name):
     # per-perfume shares (review-3 ff7: the old base divided by per-occurrence
     # shares across the four note tiers, inflating lift ~8x — Vanilla/Musk x9.44
     # against a real x1.14)
+    # review-7 #8: shrunk lift everywhere; under c<5 the chip hides (None)
     pairs = [{'n': r['n'], 'c': r['c'],
-              'lift': round((r['c'] / n) / (cat[r['n']] / tot_p), 2) if cat.get(r['n']) else 0}
+              'lift': round(_shrunk_lift(r['c'], n, cat[r['n']] / tot_p), 2)
+                      if (cat.get(r['n']) and r['c'] >= 5) else None}
              for r in pair]
     brands = ch(f"SELECT brand, uniqExact(id) AS c FROM fragrances"
                 f" WHERE arrayExists(x -> x = {h}, {_NOTE_ARR})"
@@ -2339,9 +2395,11 @@ def build_note_page(name):
     over = []
     for r in brands:
         bn = btotm.get(r['brand'], 0)
-        if bn < 3 or not share:
+        # review-7 #8: c>=5 replaces the brand-total>=3 floor — Beer/Ale
+        # showed Wren Atelier ×1001.63 on a single perfume
+        if r['c'] < 5 or not share:
             continue
-        lift = (r['c'] / bn) / share
+        lift = _shrunk_lift(r['c'], bn, share)
         if lift >= 1.3:
             over.append({'brand': r['brand'], 'c': r['c'], 'n': bn, 'lift': round(lift, 2)})
     over.sort(key=lambda x: (-x['c'], -x['lift']))
@@ -2351,24 +2409,18 @@ def build_note_page(name):
              f" countIf(arrayExists(x -> x = {h}, base_notes)) AS b,"
              f" countIf(arrayExists(x -> x = {h}, flat_notes)) AS f"
              f" FROM fragrances")[0]
-    # aliases: catalog spellings under this note's NOTE_VARIANTS stems (or a
-    # 6-char prefix when absent); whole-word stems need a word boundary
+    # review-7 #8: "same note, other spelling" = the reviewed alias table;
+    # the old stem/6-char-prefix heuristic listed unrelated notes (Vanilla ->
+    # Vanilla Orchid) and missed the real ones (Mandarin -> Mandarin Orange)
     low = name.lower()
-    words = low.split()
-    stems = NOTE_VARIANTS.get(low, ())
+    canon = _note_canon(low)
     aliases = []
-    for v, c in cat.items():
-        lv = v.lower()
-        if lv == low or c < 20 or lv in NOTE_VARIANTS:
-            continue
-        if stems:
-            for s in stems:
-                if lv.startswith(s) and (s not in words or len(lv) == len(s)
-                                         or not lv[len(s)].isalpha()):
-                    aliases.append({'name': v, 'n': c})
-                    break
-        elif len(low) >= 6 and lv.startswith(low[:6]):
-            aliases.append({'name': v, 'n': c})
+    if canon:
+        for v, c in cat.items():
+            if c < 20 or v.lower() == low:
+                continue
+            if _note_canon(v.lower()) == canon:
+                aliases.append({'name': v, 'n': c})
     aliases.sort(key=lambda r: (-r['n'], r['name']))
     return {'name': name, 'total': n, 'decades': decades, 'top': top,
             'pairs': pairs, 'overuse': over[:10],
@@ -2570,14 +2622,11 @@ def build_note_shifts():
     if len(decs) < 2:
         return {'ready': False, 'reason': 'need at least two decades with data'}
     d1, d0 = decs[-1], decs[-2]
-    # review-4 #5 / feature-1 seed: merge the dictionary's spelling variants
-    # (Cedarwood = Cedar, Vanille = Vanilla, Oud = Agarwood (Oud)) so a
-    # renamed note ranks as one note, not two opposing movers
-    merge = {'cedarwood': 'Cedar', 'vanille': 'Vanilla',
-             'oud': 'Agarwood (Oud)', 'agarwood': 'Agarwood (Oud)'}
     per = {}
     for r in counts:
-        canon = merge.get(r['note'].strip().lower(), r['note'])
+        # review-7 #8: one reviewed alias table — the old 4-key merge left
+        # Mandarin (+3.9pp) and Mandarin Orange (−5.7pp) as opposing movers
+        canon = _note_canon(r['note'].strip().lower()) or r['note']
         dd = per.setdefault(canon, {})
         dd[r['d']] = dd.get(r['d'], 0) + r['c']
     out = []
@@ -2696,7 +2745,7 @@ def build_compare_houses(brands):
             if g <= 0 or c / t < 0.01:
                 continue   # rare-note lift is noise: need >= 1% of the house's mentions
             sig.append({'note': note, 'c': c, 'share': round(100 * c / t, 1),
-                        'lift': round((c / t) / g, 1)})
+                        'lift': round(_shrunk_lift(c, t, g), 1)})
         sig.sort(key=lambda x: (-x['lift'], -x['c']))
         dtot = sum(x['c'] for x in dirmap.get(b, [])) or 1
         dlist = sorted(({'d': x['d'], 'c': x['c'], 'pct': round(100 * x['c'] / dtot, 1)}

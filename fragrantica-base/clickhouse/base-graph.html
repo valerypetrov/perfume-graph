@@ -3394,7 +3394,10 @@ function updateNoteChipVis(){
   visiblePerfumes().forEach(p => {
     const s = noteStr(p);
     if(!s) return;
-    s.split('|').forEach(x => { const t = x.trim(); cnt[t] = (cnt[t] || 0) + 1; });
+    /* review-7 #8: '|' separates pyramid levels, ',' separates notes —
+       splitting on '|' alone counted level chunks, never single notes
+       ("Musk · 30 shown" while 1,554 Musk perfumes were visible) */
+    s.split(/[|,]/).forEach(x => { const t = x.trim(); if(t) cnt[t] = (cnt[t] || 0) + 1; });
   });
   chips.forEach(c => {
     const v = c.querySelector('.visN');
