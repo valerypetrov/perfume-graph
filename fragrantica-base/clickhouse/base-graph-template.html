@@ -132,6 +132,7 @@ tr.sel td{background:var(--row-sel)}
 .sp-item{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px dashed var(--border);font-size:13px}
 .sp-item .sp-name{flex:1;cursor:pointer;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-item .sp-name:hover{color:var(--accent)}
+.sp-item .sp-fo{color:var(--muted);font-size:11px;margin-left:5px}
 .sp-item .sp-del{cursor:pointer;color:var(--muted);border:none;background:none;font-size:13px;padding:2px 4px}
 .sp-item .sp-del:hover{color:#e06c75}
 .sp-note{color:var(--muted);font-size:11px;margin-top:8px}
@@ -3563,8 +3564,9 @@ let _pendingCam = null;
 function applyPendingCam(){
   const c = _pendingCam; _pendingCam = null;
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
-  transform.k = c[0]; transform.x = c[1]; transform.y = c[2];
-  draw();
+  // review-6 P1-3: through setCam — target must move WITH transform, else the
+  // next zoom eases back to the stale target ("Zoom In appears to do nothing")
+  setCam(c[1], c[2], c[0], true);
 }
 (function(){
   const KEY = 'pgSavedViews';
@@ -3587,7 +3589,7 @@ function applyPendingCam(){
     }
     el.innerHTML = list.map((it, i) =>
       '<div class="sp-item"><span class="sp-name" data-i="' + i + '" title="' + esc(it.label) + '">' +
-      esc(it.label) + '</span>' +
+      esc(it.label) + (it.cam ? '' : '<span class="sp-fo">filters only</span>') + '</span>' +
       '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved view">✕</button></div>').join('');
     el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
       const it = read()[+n.dataset.i]; if(it) applyView(it);
@@ -3599,6 +3601,7 @@ function applyPendingCam(){
   function applyView(it){
     pop.hidden = true;
     if(location.hash === it.hash){
+      _pendingCam = it.cam || null;   // review-6 P1-3: same-hash restores the camera too
       if(readGraphHash()) applyGraphHashToUI();
       applyPendingCam();
     }else{
@@ -3616,7 +3619,7 @@ function applyPendingCam(){
     write(l);
     document.getElementById('viewsLabel').value = '';
     paint();
-    btn.textContent = '✓ Saved';
+    btn.textContent = state.view === 'graph' ? '✓ Saved' : '✓ Saved · filters only';
     clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔖 Views'; }, 1400);
   }
   btn.onclick = e => {
