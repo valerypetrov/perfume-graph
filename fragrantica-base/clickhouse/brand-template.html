@@ -24,9 +24,13 @@ main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
 .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:110px}
 .stat .v{font-size:16px;font-weight:700}
 .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
-#grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:820px){#grid{grid-template-columns:1fr}}
+/* review-7: 1fr columns kept their content min-width — the page overflowed
+   320px phones (379px wide); minmax(0,1fr) lets cards shrink */
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:820px){#grid{grid-template-columns:minmax(0,1fr)}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+/* review-7: a note chip and its "find in Search" chip wrap as one unit */
+.sigpair{display:inline-flex;align-items:center;gap:6px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none}
 .chip .cnt{color:var(--muted);font-size:11px}
@@ -47,7 +51,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pname{font-weight:600}
 .pbrand{color:var(--muted);font-size:12px}
 #loading{padding:40px;text-align:center;color:var(--muted)}
-#err{color:#c0564a;padding:20px;display:none}
+#err{color:var(--down);padding:20px;display:none}
 svg text{fill:var(--muted);font-size:11px}
 /* ── unified top nav ── */
 </style>
@@ -150,7 +154,10 @@ const FACET_URL = '/search?' + FACET + '=' + encodeURIComponent(NAME) + '&mv=0';
 
 function renderTimeline(tl){
   if(!tl || !tl.length) return;
-  const W = 460, H = 190, PAD = 34, max = Math.max(...tl.map(d => d[1]));
+  /* review-7: fixed W=460 shrank to 5.8px labels on phones — size from the
+     container (the Timeline pattern) */
+  const el0 = $('tlChart');
+  const W = Math.max(300, el0.clientWidth || 460), H = 190, PAD = 34, max = Math.max(...tl.map(d => d[1]));
   const bw = (W - PAD) / tl.length;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   tl.forEach((d, i) => {
@@ -188,15 +195,18 @@ function load(){
     $('bTitle').textContent = (KIND === 'brand' ? '🏛 House: ' : '🧪 Perfumer: ') + d.name;
     $('bSub').textContent = fmt(s.n) + ' perfumes' +
       (s.avg_r != null ? ' · avg ★ ' + (+s.avg_r).toFixed(2) : '') +
-      (s.y0 ? ' · ' + s.y0 + '–' + s.y1 : '') +
-      (KIND === 'brand' && s.lng ? ' · longevity ' + s.lng + ' · sillage ' + s.sil +
+      /* review-7: "Active 2015–2015" — one year is not a range */
+      (s.y0 ? ' · ' + (s.y1 && s.y1 !== s.y0 ? s.y0 + '–' + s.y1 : String(s.y0)) : '') +
+      /* review-7: "sillage 2.4" next to "2.29" — two decimals everywhere */
+      (KIND === 'brand' && s.lng ? ' · longevity ' + (+s.lng).toFixed(2) + ' · sillage ' +
+        (s.sil != null ? (+s.sil).toFixed(2) : '—') +
         ' · price-value ' + (s.val != null ? (+s.val).toFixed(2) + '/5' : '—') : '');
     $('loading').style.display = 'none';
     const stats = [
       ['Perfumes', fmt(s.n)],
       ['Avg rating', s.avg_r != null ? '★ ' + (+s.avg_r).toFixed(2) : '—',
        'vote-weighted average — the same aggregation Analytics uses'],
-      ['Active', s.y0 ? s.y0 + '–' + s.y1 : '—'],
+      ['Active', s.y0 ? (s.y1 && s.y1 !== s.y0 ? s.y0 + '–' + s.y1 : String(s.y0)) : '—'],
     ];
     if(KIND === 'brand' && s.votes != null) stats.push(['Shelf votes', fmt(s.votes)]);
     $('statsRow').innerHTML = stats.map(x =>
@@ -208,14 +218,16 @@ function load(){
     $('tlHint').textContent = (KIND === 'brand' ? 'launches of this house'
       : 'works by this perfumer') + ' by decade (√ scale)';
     renderTimeline(d.timeline);
+    TL_DATA = d.timeline;   /* review-7: resize re-render needs the data */
     if(d.signature && d.signature.length){
       $('sigChips').innerHTML = d.signature.map(x =>
         /* review-5 :47 — the note NAME is the dossier link, so wrapping can
            never orphan it; the Search link gets a real label instead of a
-           detached arrow */
-        `<a class="chip" href="/note/${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open the note dossier">` +
+           detached arrow. review-7: the pair wraps as one unit — the "find in
+           Search" chip used to wrap away from its note */
+        `<span class="sigpair"><a class="chip" href="/note/${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open the note dossier">` +
         `${esc(x.n)}<span class="cnt">×${fmt(x.c)}</span><span class="lift">${x.lift}×</span></a>` +
-        `<a class="chip" href="${FACET_URL}&notes=${encodeURIComponent(x.n)}" title="Find this house's perfumes carrying ${esc(x.n)} in Search" style="padding:5px 9px">find in Search</a>`).join('');
+        `<a class="chip" href="${FACET_URL}&notes=${encodeURIComponent(x.n)}" title="Find this house's perfumes carrying ${esc(x.n)} in Search" style="padding:5px 9px">find in Search</a></span>`).join('');
       $('sigCard').style.display = '';
     }
     mixChart($('dirChart'), d.dirs, r => dirVar(r.d), r => DIR_EN[r.d] || r.d);
@@ -224,6 +236,10 @@ function load(){
       $('housesTable').innerHTML =
         '<tr><th>House</th><th>Launches</th><th>Years</th></tr>' +
         d.houses.map(x => `<tr><td><a class="pname" href="/brand/${encodeURIComponent(x.brand)}" title="Open the ${esc(x.brand)} dossier">${esc(x.brand)}</a></td><td>${fmt(x.n)}</td><td>${x.y0 || '—'}${x.y1 && x.y1 !== x.y0 ? '–' + x.y1 : ''}</td></tr>`).join('');
+      /* review-7: the 20-row cut needs its denominator (Morillas: 20 of 558) */
+      const _hh = $('housesCard').querySelector('.hint');
+      if(_hh && d.houseTotal > d.houses.length)
+        _hh.textContent += ' · showing the top ' + d.houses.length + ' of ' + fmt(d.houseTotal) + ' houses';
       $('housesCard').style.display = '';
     }
     if((d.dirs || []).length) $('dirCard').style.display = '';
@@ -284,6 +300,12 @@ function fail(e){
   }).catch(() => {});
 }
 load();
+/* review-7: the timeline sizes from clientWidth — re-render on resize/rotate */
+let TL_DATA = null, _brRt;
+window.addEventListener('resize', () => {
+  clearTimeout(_brRt);
+  _brRt = setTimeout(() => { if(TL_DATA) renderTimeline(TL_DATA); }, 250);
+});
 </script>
 </body>
 </html>

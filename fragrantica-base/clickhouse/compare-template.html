@@ -58,18 +58,23 @@ color:var(--muted);margin:14px 0 6px}
 /* signature notes */
 .sigRow{display:flex;align-items:baseline;gap:8px;margin:4px 0;font-size:12.5px}
 .sigRow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* review-7: signature notes link to their dossiers */
+.sigRow .nm a{color:var(--text);text-decoration:none;border-bottom:1px dotted var(--border)}
+.sigRow .nm a:hover{color:var(--accent);border-color:var(--accent)}
 .sigRow .sh{color:var(--muted);font-size:11.5px;white-space:nowrap}
 .sigRow .lf{background:var(--panel2);border:1px solid var(--border);border-radius:6px;
 padding:1px 6px;font-size:11px;color:var(--star);white-space:nowrap}
+/* review-7: --star gold is 3.04:1 on the light panel — the ×lift badge needs 4.5 */
+body.light .sigRow .lf{color:#7d5a10}
 /* similar-house chips */
 .simRow{display:flex;flex-wrap:wrap;gap:6px}
 .simChip{background:var(--panel2);border:1px solid var(--border);color:var(--text);
 border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
 .simChip:hover{border-color:var(--accent)}
 .simChip b{color:var(--accent);font-weight:600;margin-left:4px}
-.missing{color:#c0564a;font-size:12.5px}
+.missing{color:var(--down);font-size:12.5px}
 #loading{padding:40px;text-align:center;color:var(--muted)}
-#err{color:#c0564a;padding:20px;display:none}
+#err{color:var(--down);padding:20px;display:none}
 #foot{color:var(--muted);font-size:12px;margin-top:18px}
 </style>
 <link rel="stylesheet" href="/shared/pg.css">
@@ -206,16 +211,18 @@ function renderHouse(h, simList, gMax, gMin){
       '<span class="ct">' + dc + '</span></div>';
   }
   var dirHtml = h.dirs.map(x =>
-    '<div class="dirRow"><span class="nm" title="' + esc(x.d) + '">' + esc(DIR_EN[x.d] || x.d) + '</span>' +
+    '<div class="dirRow"><span class="nm" title="' + esc(DIR_EN[x.d] || x.d) + '">' + esc(DIR_EN[x.d] || x.d) + '</span>' +
     '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirVar(x.d) + '"></span></span>' +
     '<span class="ct">' + x.pct + '% · ' + x.c + '</span></div>').join('');
   /* review-5 :50 — sample size beside each signature note (the mention
      count behind the share), same muted-number language as the note chips */
   var sigHtml = h.sigNotes.map(x =>
-    '<div class="sigRow"><span class="nm">' + esc(x.note) +
+    '<div class="sigRow"><span class="nm"><a href="/note/' + encodeURIComponent(x.note) +
+    '" title="Open the ' + esc(x.note) + ' note dossier">' + esc(x.note) + '</a>' +
     ' <span style="opacity:.55;font-weight:400;font-size:11px" title="sample size: ' + x.c +
     ' mentions of this note in this house">' + (x.c >= 1000 ? (x.c/1000).toFixed(1) + 'k' : x.c) + '</span></span>' +
-    '<span class="sh">' + x.share + '%</span>' +
+    /* review-7: "3%" next to "3.1%" — one decimal everywhere */
+    '<span class="sh">' + (+x.share).toFixed(1) + '%</span>' +
     '<span class="lf" title="share vs the whole corpus">×' + x.lift + '</span></div>').join('') ||
     '<div class="hint">no note stands out enough</div>';
   var simHtml = (simList || []).map(x =>
@@ -225,7 +232,9 @@ function renderHouse(h, simList, gMax, gMin){
   el.innerHTML =
     '<h2><a href="' + esc(bUrl) + '">' + esc(h.brand) + '</a></h2>' +
     '<div class="meta">' + h.launches.toLocaleString('en-US') + ' launches' +
-    (h.firstDecade ? ' · first in the ' + decLabel(h.firstDecade) : '') + '</div>' +
+    (h.firstDecade ? ' · first in the ' + decLabel(h.firstDecade) : '') +
+    /* review-7: the server flags < 30 launches — say the profile is thin */
+    (h.small ? ' · <span class="missing">small sample — profile unreliable</span>' : '') + '</div>' +
     '<div class="secT">Releases per decade</div>' + decHtml +
     '<div class="secT">Direction mix</div>' + dirHtml +
     '<div class="secT">Signature notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(share of the house’s note mentions, ×lift vs corpus)</span></div>' + sigHtml +
@@ -237,12 +246,18 @@ function renderHouse(h, simList, gMax, gMin){
       // review-4 #6: fold-compare — the typed column ("creed") and the
       // canonical response ("Creed") never matched, so chips appended
       // instead of swapping; dedupe the target too
-      var i = -1;
-      for(var j = 0; j < bs.length; j++)
-        if(bs[j].toLowerCase() === h.brand.toLowerCase()){ i = j; break; }
-      var dup = bs.some(function(b){ return b.toLowerCase() === ch.dataset.brand.toLowerCase(); });
-      if(i >= 0) bs[i] = ch.dataset.brand;
-      else if(!dup) bs.push(ch.dataset.brand);
+      // review-7: target already a column → SWAP the two, never duplicate
+      var i = -1, j = -1;
+      for(var k = 0; k < bs.length; k++){
+        var bl = bs[k].toLowerCase();
+        if(bl === h.brand.toLowerCase()) i = k;
+        if(bl === ch.dataset.brand.toLowerCase()) j = k;
+      }
+      if(i >= 0 && j >= 0 && i !== j){
+        var t = bs[i]; bs[i] = bs[j]; bs[j] = t;
+      }
+      else if(i >= 0) bs[i] = ch.dataset.brand;
+      else if(j < 0) bs.push(ch.dataset.brand);
       setInputs(bs.slice(0, 6));
       run();
     };
@@ -274,7 +289,10 @@ function run(){
   loading.style.display = 'block';
   grid.innerHTML = '';
   foot.textContent = '';
-  fetch('/api/compare_houses?brands=' + encodeURIComponent(brands.join(',')))
+  /* review-7: repeated brands= params — a name containing a comma ("Hové
+     Parfumeur, Ltd.") used to be comma-joined and split three times */
+  fetch('/api/compare_houses?' + brands.map(function(b){
+    return 'brands=' + encodeURIComponent(b); }).join('&'))
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
       loading.style.display = 'none';
@@ -328,7 +346,9 @@ function run(){
      still parse: every value is comma-split too) */
   var mm, re = /[?&]brands=([^&]*)/g;
   while((mm = re.exec(location.search))){
-    try{ raw = raw.concat(decodeURIComponent(mm[1].replace(/\+/g, ' ')).split(',')); }catch(e){}
+    /* review-7: no client-side comma split — "Hové Parfumeur, Ltd." is one
+       name; a legacy comma-joined value is split server-side (single value) */
+    try{ raw.push(decodeURIComponent(mm[1].replace(/\+/g, ' '))); }catch(e){}
   }
   var seen = {}, brands = [];
   raw.map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(b){
@@ -373,6 +393,10 @@ function run(){
 (function(){
   var tb = document.getElementById('themeBtn');
   if(!tb) return;
+  /* review-7: light theme on load showed ☀ (the dark-mode glyph) — sync it */
+  var _light0 = document.body.classList.contains('light');
+  tb.textContent = _light0 ? '☾' : '☀';
+  tb.setAttribute('aria-pressed', _light0 ? 'true' : 'false');
   tb.addEventListener('click', function(){
     // review-4 #6: the button existed but nothing toggled — compare uses
     // the body.light class like timeline/analytics do
@@ -381,6 +405,23 @@ function run(){
     tb.setAttribute('aria-pressed', light ? 'true' : 'false');
     tb.textContent = light ? '☾' : '☀';
   });
+  /* review-7: at 390px the active tab sat outside the scrolled strip —
+     centre it via rects (offsetLeft is relative to the offsetParent, not
+     the strip) without disturbing the page scroll; re-check on resize */
+  var onTab = document.querySelector('.tn-link.on');
+  if(onTab && onTab.parentElement){
+    var strip = onTab.parentElement;
+    var centerOn = function(){
+      var ob = onTab.getBoundingClientRect(), sb = strip.getBoundingClientRect();
+      if(ob.left < sb.left || ob.right > sb.right)
+        strip.scrollLeft += (ob.left - sb.left) - (sb.width - ob.width) / 2;
+    };
+    centerOn();
+    var _cvT;
+    window.addEventListener('resize', function(){
+      clearTimeout(_cvT); _cvT = setTimeout(centerOn, 200);
+    });
+  }
 })();
 </script>
 </body>

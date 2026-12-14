@@ -24,8 +24,10 @@ main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
 .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:110px}
 .stat .v{font-size:16px;font-weight:700}
 .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
-#grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:820px){#grid{grid-template-columns:1fr}}
+/* review-7: 1fr columns kept their content min-width — the page overflowed
+   320px phones (379px wide); minmax(0,1fr) lets cards shrink */
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:820px){#grid{grid-template-columns:minmax(0,1fr)}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none}
@@ -34,6 +36,9 @@ border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-dec
 a.chip:hover{border-color:var(--accent)}
 .pyrRow{display:flex;align-items:center;gap:10px;margin-top:8px}
 .pyrRow .lbl{flex:0 0 56px;font-size:12.5px;color:var(--muted)}
+/* review-7: the position rows link to a filtered Search */
+a.pyrLbl{color:var(--muted);text-decoration:none;border-bottom:1px dotted var(--muted)}
+a.pyrLbl:hover{color:var(--accent);border-color:var(--accent)}
 .pyrRow .track{flex:1;height:10px;border-radius:5px;background:var(--panel2);overflow:hidden}
 .pyrRow .fill{display:block;height:100%;background:var(--accent);border-radius:5px}
 .pyrRow .val{flex:0 0 140px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -46,7 +51,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pname{font-weight:600}
 .pbrand{color:var(--muted);font-size:12px}
 #loading{padding:40px;text-align:center;color:var(--muted)}
-#err{color:#c0564a;padding:20px;display:none}
+#err{color:var(--down);padding:20px;display:none}
 svg text{fill:var(--muted);font-size:11px}
 .bar{fill:var(--accent)}
 /* ── unified top nav ── */
@@ -139,6 +144,18 @@ svg text{fill:var(--muted);font-size:11px}
     /* review-3: on an unknown note the header stayed "…" and "loading…" */
     $('nTitle').textContent = '🌸 Note';
     $('nSub').textContent = '—';
+    /* review-7: an unknown note with no suggestion was a dead end — always
+       offer the catalogue search and the note trends */
+    function fallbackBox(){
+      if(!$('err') || $('err').style.display === 'none') return;
+      var box = document.createElement('div');
+      box.style.cssText = 'margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:12.5px';
+      var nm = noteName.slice(0, 40);
+      box.innerHTML =
+        '<a href="/search#/?q=' + encodeURIComponent(nm) + '">Search the catalogue for “' + esc(nm) + '”</a>' +
+        '<a href="/timeline">Note trends on the Timeline</a>';
+      $('err').appendChild(box);
+    }
     /* review-5 :49 — an unknown note offers close matches from the note
        vocabulary instead of a dead end */
     var q = noteName.split(/[\/\s]+/).filter(Boolean)[0] || '';
@@ -146,7 +163,7 @@ svg text{fill:var(--muted);font-size:11px}
       fetch('/api/suggest?type=notes&q=' + encodeURIComponent(q.slice(0, 30)))
         .then(function(r){ return r.ok ? r.json() : []; })
         .then(function(list){
-          if(!$('err') || $('err').style.display === 'none' || !list || !list.length) return;
+          if(!$('err') || $('err').style.display === 'none' || !list || !list.length){ fallbackBox(); return; }
           var box = document.createElement('div');
           box.style.cssText = 'margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center';
           box.innerHTML = '<span style="color:var(--muted);font-size:12.5px">Did you mean:</span>' +
@@ -156,35 +173,18 @@ svg text{fill:var(--muted);font-size:11px}
                 'text-decoration:none;background:var(--panel2)">' + esc(it.n) + '</a>';
             }).join('');
           $('err').appendChild(box);
-        }).catch(function(){});
-    } }
+        }).catch(fallbackBox);
+    } else fallbackBox(); }
 
-  fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
-    return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
-  }).then(function(r){
-    if(!r.ok){
-      fail(r.d && r.d.error ? r.d.error : 'HTTP ' + r.status);
-      document.title = 'Note not found — Fragrantica Graph';
-      return;
-    }
-    var d = r.d;
-    document.title = d.name + ' note — Fragrantica Graph';
-    $('nTitle').textContent = d.name;
-    $('nSub').textContent = d.total.toLocaleString() + ' perfumes carry this note';
-    $('loading').style.display = 'none';
-    $('statsRow').style.display = 'flex';
-    $('grid').style.display = 'grid';
-    // stats
-    var peak = d.decades.reduce(function(a, b){ return b.pct > (a ? a.pct : -1) ? b : a; }, null);
-    var stats = [['Perfumes', d.total.toLocaleString()]];
-    if(peak && peak.tot) stats.push(['Peak decade', peak.d + 's (' + peak.pct + '%)']);
-    if(d.pairs.length) stats.push(['Top companion', d.pairs[0].n]);
-    if(d.overuse.length) stats.push(['Over-using brands', String(d.overuse.length)]);
-    $('statsRow').innerHTML = stats.map(function(s){
-      return '<div class="stat"><div class="v">' + esc(s[1]) + '</div><div class="k">' + esc(s[0]) + '</div></div>';
-    }).join('');
-    // decade share chart (SVG bars, % of decade launches)
-    var W = 460, H = 170, pad = 30, ds = d.decades.filter(function(x){ return x.tot > 0; });
+  /* review-7: note data kept for the resize re-render */
+  var _nd = null;
+  function renderDec(){
+    var d = _nd;
+    if(!d) return;
+    /* review-7: fixed W=460 shrank to 5.8px labels on phones — size from the
+       container (the Timeline pattern) */
+    var W = Math.max(300, ($('decChart').clientWidth || 460)), H = 170, pad = 30,
+        ds = d.decades.filter(function(x){ return x.tot > 0; });
     if(ds.length){
       var maxP = Math.max.apply(null, ds.map(function(x){ return x.pct; })) || 1;
       /* review-3: y-axis with clean % steps (there was none), 4-digit decade
@@ -219,6 +219,43 @@ svg text{fill:var(--muted);font-size:11px}
       svg += '</svg>';
       $('decChart').innerHTML = svg;
     } else $('decChart').innerHTML = '<div class="hint">not enough dated launches</div>';
+  }
+  /* review-7: re-render the decade chart on resize/rotate */
+  var _nRt;
+  window.addEventListener('resize', function(){
+    clearTimeout(_nRt);
+    _nRt = setTimeout(function(){ if(_nd) renderDec(); }, 250);
+  });
+
+  fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
+    return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
+  }).then(function(r){
+    if(!r.ok){
+      fail(r.d && r.d.error ? r.d.error : 'HTTP ' + r.status);
+      document.title = 'Note not found — Fragrantica Graph';
+      return;
+    }
+    var d = r.d;
+    document.title = d.name + ' note — Fragrantica Graph';
+    $('nTitle').textContent = d.name;
+    $('nSub').textContent = d.total.toLocaleString() + ' perfumes carry this note';
+    $('loading').style.display = 'none';
+    $('statsRow').style.display = 'flex';
+    $('grid').style.display = 'grid';
+    // stats
+    /* review-7: "Peak decade" needs a real sample — plum's 1970s (0.13%, a
+       handful of launches) used to win over the decades that matter */
+    var peak = d.decades.reduce(function(a, b){ return (b.n >= 30 && b.pct > (a ? a.pct : -1)) ? b : a; }, null);
+    var stats = [['Perfumes', d.total.toLocaleString()]];
+    if(peak && peak.tot) stats.push(['Peak decade', peak.d + 's (' + peak.pct + '%)']);
+    if(d.pairs.length) stats.push(['Top companion', d.pairs[0].n]);
+    if(d.overuse.length) stats.push(['Over-using brands', String(d.overuse.length)]);
+    $('statsRow').innerHTML = stats.map(function(s){
+      return '<div class="stat"><div class="v">' + esc(s[1]) + '</div><div class="k">' + esc(s[0]) + '</div></div>';
+    }).join('');
+    // decade share chart (SVG bars, % of decade launches)
+    _nd = d;
+    renderDec();
     // companion chips -> /note/<companion>
     $('pairChips').innerHTML = d.pairs.map(function(p){
       return '<a class="chip" href="/note/' + encodeURIComponent(p.n) + '">' + esc(p.n) +
@@ -249,11 +286,16 @@ svg text{fill:var(--muted);font-size:11px}
     var pyr = d.pyramid;
     if(pyr && (pyr.top || pyr.mid || pyr.base || pyr.flat)){
       $('pyrCard').style.display = 'block';
-      var rows = [['Top', pyr.top], ['Heart', pyr.mid], ['Base', pyr.base], ['Other', pyr.flat]];
+      /* review-7: each row links to Search filtered by note + position */
+      var rows = [['Top', pyr.top, 'top'], ['Heart', pyr.mid, 'heart'],
+                  ['Base', pyr.base, 'base'], ['Other', pyr.flat, 'other']];
       var maxV = Math.max.apply(null, rows.map(function(r){ return r[1]; })) || 1;
+      var nq = encodeURIComponent(d.name);
       $('pyrBars').innerHTML = rows.map(function(r){
         var pct = d.total ? (100 * r[1] / d.total) : 0;
-        return '<div class="pyrRow"><span class="lbl">' + r[0] + '</span>' +
+        return '<div class="pyrRow"><a class="lbl pyrLbl" href="/search#/?notes=' + nq + '&pyr=' + r[2] +
+               '" title="Search perfumes carrying ' + esc(d.name) + ' in the ' + r[0].toLowerCase() +
+               ' position">' + r[0] + '</a>' +
                '<span class="track"><span class="fill" style="width:' +
                Math.max(pct > 0 ? 1 : 0, Math.round(100 * r[1] / maxV)) + '%"></span></span>' +
                '<span class="val">' + r[1].toLocaleString() + ' · ' + pct.toFixed(1) + '%</span></div>';

@@ -1327,6 +1327,18 @@ def search_clauses(p):
                if g in ('female', 'male', 'unisex')]
     if genders:
         w.append("gender IN (" + ','.join("'%s'" % g for g in genders) + ")")
+    # review-7: the note dossier's Top/Heart/Base rows link here — filter by
+    # the pyramid position field the selected notes must appear in
+    _PYR_COL = {'top': 'top_notes', 'heart': 'middle_notes', 'mid': 'middle_notes',
+                'base': 'base_notes', 'other': 'flat_notes', 'flat': 'flat_notes'}
+    pyr = (p.get('pyr') or [''])[0].strip().lower()
+    if pyr in _PYR_COL:
+        col = _PYR_COL[pyr]
+        pvals = [v.strip()[:40] for v in p.get('notes', []) if v.strip()][:12]
+        if pvals:
+            w.append("hasAny(" + col + ", [" + ','.join(_hl(v) for v in pvals) + "])")
+        else:
+            w.append(f"NOT empty({col})")
     dirs = [d for v in p.get('dirs', []) for d in re.split(r'[,\s]+', v) if d in DIR_ORDER]
     if dirs:
         w.append("toString(direction) IN (" + ','.join("'%s'" % d for d in dirs) + ")")
@@ -2209,8 +2221,10 @@ def build_perfumer(name):
                  f" WHERE has(perfumers, {h})) ARRAY JOIN a AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 12")
     # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
-    notes_all = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-                   f" WHERE has(perfumers, {h})) ARRAY JOIN ns AS x WHERE x != ''"
+    # review-7: troll-gated + flag-filtered like the linked Search (build_brand)
+    # count(DISTINCT id): a note in two position arrays counted twice
+    notes_all = ch(f"SELECT x AS n, count(DISTINCT id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances"
+                   f" WHERE has(perfumers, {h}) AND {_TROLL_GATE} AND {_NOT_FLAGGED}) ARRAY JOIN ns AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC")
     slice_tot = sum(x['c'] for x in notes_all) or 1
     notes40 = notes_all[:40]
@@ -2223,11 +2237,14 @@ def build_perfumer(name):
     houses = ch(f"SELECT brand, count() AS n, min(year) AS y0, max(year) AS y1"
                 f" FROM fragrances WHERE has(perfumers, {h}) AND brand != ''"
                 f" GROUP BY brand ORDER BY n DESC LIMIT 20")
+    # review-7: the 20-row cut needs its denominator — Morillas showed 20 of 558
+    house_total = ch(f"SELECT count() AS n FROM (SELECT brand FROM fragrances"
+                     f" WHERE has(perfumers, {h}) AND brand != '' GROUP BY brand)")[0]['n']
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'accords': accords, 'notes': notes40[:10],
             'signature': _signature(notes40, cat, slice_tot),
             'timeline': _fill_timeline(timeline), 'perfumes': rows,
-            'houses': houses}
+            'houses': houses, 'houseTotal': house_total}
 
 
 def build_brand(name):
@@ -2262,8 +2279,12 @@ def build_brand(name):
                    f" WHERE {w}) ARRAY JOIN ps AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC LIMIT 8")
     # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
-    notes_all = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances"
-                   f" WHERE {w}) ARRAY JOIN ns AS x WHERE x != ''"
+    # review-7: the troll gate + flag filter match the linked Search ("find in
+    # Search" carries mv=0 but sort=rating applies _NOT_FLAGGED) — the chips
+    # used to count perfumes Search then hides (Dua Caramel ×306 → 171)
+    # count(DISTINCT id): a note in two position arrays counted twice
+    notes_all = ch(f"SELECT x AS n, count(DISTINCT id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances"
+                   f" WHERE {w} AND {_TROLL_GATE} AND {_NOT_FLAGGED}) ARRAY JOIN ns AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC")
     slice_tot = sum(x['c'] for x in notes_all) or 1
     notes40 = notes_all[:40]
@@ -2787,12 +2808,29 @@ def build_compare_houses(brands):
         return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0}
     # review-4 #4: accent-folded UTF-8 matching — ASCII lower() left
     # "Ésika" unfolded on both sides (É stays É), so Compare missed it
+    # review-7: a legacy comma-joined value (brands=Chanel,Dior) may hold
+    # two houses — but "Hové Parfumeur, Ltd." is ONE house whose name
+    # contains a comma. Resolve every candidate (whole + parts) at once,
+    # then expand only when the whole is unknown and all parts are real.
+    cands = list(want)
+    for b in want:
+        if ',' in b:
+            cands.extend(p.strip()[:60] for p in b.split(',') if p.strip())
     rows = ch("SELECT DISTINCT brand FROM fragrances WHERE %s IN (%s)"
               % (_fold_sql('brand'),
-                 ', '.join(_hl(_fold(b.lower())) for b in want)))
+                 ', '.join(sorted({_hl(_fold(c.lower())) for c in cands}))))
     canon = {}
     for r in rows:
         canon.setdefault(_fold(r['brand'].strip().lower()), r['brand'])
+    expanded = []
+    for b in want:
+        if ',' in b and _fold(b.lower()) not in canon:
+            ps = [p.strip()[:60] for p in b.split(',') if p.strip()]
+            if ps and all(_fold(p.lower()) in canon for p in ps):
+                expanded.extend(ps)
+                continue
+        expanded.append(b)
+    want = expanded[:6]
     # sorted: the response cache is keyed by the brand SET, so the column
     # order must not depend on which request computed it first
     found = []
@@ -3891,13 +3929,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/compare_houses':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 bvals = qs.get('brands', [])
-                # review-7: split a SINGLE legacy comma-joined value only —
-                # repeated brands= params carry names verbatim ("Hové
-                # Parfumeur, Ltd." failed to resolve after either split)
-                if len(bvals) == 1:
-                    brands = [b.strip()[:60] for b in bvals[0].split(',') if b.strip()][:6]
-                else:
-                    brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
+                # review-7: values pass through verbatim — the legacy
+                # comma-joined split moved into build_compare_houses, where
+                # the corpus decides whether "Chanel,Dior" is two houses or
+                # "Hové Parfumeur, Ltd." is one name
+                brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
                 key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
                 # _bounded, not cached(): user-keyed entries must be LRU-capped
                 # (audit: 300 unique brand combos grew RSS ~230 MB unbounded)

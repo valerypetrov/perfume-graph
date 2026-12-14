@@ -413,7 +413,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
+    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="statsRow" style="display:none"></div>
     <div id="grid"></div>
     <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<span id="emptyDym"></span><br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
@@ -431,11 +431,11 @@ const LIMIT = 24;
 const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rect x='13' y='2' width='6' height='3' fill='currentColor'/><rect x='14' y='5' width='4' height='3' fill='currentColor'/><rect x='9' y='8' width='14' height='20' rx='3' fill='currentColor'/></svg>";
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-           season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
+           season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [], lastDidYouMean = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
-  season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
+  season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
   xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
 
 const $ = id => document.getElementById(id);
@@ -528,7 +528,7 @@ const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
   ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say',
   xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay', nvar:'nvar',
-  family:'family', collection:'collection'};
+  family:'family', collection:'collection', pyr:'pyr'};
 const DEFAULTS = {mv:'100', sort:'rating'};
 /* review-3: the hash the current search state reflects — var (hoisted) so
    syncHash can update it; the close-detail history walk compares against it */
@@ -557,6 +557,16 @@ function syncHash(){
   /* review-3 feature 3: the variants switch only means something while notes
      are selected — syncHash runs after every filter change */
   const nl = $('nvarLab'); if(nl) nl.style.display = F.notes.length ? 'flex' : 'none';
+  /* review-7: pyr=top/heart/base/other arrives from the note dossier rows —
+     show a removable chip so the filter is visible and clearable */
+  const _pc = $('pyrChip');
+  if(_pc){
+    if(F.pyr){
+      _pc.style.display = '';
+      _pc.innerHTML = 'position: ' + esc(F.pyr) + ' <span class="x">×</span>';
+      _pc.onclick = () => { F.pyr = ''; syncHash(); doSearch(true); };
+    } else _pc.style.display = 'none';
+  }
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
@@ -660,6 +670,8 @@ function params(){
   if(F.xsay) p.set('xsay', F.xsay);
   if(F.family) p.set('family', F.family);
   if(F.collection) p.set('collection', F.collection);
+  /* review-7: the note dossier's position rows arrive as pyr=top/heart/base/other */
+  if(F.pyr) p.set('pyr', F.pyr);
   if(F.nvar) p.set('nvar', F.nvar);
   for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
   p.set('sort', F.sort);

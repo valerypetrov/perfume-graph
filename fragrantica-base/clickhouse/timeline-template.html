@@ -18,6 +18,9 @@ header h1{font-size:21px;margin:0}
 header .sub{color:var(--muted);font-size:13px}
 header nav{margin-left:auto;display:flex;gap:10px;align-items:center}
 header a{color:var(--accent);text-decoration:none;font-size:13px}
+/* review-7: body links (note dossiers, rising/fading rows) fell back to the
+   default blue — 1.84:1 on the dark panel */
+a{color:var(--accent)}
 header a:hover{text-decoration:underline}
 main{max-width:1000px;margin:0 auto;padding:6px 20px 60px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;
@@ -50,7 +53,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
 .notable .nm{font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .notable .mt{font-size:11.5px;color:var(--muted);white-space:nowrap}
 #loading{padding:40px;text-align:center;color:var(--muted)}
-#err{color:#c0564a;padding:20px;display:none}
+#err{color:var(--down);padding:20px;display:none}
 .stackBar rect{cursor:default}
 /* ── unified top nav ── */
 </style>
@@ -307,6 +310,9 @@ let TL_DEC = null, TL_NOTES = null;
 /* review-3 feature 7: year drill-down — /timeline?y=2024 focuses the decade
    and narrows the notable list to that year */
 let TL_YEAR = null;
+/* review-7: the year the loaded DATA was built for — a hash year change
+   needs a refetch (the notable list is year-specific server-side) */
+let LOADED_YEAR = null;
 function tlSyncHash(){
   try{
     const p = new URLSearchParams();
@@ -319,14 +325,17 @@ function tlSyncHash(){
 }
 function tlReadHash(){
   try{
+    /* review-7: the query form (/timeline?y=1995) counts too — the comment
+       promised it and only the hash was ever read; hash params win */
+    const qs = new URLSearchParams(location.search || '');
     const m = location.hash.match(/^#\/\?(.*)$/);
-    if(!m) return;
-    const p = new URLSearchParams(m[1]);
-    const dec = parseInt(p.get('dec'), 10);
+    const p = new URLSearchParams(m ? m[1] : '');
+    const get = k => p.get(k) != null ? p.get(k) : qs.get(k);
+    const dec = parseInt(get('dec'), 10);
     if(!isNaN(dec)) TL_DEC = dec;
-    const y = parseInt(p.get('y'), 10);
+    const y = parseInt(get('y'), 10);
     if(y >= 1900 && y <= 2100) TL_YEAR = y;
-    const notes = (p.get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    const notes = (get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
     if(notes.length) TL_NOTES = notes.slice(0, 8);
   }catch(e){}
 }
@@ -386,9 +395,10 @@ function ntRender(){
   let ymax = 1;
   Object.keys(d.series).forEach(k => d.series[k].forEach(p => { const q = pct(p[0], p[1]); if(q > ymax) ymax = q; }));
   /* review-3: ticks were arbitrary (35.8% / 26.9%) — snap the axis top to a
-     round step so gridlines land on whole percentages */
+     round step so gridlines land on whole percentages
+     review-7: 7.5/12.5 added — a 40% peak used to snap to an 80% axis */
   const rawStep = (ymax * 1.08) / 4;
-  const tickStep = [1, 2, 2.5, 5, 10, 20, 25, 50].find(v => v >= rawStep) || 100;
+  const tickStep = [1, 2, 2.5, 5, 7.5, 10, 12.5, 20, 25, 50].find(v => v >= rawStep) || 100;
   const top = tickStep * 4;
   const cols = ntColors();
   const X = y => PAD + (W - PAD * 2) * (y - x0) / (x1 - x0 || 1);
@@ -423,11 +433,16 @@ function render(){
 }
 
 tlReadHash();
-fetch('/api/timeline').then(r => {
-  if(!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
-}).then(d => {
+function loadTimeline(){
+  /* review-7: the year drill-down has to reach the API — ?y=1995 used to
+     title the card 1995 over LIMIT-3-BY-decade notables and claim nothing
+     was recorded for that year */
+  fetch('/api/timeline' + (TL_YEAR != null ? '?y=' + TL_YEAR : '')).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
   DATA = d;
+  LOADED_YEAR = TL_YEAR;
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
   $('sub').textContent = fmt(dated) + ' dated launches · ' +
     d.decades[0].decade + 's → ' + d.decades[d.decades.length - 1].decade + 's (snapshot)';
@@ -443,7 +458,11 @@ fetch('/api/timeline').then(r => {
   }
   if(TL_NOTES){
     const vocab = (d.note_vocab || []).map(v => String(v[0]).toLowerCase());
-    const kept = TL_NOTES.filter(n => !vocab.length || vocab.indexOf(n) >= 0);
+    /* review-7: prefix match — the hash keeps "ylang", the vocabulary stores
+       the canonical "Ylang-Ylang", and the exact compare dropped the line
+       on every reload */
+    const kept = TL_NOTES.filter(n => !vocab.length ||
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));
     if(kept.length) NT_SEL = kept;
   }
   $('loading').style.display = 'none';
@@ -452,30 +471,38 @@ fetch('/api/timeline').then(r => {
   if(d.note_vocab && d.note_vocab.length){ $('ntCard').style.display = ''; ntRenderChips(); ntLoad(); }
   render();
   tlSyncHash();
-}).catch(e => {
-  $('loading').style.display = 'none';
-  $('err').style.display = 'block';
-  $('err').textContent = 'failed to load timeline: ' + (e.message || e);
-});
+  }).catch(e => {
+    $('loading').style.display = 'none';
+    $('err').style.display = 'block';
+    $('err').textContent = 'failed to load timeline: ' + (e.message || e);
+  });
+}
+loadTimeline();
 
 /* review-5 :45 — an in-place hash edit used to leave the previous decade on
    screen until reload; re-derive the state and re-render instead */
 window.addEventListener('hashchange', () => {
   if(!DATA) return;
-  const before = TL_DEC + '|' + TL_YEAR + '|' + (TL_NOTES ? TL_NOTES.join(',') : '');
   TL_DEC = null; TL_YEAR = null; TL_NOTES = null;
   tlReadHash();
-  const after = TL_DEC + '|' + TL_YEAR + '|' + (TL_NOTES ? TL_NOTES.join(',') : '');
-  if(before === after) return;
   const ydec = TL_YEAR != null ? Math.floor(TL_YEAR / 10) * 10 : null;
-  if(TL_DEC != null && DATA.decades.some(x => x.decade === TL_DEC)) SEL = TL_DEC;
-  else if(ydec != null && DATA.decades.some(x => x.decade === ydec)) SEL = ydec;
-  let notesChanged = false;
+  let tDec = SEL;
+  if(TL_DEC != null && DATA.decades.some(x => x.decade === TL_DEC)) tDec = TL_DEC;
+  else if(ydec != null && DATA.decades.some(x => x.decade === ydec)) tDec = ydec;
+  let tNotes = NT_SEL, notesChanged = false;
   if(TL_NOTES && TL_NOTES.length){
     const vocab = (DATA.note_vocab || []).map(v => String(v[0]).toLowerCase());
-    const kept = TL_NOTES.filter(n => !vocab.length || vocab.indexOf(n) >= 0);
-    if(kept.length){ NT_SEL = kept; notesChanged = true; }
+    const kept = TL_NOTES.filter(n => !vocab.length ||
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));
+    if(kept.length){ tNotes = kept; notesChanged = true; }
   }
+  /* review-7: a year change needs the year-specific notable list — refetch */
+  if(TL_YEAR !== LOADED_YEAR){ loadTimeline(); return; }
+  /* review-7: compare against the LIVE view — the old code compared two
+     reads of the hash cache, so a hash equal to the cached state was
+     ignored even after a click had moved the view away from it */
+  if(tDec === SEL && !notesChanged){ tlSyncHash(); return; }
+  SEL = tDec; NT_SEL = tNotes;
   render();
   if(notesChanged){ ntRenderChips(); ntLoad(); }
   tlSyncHash();
