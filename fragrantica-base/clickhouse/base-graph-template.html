@@ -941,7 +941,7 @@ function draw(){
   const fs = Math.min(120, Math.max(11, 11/transform.k));
   ctx.font = `${fs}px -apple-system,sans-serif`;
   ctx.textAlign = 'center';
-  const hlMember = id => (state.pathHl && state.pathHl.nodeIds.has(id)) || (state.hoodHl && (id===state.hoodHl.center || state.hoodHl.hop1.has(id)));
+  const hlMember = id => (state.pathHl && state.pathHl.nodeIds.has(id)) || (state.hoodHl && (id===state.hoodHl.center || state.hoodHl.hop1.has(id) || state.hoodHl.hop2.has(id)));
   const prio = nodes.slice().sort((a,b) => {
     const pa = (a.id===hov || a.id===state.selected || neigh.has(a.id) || hlMember(a.id)) ? 1 : 0;
     const pb = (b.id===hov || b.id===state.selected || neigh.has(b.id) || hlMember(b.id)) ? 1 : 0;
