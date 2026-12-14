@@ -41,10 +41,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .stars{display:inline-flex;gap:2px;cursor:pointer;user-select:none}
 .stars span,.stars button{color:var(--muted);font-size:16px;line-height:1;background:none;border:none;padding:0;cursor:pointer}
 .stars span.on,.stars button.on{color:var(--star)}
+/* review-7: 16×16 stars were unusable by touch/keyboard — 32px targets */
+.stars button{min-width:32px;min-height:32px;display:inline-flex;align-items:center;
+justify-content:center;font-size:19px;border-radius:8px}
+.stars button:hover{background:var(--panel2)}
 /* review-3 feature 1: have / want / tried status toggle */
 .stbox{display:inline-flex;gap:4px}
 .stbtn{background:none;border:1px solid var(--border);color:var(--muted);border-radius:999px;
-padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap}
+padding:6px 12px;font-size:12px;min-height:32px;cursor:pointer;white-space:nowrap}
 .stbtn:hover{border-color:var(--accent);color:var(--accent)}
 .stbtn.on{border-color:var(--accent);color:var(--accent);background:var(--panel2);font-weight:600}
 .wltools{float:right;display:inline-flex;gap:6px}
@@ -54,6 +58,12 @@ padding:2px 9px;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .wchip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none;margin:0 6px 6px 0}
 .wchip .x{color:var(--muted);cursor:pointer;font-weight:700}
+/* review-7: the × and the For-you ＋ were 13–19px spans — real 32px buttons */
+.wchip .x{background:none;border:none;padding:0;min-width:32px;min-height:32px;
+display:inline-flex;align-items:center;justify-content:center;border-radius:8px}
+.addb{background:none;border:none;color:var(--accent);font-weight:700;cursor:pointer;
+min-width:32px;min-height:32px;font-size:16px;line-height:1;padding:0 6px;border-radius:8px}
+.addb:hover{background:var(--panel2)}
 .wchip .x:hover{color:#c0564a}
 /* review-5 :56 — on phones the populated table was ~522px wide and
    Want/Tried/Remove needed horizontal scrolling: below 640px each row
@@ -66,7 +76,9 @@ border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-dec
   #wlTable td{display:block;width:auto!important;padding:3px 0;border:none;text-align:left!important}
   #wlTable td:first-child{font-size:14px}
   #wlTable td:nth-child(2)::before{content:"Year: ";color:var(--muted)}
-  #wlTable td:nth-child(3)::before{content:"Rating: ";color:var(--muted)}
+  /* review-7: the rating showed twice on phone cards — the name line already
+     carries "brand · rating" */
+  #wlTable td:nth-child(3){display:none}
   #wlTable td:nth-child(4)::before{content:"My stars: ";color:var(--muted)}
   #wlTable td:nth-child(5)::before{content:"Status: ";color:var(--muted)}
   #wlTable td:last-child{margin-top:8px}
@@ -250,7 +262,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     $('wantCard').style.display = wants.length ? 'block' : 'none';
     $('wantChips').innerHTML = wants.map(function(it){
       return '<span class="wchip"><a href="' + detailUrl(it.id) + '">' +
-             esc(it.name) + '</a><span class="x" data-id="' + it.id + '" title="unwant">×</span></span>';
+             esc(it.name) + '</a><button type="button" class="x" data-id="' + it.id + '" title="unwant">×</button></span>';
     }).join('');
     $('wantCount').textContent = wants.length ? '(' + wants.length + ')' : '';
   }
@@ -266,11 +278,16 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     items.forEach(function(it){
       fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
         var rows = (d.dupes || []).concat((d.reminds || []).slice(0, 4));
+        /* review-7: strongest community evidence first — low-vote dupes used
+           to head the chips */
+        rows.sort(function(a, b){
+          return ((b && (b.v != null ? b.v : b.up)) || 0) - ((a && (a.v != null ? a.v : a.up)) || 0);
+        });
         var lst = [];
         rows.forEach(function(p){
           /* review-3: the feed claims "cross-brand" but listed Creed relations
              under Absolu Aventus — skip same-brand rows */
-          if(!p || seen[p.id] || p.id === it.id) return;
+          if(!p || seen[p.id] || forYouIds[p.id] || p.id === it.id) return;
           if(String(p.brand || '').trim().toLowerCase() === String(it.brand || '').trim().toLowerCase()) return;
           seen[p.id] = 1;
           lst.push({id: p.id, brand: p.brand, name: p.name, via: it.name});
@@ -319,7 +336,15 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(t.classList.contains('stars') || t.parentElement && t.parentElement.classList.contains('stars')){
       var box = t.classList.contains('stars') ? t : t.parentElement;
       var id = parseInt(box.getAttribute('data-id'), 10);
-      if(t.dataset.v) mutate(id, function(it){ it.stars = parseInt(t.dataset.v, 10); }, 'stars');
+      if(t.dataset.v){
+        var vS = parseInt(t.dataset.v, 10);
+        /* review-7: re-clicking the lit star clears it — there was no way
+           down from 1★, and a cleared star stops deriving "Have" */
+        mutate(id, function(it){
+          it.stars = (it.stars === vS) ? 0 : vS;
+          if(it.status == null) it.status = it.stars > 0 ? 'have' : '';
+        }, 'stars');
+      }
       return;
     }
     if(t.classList.contains('stbtn')){
@@ -334,7 +359,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(t.classList.contains('rm')){
       var idRm = parseInt(t.dataset.id, 10);
       save(load().filter(function(it){ return it.id !== idRm; }));
-      render(); return; }
+      render();
+      /* review-7: both cards are shelf-derived — a removal must refresh them */
+      buildForYou(load()); buildDiff(load());
+      return; }
     if(t.classList.contains('x') && t.dataset.id){
       var id2 = parseInt(t.dataset.id, 10);
       mutate(id2, function(it){ it.want = false; it.status = ''; }, 'status'); return; }
@@ -421,22 +449,29 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     $('addMsg').textContent = 'added: ' + n[1] + ' ' + n[2];
     render();
     buildForYou(load());
+    buildDiff(load());   /* review-7: the diff card stayed hidden after the
+                            first add until a reload — it is shelf-aware */
   }
   $('addBtn').onclick = add;
   $('addQ').addEventListener('keydown', function(e){ if(e.key === 'Enter') add(); });
 
   /* review-3 feature 1: JSON export / import / #ids= share link — the list
      lives in one browser, so moving it needed a file or a URL */
-  function mergeItems(arr, srcLabel){
+  function mergeItems(arr, srcLabel, meta){
     var list = load(), ids = {}, added = 0, need = [];
     list.forEach(function(it){ ids[it.id] = 1; });
     arr.forEach(function(x){
-      if(!x || x.id == null || !(x.id > 0) || ids[x.id]) return;
-      ids[x.id] = 1; added++;
-      var it = {id: x.id, brand: x.brand || '', name: x.name || '', year: x.year || null,
+      if(!x || x.id == null) return;
+      var idN = +x.id;   /* review-7: string ids ("10131") from JSON exports
+                             used to stay strings — Remove/stars then never
+                             matched the numeric ids the handlers parse */
+      if(!(idN > 0) || ids[idN]) return;
+      ids[idN] = 1; added++;
+      var it = {id: idN, brand: x.brand || '', name: x.name || '', year: x.year || null,
                 rating: x.rating != null ? x.rating : null, stars: x.stars || 0,
                 want: !!x.want, status: (x.status != null ? x.status : null),
                 added: x.added || Date.now()};
+      if(meta && meta[idN]){ it.stars = meta[idN][0] || 0; it.status = meta[idN][1] || null; }
       list.unshift(it);
       if(!it.name || !it.brand) need.push(it);
     });
@@ -448,7 +483,18 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         (unavail ? ' — ' + unavail + ' unavailable (not in the catalog)' : '');
       buildForYou(load()); buildDiff(load());
     }
-    if(!need.length){ save(list); render(); finishMsg(0); return; }
+    /* review-7: persist onto the LATEST list — the captured `list` is stale
+       by the time the catalog check finishes and used to clobber star/status
+       edits made while "checking the catalog…" was on screen */
+    function persist(){
+      var cur = load(), curIds = {}, dropped = {};
+      cur.forEach(function(x){ curIds[x.id] = 1; });
+      list.forEach(function(x){ if(x.__drop) dropped[x.id] = 1; });
+      cur = cur.filter(function(x){ return !dropped[x.id]; });
+      list.forEach(function(x){ if(!x.__drop && !curIds[x.id]) cur.unshift(x); });
+      save(cur); render();
+    }
+    if(!need.length){ persist(); finishMsg(0); return; }
     var doneN = 0, dropped = 0;
     $('addMsg').textContent = srcLabel + ' ' + added + ' item(s) — checking the catalog…';
     need.forEach(function(it){
@@ -464,9 +510,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         /* review-3: an id that resolves to nothing (bad share link, deleted
            perfume) counts as unavailable and stays out of the merge */
         dropped++;
-        list = list.filter(function(x){ return x.id !== it.id; });
+        list.forEach(function(x){ if(x.id === it.id) x.__drop = true; });
       }).then(function(){
-        if(++doneN === need.length){ save(list); render(); finishMsg(dropped); }
+        if(++doneN === need.length){ persist(); finishMsg(dropped); }
       });
     });
   }
@@ -490,28 +536,52 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   $('wlShare').onclick = function(){
     var list = load();
     if(!list.length){ $('addMsg').textContent = 'nothing to share yet'; return; }
-    var url = location.origin + '/watchlist#ids=' + list.map(function(it){ return it.id; }).join(',');
+    /* review-7: the link carried bare ids — stars/status died in transit;
+       meta= ships them, and the no-clipboard fallback (plain HTTP) offers a
+       selectable field instead of raw text in a status line */
+    var meta = {};
+    list.forEach(function(it){
+      var st = itemStatus(it);
+      if(it.stars || st) meta[it.id] = [it.stars || 0, st || ''];
+    });
+    var url = location.origin + '/watchlist#ids=' + list.map(function(it){ return it.id; }).join(',') +
+      (Object.keys(meta).length ? '&meta=' + encodeURIComponent(JSON.stringify(meta)) : '');
     var msg = 'share link copied — opening it merges the list into another browser';
     if(navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(url).then(function(){ $('addMsg').textContent = msg; },
-        function(){ $('addMsg').textContent = url; });
-    else $('addMsg').textContent = url;
+        function(){ showUrlField(url); });
+    else showUrlField(url);
   };
 
   /* review-3 feature 1: "For you" — /api/recommend seeded from the shelf */
+  var forYouIds = {};   /* review-7: the smells-like feed skips these — one pick must not appear in both cards */
   function buildForYou(list){
     var card = $('forYouCard');
+    forYouIds = {};
     if(!list.length){ card.style.display = 'none'; return; }
     card.style.display = 'block';
     $('forYouChips').innerHTML = '<span class="hint">thinking…</span>';
-    var ids = list.slice(0, 3).map(function(it){ return it.id; }).join(',');
+    /* review-7: seed from what the shelf actually loves — Have items or ≥4★
+       first (up to five), newest additions only as fallback; the old code
+       always seeded the three newest whatever their status */
+    var seeds = list.filter(function(it){
+      return itemStatus(it) === 'have' || (it.stars || 0) >= 4; }).slice(0, 5);
+    if(!seeds.length) seeds = list.slice(0, 3);
+    var ids = seeds.map(function(it){ return it.id; }).join(',');
     fetch('/api/recommend?ids=' + ids).then(function(r){ return r.json(); }).then(function(recs){
       if(!Array.isArray(recs)) throw new Error('bad shape');
       var have = {}; load().forEach(function(it){ have[it.id] = 1; });
       /* review-5 :57 — cite the shelf items each pick is anchored to */
       var seedNames = {};
-      list.slice(0, 3).forEach(function(it){ seedNames[it.id] = it.name || ('shelf #' + it.id); });
-      var out = recs.filter(function(p){ return p && !have[p.id]; }).slice(0, 8);
+      seeds.forEach(function(it){ seedNames[it.id] = it.name || ('shelf #' + it.id); });
+      /* review-7: the label says "cross-brand" — actually drop same-brand
+         picks instead of showing them under that label */
+      var seedBrands = {};
+      seeds.forEach(function(it){ seedBrands[String(it.brand || '').trim().toLowerCase()] = 1; });
+      var out = recs.filter(function(p){
+        return p && !have[p.id] && !seedBrands[String(p.brand || '').trim().toLowerCase()];
+      }).slice(0, 8);
+      out.forEach(function(p){ forYouIds[p.id] = 1; });
       $('forYouChips').innerHTML = out.length ? out.map(function(p){
         var srcs = (p.in || []).map(function(sid){ return seedNames[sid] || ('shelf #' + sid); }).slice(0, 2);
         var why = srcs.length ? 'because it smells like ' + srcs.join(' / ') + ' on your shelf — cross-brand, community-voted'
@@ -520,10 +590,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
                esc(p.name) + '</a><span style="color:var(--muted);font-size:11px">★' +
                (p.rating != null ? Number(p.rating).toFixed(2) : '–') + '</span>' +
                (srcs.length ? '<span style="color:var(--muted);font-size:11px">← ' + esc(srcs.join(', ')) + '</span>' : '') +
-               '<span class="addb" data-id="' + p.id + '" data-brand="' + esc(p.brand) +
+               '<button type="button" class="addb" data-id="' + p.id + '" data-brand="' + esc(p.brand) +
                '" data-name="' + esc(p.name) + '" data-year="' + (p.year || '') +
                '" data-rating="' + (p.rating != null ? p.rating : '') +
-               '" title="add to watchlist" style="cursor:pointer;color:var(--accent);font-weight:700">＋</span></span>';
+               '" title="add to watchlist">＋</button></span>';
       }).join('') : '<span class="hint">no new suggestions — your shelf already covers them</span>';
     }).catch(function(){ card.style.display = 'none'; });
   }
@@ -555,12 +625,18 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   }
 
   /* review-3 feature 1: a #ids= share link merges into this browser, once */
+  function metaFromHash(){   /* review-7: stars/status ride along in &meta= */
+    var mm = /[#&]meta=([^&]+)/.exec(location.hash || '');
+    if(!mm) return null;
+    try{ return JSON.parse(decodeURIComponent(mm[1])); }catch(e){ return null; }
+  }
   try{
     var _m = /#ids=([\d,]+)/.exec(location.hash || '');
     if(_m){
       var _ids = _m[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
+      var _metaI = metaFromHash();
       history.replaceState(null, '', location.pathname + location.search);
-      mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported');
+      mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported', _metaI);
     }
   }catch(e){}
 
@@ -571,8 +647,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       var _m2 = /#ids=([\d,]+)/.exec(location.hash || '');
       if(!_m2) return;
       var _ids2 = _m2[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
+      var _meta2 = metaFromHash();
       history.replaceState(null, '', location.pathname + location.search);
-      mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported');
+      mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported', _meta2);
     }catch(e){}
   });
 

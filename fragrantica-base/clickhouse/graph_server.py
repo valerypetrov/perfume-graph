@@ -2373,10 +2373,10 @@ def build_occasion(name):
 
 
 def build_recommend(ids):
-    """Review feature: start from up to three favourites — the union of their
+    """Review feature: start from up to five favourites — the union of their
     'smells like' neighbourhoods, ranked by how many of the inputs share the
     edge, then Wilson confidence, then popularity."""
-    ids = list(dict.fromkeys(int(x) for x in ids if x))[:3]
+    ids = list(dict.fromkeys(int(x) for x in ids if x))[:5]
     if not ids:
         return []
     in_set = ','.join(map(str, ids))
@@ -2423,10 +2423,22 @@ def build_recommend(ids):
                  + math.log(1 + m['votes']))
         out.append((score, oid, m, up, down, w, sorted(srcmap)))
     out.sort(key=lambda t: (-t[0], t[1]))
+    # review-7: round-robin across seeds — a plain score sort let one seed's
+    # neighbourhood fill 7 of the top 10
+    buckets = {}
+    for t in out:
+        smap = agg[t[1]][2]
+        primary = max(smap, key=lambda s: smap[s][0]) if smap else 0
+        buckets.setdefault(primary, []).append(t)
+    final = []
+    for i in range(max((len(b) for b in buckets.values()), default=0)):
+        for b in buckets.values():
+            if i < len(b):
+                final.append(b[i])
     return [{'id': m['id'], 'brand': m['brand'], 'name': m['name'], 'year': m['year'],
              'rating': round(m['rating'], 2), 'votes': m['votes'], 'up': up, 'down': down,
              'wilson': round(w, 4), 'in': srcs}
-            for _, oid, m, up, down, w, srcs in out[:20]]
+            for _, oid, m, up, down, w, srcs in final[:20]]
 
 
 def build_note_page(name):
