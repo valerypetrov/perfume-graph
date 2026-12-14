@@ -900,9 +900,12 @@ def lookup_perfume(q):
     then prefix, then containment, then community votes."""
     if not q:
         return {'nodes': []}
-    toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+    # review-7 #6: FOLD FIRST, then tokenise on Unicode \W+ — the old class
+    # treated 'É' as a separator and dropped it ('Ésika' -> 'sika', no Ésika
+    # back), and 'chanel n°5' lost its 'n'/'5' tokens to the len>=2 filter
+    toks = [t for t in re.split(r'\W+', _fold(q.lower())) if t][:6]
     if not toks:
-        toks = [q.lower()[:40]]
+        toks = [_fold(q.lower())[:40]]
     # review-4 #4: accent-folded UTF-8 matching; exact brand match ranks
     # above token counts ("hermes" now finds Terre d'Hermès)
     # review-5 :65 — the precomputed fold columns replace the regex chain
@@ -924,7 +927,15 @@ def lookup_perfume(q):
               f" startsWith({fn}, {qh}) DESC,"
               f" (positionCaseInsensitiveUTF8({fn}, {qh}) > 0) DESC,"
               " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
-    return {'nodes': [_node_row(r) for r in rows]}
+    nodes = [_node_row(r) for r in rows]
+    out = {'nodes': nodes}
+    # review-7 #6: zero matches still get a hint ('sauvge' -> Sauvage) —
+    # the graph search fallback and the shelf picker render didYouMean
+    if not nodes:
+        dym = _did_you_mean(q)
+        if dym:
+            out['didYouMean'] = dym
+    return out
 
 
 def cooc_edges(id2idx, rows, field, topk=6):
@@ -1308,8 +1319,12 @@ def search_clauses(p):
                 # vocabulary; notes outside the table match exactly.
                 for v in vals:
                     for st in NOTE_VARIANTS.get(v.lower(), ()):
-                        clauses.append("arrayExists(n -> positionCaseInsensitive(n, "
-                                       + _hl(st) + ") > 0, " + arr + ")")
+                        # review-7 #6: leading word boundary, not substring —
+                        # 'oud' no longer drags in Cloudberry, 'apple' no
+                        # longer Pineapple; pre-modified spellings
+                        # ('Ethiopian Black Pepper') still match
+                        clauses.append("arrayExists(n -> match(lower(n), '\\\\b"
+                                       + st + "'), " + arr + ")")
             w.append('(' + ' OR '.join(clauses) + ')')
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
@@ -1440,30 +1455,62 @@ def _best_rel(q):
     review-5: normalized full-name match (accents/punctuation stripped on
     both sides) ranks first so the original Terre d'Hermès beats its flankers;
     house+name full match covers 'le labo santal 33'; notes are a secondary
-    signal below the name tiers."""
+    signal below the name tiers. review-7 #6: every tier runs on the FOLDED
+    text (unfolded tiers 3-5 let an accented original lose to its own
+    flankers), an exact-brand tier ordered by votes lands house queries on
+    the house ('le labo' -> Le Labo before substring luck), and the token
+    tier matches on WORD BOUNDARIES ('le' no longer scores inside
+    'Vanille'/'Lemon', folded brand+name carries house tokens)."""
     q = (q or '').strip()[:60]
     qh = _hl(q.lower())
-    toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+    # review-7 #6: fold BEFORE tokenising, on Unicode \W+ — the old class
+    # treated 'É' as a separator and dropped it ('Ésika' -> 'sika')
+    toks = [t for t in re.split(r'\W+', _fold(q.lower())) if t][:6]
     if not toks:
         toks = [q.lower()]  # CJK and other scripts survive only as one raw token
+    # precomputed fold columns when populated, regex chain otherwise —
+    # both wrapped in the punctuation-strip so every tier compares against
+    # the same space-free qn (the fold columns KEEP spaces and apostrophes)
+    _strip = "replaceRegexpAll(%s, '[^0-9a-zа-яё]+', '')"
+    if _fold_cols_ready():
+        bn = _strip % 'brand_fold'
+        nn = _strip % 'name_fold'
+        bnn = _strip % "concat(brand_fold, ' ', name_fold)"
+    else:
+        bn = _strip % _fold_sql('brand')
+        nn = _strip % _fold_sql('name')
+        bnn = _strip % _fold_sql("concat(brand, ' ', name)")
     parts = []
     # normalized comparison — fold accents to base chars first (Hermès ->
     # Hermes), then strip punctuation; skip for scripts the class empties
     qn = re.sub(r'[^0-9a-zа-яё]+', '', _fold(q.lower()))
     if qn:
         qnh = _hl(qn)
-        _rx = "replaceRegexpAll(%s, '[^0-9a-zа-яё]+', '')"
-        parts.append('(' + _rx % _fold_sql('lower(name)') + f' = {qnh}) DESC')
-        parts.append('(' + _rx % _fold_sql("lower(concat(brand, ' ', name))") + f' = {qnh}) DESC')
-    parts.append(f'startsWith(lower(name), {qh}) DESC')
-    parts.append(f'(positionCaseInsensitive(name, {qh}) > 0) DESC')
-    # a bare constant would be read as a positional column ref (Code 36)
-    parts.append('(' + '+'.join('(positionCaseInsensitive(name, %s) > 0)' % _hl(t)
+        parts.append(f'({nn} = {qnh}) DESC')
+        parts.append(f'({bnn} = {qnh}) DESC')
+        # review-7 #6: exact-brand tier — votes decide inside the house
+        parts.append(f'({bn} = {qnh}) DESC')
+        # when the query IS a house, its lineup orders by votes: the
+        # name-prefix tier below otherwise lets a flanker subline ('hermes'
+        # -> 20 Hermessence rows) bury the house's icons
+        if cached('brandq:' + qn, lambda: bool(ch(
+                "SELECT 1 FROM fragrances WHERE " + bn + " = " + qnh + " LIMIT 1"))):
+            parts.append('votes DESC')
+        parts.append(f'startsWith({nn}, {qnh}) DESC')
+        parts.append(f'(positionCaseInsensitive({nn}, {qnh}) > 0) DESC')
+    # a bare constant would be read as a positional column ref (Code 36);
+    # boundaries run on the UNFOLDED text — folding strips the spaces that
+    # carry \b ('le labo' -> 'lelabo' has no boundary left to find)
+    bnb = "lower(concat(brand, ' ', name))"
+    parts.append('(' + '+'.join("match(%s, concat('\\\\b', %s, '\\\\b'))" % (bnb, _hl(t))
                                  for t in toks) + ') DESC')
     # secondary: the query as a note match (name-like queries keep notes last)
     parts.append(f'arrayExists(x -> positionCaseInsensitiveUTF8({_fold_sql("x")}, {qh}) > 0, '
                  + _NOTE_ARR + ') DESC')
-    parts.append(f'(positionCaseInsensitive(brand, {qh}) > 0) DESC')
+    if qn:
+        parts.append(f'(positionCaseInsensitive({bn}, {_hl(qn)}) > 0) DESC')
+    else:
+        parts.append(f'(positionCaseInsensitive(brand, {qh}) > 0) DESC')
     parts.append('votes DESC, id ASC')
     return ', '.join(parts)
 
@@ -1477,10 +1524,36 @@ def _note_variant_expansion(vals):
         stems.extend(NOTE_VARIANTS.get(v.strip().lower(), ()))
     if not stems:
         return []
-    cond = ' OR '.join("positionCaseInsensitive(n, %s) > 0" % _hl(s) for s in stems)
+    cond = ' OR '.join("match(lower(n), '\\\\b%s')" % s for s in stems)
     rows = ch(f"SELECT DISTINCT note AS n FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
               f" ARRAY JOIN ns AS note WHERE {cond} AND note != '' ORDER BY n LIMIT 40")
     return [r['n'] for r in rows]
+
+
+def _did_you_mean(q):
+    """review-7 #6: 'sauvge' gave 0 results and no hint — ngramDistance over
+    the folded names offers the nearest ones when the result set is empty.
+    ~0.3 s over the full table, and only the zero-result path pays for it."""
+    qf = re.sub(r'[^0-9a-zа-яё]+', '', _fold((q or '').lower()))
+    if len(qf) < 4 or not _fold_cols_ready():
+        return []
+    try:
+        rows = ch("SELECT brand, name FROM fragrances"
+                  " ORDER BY ngramDistance(lower(name_fold), " + _hl(qf) + ") ASC,"
+                  " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC"
+                  " LIMIT 12")
+    except Exception:
+        return []
+    out, seen = [], set()
+    for r in rows:
+        key = (r['brand'], r['name'])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({'brand': r['brand'], 'name': r['name']})
+        if len(out) >= 5:
+            break
+    return out
 
 
 def build_search(p):
@@ -1499,18 +1572,21 @@ def build_search(p):
         total = ch(f"SELECT count() AS c FROM fragrances{_LOVED_JOIN}{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{_LOVED_JOIN}{where}"
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
-        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+                'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
     if sort_key == 'best':
         rel = _best_rel((p.get('q') or [''])[0])
         total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
                   f" ORDER BY {rel} LIMIT {limit} OFFSET {offset}")
-        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
+        return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+                'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
     sort = SORT_SQL.get(sort_key, SORT_SQL['rating'])
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
               f" ORDER BY {sort} LIMIT {limit} OFFSET {offset}")
-    return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv}
+    return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+            'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
 
 
 FACETS_SQL = [
@@ -1560,7 +1636,8 @@ SUG_TPL = {
     # review-3: the graph search box got a suggestion dropdown; it needs perfume names
     # review-5 :22 — rank by lookup quality (exact folded name, then prefix /
     # earliest position), not by duplicate-label counts that bury the exact
-    # perfume under its flankers
+    # perfume under its flankers. review-7 #6: the live template moved into
+    # build_suggest (token-AND matching); this entry is the single-token shape
     'perfumes': "SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
                 " min(if(" + _fold_sql('name') + " = {h}, 0, 1)) AS exact,"
                 " min(positionCaseInsensitiveUTF8(" + _fold_sql('name') + ", {h})) AS pos"
@@ -1590,20 +1667,43 @@ def _concentration(name):
 def build_suggest(t, q):
     # review-4 #4: fold the query so accented/case variants stop caching []
     h = _hl(_fold(q[:40]))
-    tpl = SUG_TPL[t]
-    if _fold_cols_ready():
-        # review-5 :65 — brands and notes match the precomputed fold columns
-        # (notes_fold is parallel to the note array; arrayZip keeps the
-        # display name paired with its folded key)
-        if t == 'brands':
-            tpl = ("SELECT brand AS n, count() AS c FROM fragrances"
-                   " WHERE positionCaseInsensitiveUTF8(brand_fold, {h}) > 0"
-                   " GROUP BY brand ORDER BY c DESC LIMIT 8")
-        elif t == 'notes':
-            tpl = ("SELECT pair.1 AS n, uniqExact(id) AS c FROM"
-                   " (SELECT id, arrayZip(" + _NOTE_ARR + ", notes_fold) AS z FROM fragrances)"
-                   " ARRAY JOIN z AS pair WHERE positionCaseInsensitiveUTF8(pair.2, {h}) > 0"
-                   " GROUP BY pair.1 ORDER BY c DESC LIMIT 8")
+    if t == 'perfumes':
+        # review-7 #6: token-AND matching — a contiguous substring missed
+        # 'lattafa khamrah' and 'terre d hermes' entirely; every folded
+        # token must appear in the folded brand+name, exact match first
+        toks = [x for x in re.split(r'\W+', _fold(q[:40])) if x][:6]
+        if not toks:
+            toks = [_fold(q[:40])]
+        qnh = _hl(re.sub(r'[^0-9a-zа-яё]+', '', _fold(q[:40])))
+        if _fold_cols_ready():
+            lk, nko = "concat(brand_fold, ' ', name_fold)", 'name_fold'
+        else:
+            lk, nko = _fold_sql("concat(brand, ' ', name)"), _fold_sql('name')
+        rx = "replaceRegexpAll(" + lk + ", '[^0-9a-zа-яё]+', '')"
+        rxn = "replaceRegexpAll(" + nko + ", '[^0-9a-zа-яё]+', '')"
+        conds = ' AND '.join("positionCaseInsensitiveUTF8(%s, %s) > 0" % (lk, _hl(x))
+                             for x in toks)
+        tpl = ("SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
+               " min(if(" + rxn + " = " + qnh + ", 0, if(" + rx + " = " + qnh + ", 0, 1))) AS exact,"
+               " min(positionCaseInsensitiveUTF8(" + rx + ", " + qnh + ")) AS pos,"
+               " max(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v"
+               " FROM fragrances WHERE " + conds +
+               " GROUP BY n ORDER BY exact ASC, pos ASC, v DESC LIMIT 8")
+    else:
+        tpl = SUG_TPL[t]
+        if _fold_cols_ready():
+            # review-5 :65 — brands and notes match the precomputed fold columns
+            # (notes_fold is parallel to the note array; arrayZip keeps the
+            # display name paired with its folded key)
+            if t == 'brands':
+                tpl = ("SELECT brand AS n, count() AS c FROM fragrances"
+                       " WHERE positionCaseInsensitiveUTF8(brand_fold, {h}) > 0"
+                       " GROUP BY brand ORDER BY c DESC LIMIT 8")
+            elif t == 'notes':
+                tpl = ("SELECT pair.1 AS n, uniqExact(id) AS c FROM"
+                       " (SELECT id, arrayZip(" + _NOTE_ARR + ", notes_fold) AS z FROM fragrances)"
+                       " ARRAY JOIN z AS pair WHERE positionCaseInsensitiveUTF8(pair.2, {h}) > 0"
+                       " GROUP BY pair.1 ORDER BY c DESC LIMIT 8")
     rows = ch(tpl.format(h=h))
     if t == 'perfumes':
         # review-5 :22 — show house AND concentration on every suggest row

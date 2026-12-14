@@ -2882,7 +2882,11 @@ async function lookupFocus(q){
   try{
     const d = await (await fetch('/api/lookup?q=' + encodeURIComponent(q))).json();
     if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0]); return; }
-    flashPlaceholder(inp, 'no match in the corpus — try another spelling');
+    /* review-7 #6: zero-match still gets the ngramDistance hint */
+    if(d.didYouMean && d.didYouMean.length)
+      flashPlaceholder(inp, 'no match — did you mean: ' + d.didYouMean[0].name + '?');
+    else
+      flashPlaceholder(inp, 'no match in the corpus — try another spelling');
   }catch(err){ flashPlaceholder(inp, 'lookup failed'); }
 }
 function flashPlaceholder(inp, msg){

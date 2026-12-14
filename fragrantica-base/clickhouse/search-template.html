@@ -394,7 +394,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="statsRow" style="display:none"></div>
     <div id="grid"></div>
-    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
+    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<span id="emptyDym"></span><br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
     <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
   </main>
 </div>
@@ -411,7 +411,7 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
-let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [];
+let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [], lastDidYouMean = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
   xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
@@ -618,6 +618,7 @@ function doSearch(reset){
     if(d.error) throw new Error(d.error);
     total = d.total;
     lastNoteVariants = d.noteVariants || [];   // review-5: show what nvar expanded to
+    lastDidYouMean = d.didYouMean || [];       // review-7 #6: 'sauvge' -> nearest names
     rows = reset ? d.rows : rows.concat(d.rows);
     $('grid').classList.remove('loading');
     $('grid').setAttribute('aria-busy', 'false');
@@ -675,6 +676,11 @@ function renderHead(){
   if(csvTr) csvTr.textContent = total > 10000 ? '(first 10,000 of ' + fmt(total) + ')' : '';
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
   $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
+  /* review-7 #6: zero results still teach — ngramDistance suggestions */
+  const edym = $('emptyDym');
+  if(edym) edym.innerHTML = (total === 0 && lastDidYouMean.length)
+    ? '<br>Did you mean: ' + lastDidYouMean.map(x => esc(x.brand + ' ' + x.name)).join(' · ')
+    : '';
 }
 function bar(lbl, v, max, tip){
   const pct = Math.max(0, Math.min(100, (v / max) * 100));

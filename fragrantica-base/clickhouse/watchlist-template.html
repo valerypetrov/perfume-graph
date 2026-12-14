@@ -387,7 +387,15 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     fetch('/api/lookup?q=' + encodeURIComponent(q)).then(function(r){ return r.json(); })
       .then(function(d){
         var nodes = d.nodes || [];
-        if(!nodes.length){ $('addMsg').textContent = 'no match for "' + q + '"'; return; }
+        if(!nodes.length){
+          /* review-7 #6: ngramDistance hint instead of a dead end */
+          var dym = d.didYouMean || [];
+          $('addMsg').textContent = dym.length
+            ? 'no match for "' + q + '" — did you mean: ' +
+              dym.slice(0, 3).map(function(x){ return x.brand + ' ' + x.name; }).join(', ') + '?'
+            : 'no match for "' + q + '"';
+          return;
+        }
         var list = load();
         $('addPick').innerHTML = '';
         nodes.forEach(function(n){

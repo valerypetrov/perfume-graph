@@ -192,6 +192,12 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
   #shareBtn::before{content:'🔗';font-size:14px}
   #savedViewsBtn::before{content:'🔖';font-size:14px}
   .tn-links{min-width:120px}
+}
+/* review-7 #4: at 320 the icon-only right group (160px) + brand + the links'
+   120px floor still pushed Share off-screen (nav scrollWidth 376) — the links
+   row scrolls, so its floor drops on the smallest phones */
+@media(max-width:360px){
+  .tn-links{min-width:64px}
 }</style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
    Served at /shared/pg.js to the three live pages; inlined into the
@@ -3190,7 +3196,11 @@ async function lookupFocus(q){
   try{
     const d = await (await fetch('/api/lookup?q=' + encodeURIComponent(q))).json();
     if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0]); return; }
-    flashPlaceholder(inp, 'no match in the corpus — try another spelling');
+    /* review-7 #6: zero-match still gets the ngramDistance hint */
+    if(d.didYouMean && d.didYouMean.length)
+      flashPlaceholder(inp, 'no match — did you mean: ' + d.didYouMean[0].name + '?');
+    else
+      flashPlaceholder(inp, 'no match in the corpus — try another spelling');
   }catch(err){ flashPlaceholder(inp, 'lookup failed'); }
 }
 function flashPlaceholder(inp, msg){
