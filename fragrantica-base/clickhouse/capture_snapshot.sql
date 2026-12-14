@@ -42,13 +42,18 @@ ALTER TABLE fragrantica.fragrance_snapshots DELETE WHERE snapshot_date = today()
 -- today() added an identical second snapshot the diff reported as
 -- "ready, 0 changes". Skip when that date is already captured — a re-run
 -- over the same scrape is then a no-op.
+-- review-7 #1 [reg 1ac75be]: the aggregate must be a WITH scalar, not a
+-- SELECT expression beside plain columns — ClickHouse 26.11 throws Code 215
+-- NOT_AN_AGGREGATE for `SELECT toDate(max(scraped_at)), id, … ` without GROUP BY,
+-- which killed import.sh at "capture snapshot" (set -e) and never reached
+-- write_pack/refresh. Verified on clickhouse-local 26.11.12.3.
 INSERT INTO fragrantica.fragrance_snapshots
   (snapshot_date, id, brand, name, direction, year, gender,
    rating_avg, rating_votes, want, have, had, popularity)
-SELECT toDate(max(scraped_at)), id, brand, name, toString(direction), year,
+WITH (SELECT toDate(max(scraped_at)) FROM fragrantica.fragrances) AS d
+SELECT d, id, brand, name, toString(direction), year,
        toString(gender), rating_avg, rating_votes, want, have, had, popularity
 FROM fragrantica.fragrances FINAL
 WHERE (SELECT count() FROM fragrantica.fragrances) > 0
   AND (SELECT count() FROM fragrantica.fragrance_snapshots
-       WHERE snapshot_date = (SELECT toDate(max(scraped_at))
-                              FROM fragrantica.fragrances)) = 0;
+       WHERE snapshot_date = d) = 0;
