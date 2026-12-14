@@ -1068,6 +1068,11 @@ function simCard(s, base, basePv){
     (hasR ? '★ ' + (+s.rating).toFixed(2) + ' ' : '') + dtxt +
     (s.v ? '<span style="color:var(--muted)">· ' +
       (s.up != null ? '▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') : fmt(s.v)) + '</span>' : '') +
+    /* review-7 #5: agreement % — a bare ▲30 hid that 62% agreement was a
+       2-voter sample; up/(up+down) next to the raw counts */
+    (s.up != null && s.down != null && (s.up + s.down) > 0 ? '<span style="color:var(--muted)" title="' +
+      Math.round(100 * s.up / (s.up + s.down)) + '% of voters who link these two agree (▲ up vs ▼ down)">' +
+      '· ' + Math.round(100 * s.up / (s.up + s.down)) + '% agree</span>' : '') +
     (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' +
       /* review-3 feature 4: luxury → budget arrow when the dupe shifts tier
          relative to the reference perfume */

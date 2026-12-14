@@ -1397,6 +1397,12 @@ def _search_where(p):
         # one rule everywhere (review-3 ff8): the troll gate is a SQL condition,
         # never just a UI badge — loved carries its own >=3-opinion floor
         w.append(_TROLL_GATE)
+    if sort_key == 'rating':
+        # review-7 #5: the top-rated landing led with 5-star-spam entries the
+        # app's own flag already caught (6 of the first 24: Nusuk Ateeq 809
+        # votes 85% five-star, Spiderman 275 votes 91%) — filtering in SQL
+        # keeps search, result stats and the CSV describing the same set
+        w.append(_NOT_FLAGGED)
     if sort_key == 'longevity':
         w.append("longevity_avg IS NOT NULL AND arraySum(mapValues(longevity_hist)) >= 20")
     elif sort_key == 'sillage':
@@ -1651,7 +1657,7 @@ def build_perfume(pid):
             SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
                    f.price_value_avg AS pv, s.up AS up, s.down AS down,
                    s.up + s.down AS v
-            FROM (SELECT oid, sum(up_votes) AS up, sum(down_votes) AS down
+            FROM (SELECT oid, max(up_votes) AS up, max(down_votes) AS down
                   FROM (SELECT similar_id AS oid, up_votes, down_votes
                         FROM fragrance_similar WHERE id = {pid} AND kind = 'reminds'
                         UNION ALL
@@ -1668,9 +1674,16 @@ def build_perfume(pid):
             ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 120""")
         # review-4 #5: rank by Wilson confidence first, then price-value —
         # price-value-first let a ▲21/▼19 edge top a ▲7,739 dupe (Aventus)
-        rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0),
+        # review-7 #5: Wilson × evidence — quality alone floated ▲30-168
+        # dupes over the real ▲3.9k neighbour; the log-evidence factor makes
+        # volume matter without letting it drown agreement out. max() per pair
+        # above de-doubles the votes (both edge directions were summed).
+        for r in rows:
+            r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
+        rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0)
+                                 * math.log1p((r['up'] or 0) + (r['down'] or 0)),
                                  -(r['pv'] or 0), r['id']))
-        return rows[:24]
+        return rows[:40]
 
     p = rows[0]
     cons_rows = opinions('cons')
@@ -1692,7 +1705,10 @@ def build_perfume(pid):
                          if (c['u'] or 0) >= 3 and (c['u'] or 0) > (c['d'] or 0)][:2]}
     p['risk'] = risk
     rem = carousel('reminds')
-    dup = dupes()
+    # review-7 #5: no perfume in two lists at once — Smells like already shows
+    # the strongest reminds edges; dupes repeating them read as filler
+    rem_ids = {r['id'] for r in rem}
+    dup = [d for d in dupes() if d['id'] not in rem_ids][:24]
     # Review FIX4: layering must not repeat the smells-like/dupe lists.
     excl = {r['id'] for r in rem} | {d['id'] for d in dup}
     # review-5 :38 — sample size beside the phrase bars: the number of
@@ -1715,7 +1731,7 @@ def build_similar_ex(pid, fam, brand, note, limit):
                f.family_norm AS family, f.rating_avg AS rating,
                s.up AS up, s.down AS down, s.up + s.down AS v,
                {_NOTE_ARR} AS notes
-        FROM (SELECT oid, sum(up_votes) AS up, sum(down_votes) AS down
+        FROM (SELECT oid, max(up_votes) AS up, max(down_votes) AS down
               FROM (SELECT similar_id AS oid, up_votes, down_votes
                     FROM fragrance_similar WHERE id = {pid} AND kind = 'reminds'
                     UNION ALL
@@ -1741,6 +1757,12 @@ def build_similar_ex(pid, fam, brand, note, limit):
         rows.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'],
                      'year': c['year'], 'rating': c['rating'],
                      'up': c['up'], 'down': c['down'], 'v': c['v']})
+    # review-7 #5: Wilson × evidence ranking + agreement % (same model as
+    # dupes) — the raw neighbour order led with small-sample rows
+    for r in rows:
+        r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
+    rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0)
+                             * math.log1p((r['up'] or 0) + (r['down'] or 0)), r['id']))
     bt = sorted(bc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     nt = sorted(nc.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
     return {'rows': rows[:limit],
@@ -2015,9 +2037,13 @@ OCC_ASPECTS = {
                r'\\b(office|work|business)s?\\b'),
     'date': (r'\\b(date|romantic|night out|sexy|charm)s?\\b|\\b(seduct|intimat)',
              r'\\b(date|romantic)s?\\b|\\b(seduct|intimat)'),
-    'gym': (r'\\b(gym|sport|workout|shower|sweat)s?\\b',
+    'gym': (r'\\b(gym|sport|workout|sweat)s?\\b',
             r'\\b(gym|sport|workout)s?\\b'),
 }
+# review-7 #5: gym's pro regex carried "shower" — "shower gel" scent notes
+# qualified 4 of the 10 rows without endorsing the occasion. Fruit-date
+# phrases ("dates and dried fruits") are flavour talk, not endorsements either.
+OCC_EXCL = {'date': r'\\bdates? (and|of)\\b'}
 # review-5: the displayed quote must ENDORSE the use — the broad regex matched
 # "compares this to sport scents" for Gym. Strict quotes need an endorsement
 # verb; both tiers drop comparison phrasing ("compar*", "like a", "too … for").
@@ -2035,23 +2061,27 @@ def build_occasion(name):
     about) one occasion. Net phrase score with an evidence floor, troll gate,
     <= 2 per brand. Regexes are fixed constants — never user input."""
     pro_re, con_re = OCC_ASPECTS[name]
+    # review-7 #5: comparison phrasing ("compares this to a sport scent")
+    # inflated the PRO net and fruit "dates and/of" phrasing crept into the
+    # date net — both drop at SQL level now; the tab scores net = pnet − cnet
+    # so complaints subtract instead of adding evidence
+    excl_re = OCC_EXCL.get(name, '')
+    ne = f"AND NOT match(lowerUTF8(text), '{excl_re}')" if excl_re else ''
     rows = ch(f"""
         SELECT perfume_id AS id,
                sumIf(up_votes - down_votes, kind = 'pros'
-                     AND match(lowerUTF8(text), '{pro_re}')) AS pnet,
+                     AND match(lowerUTF8(text), '{pro_re}')
+                     AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}') {ne}) AS pnet,
                sumIf(up_votes - down_votes, kind = 'cons'
-                     AND match(lowerUTF8(text), '{con_re}')) AS cnet,
+                     AND match(lowerUTF8(text), '{con_re}') {ne}) AS cnet,
                argMaxIf(text, up_votes, kind = 'pros'
                         AND match(lowerUTF8(text), '{pro_re}')
                         AND match(lowerUTF8(text), '{OCC_QUOTE_RE}')
-                        AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}')) AS why,
-               argMaxIf(text, up_votes, kind = 'pros'
-                        AND match(lowerUTF8(text), '{pro_re}')
-                        AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}')) AS why_safe
+                        AND NOT match(lowerUTF8(text), '{OCC_CMP_RE}') {ne}) AS why
         FROM perfume_opinions
         GROUP BY perfume_id
-        HAVING pnet > 0 AND pnet + cnet >= 2
-        ORDER BY pnet + cnet DESC, perfume_id ASC
+        HAVING pnet > 0 AND pnet - cnet >= 2
+        ORDER BY pnet - cnet DESC, perfume_id ASC
         LIMIT 80""")
     if not rows:
         return []
@@ -2066,14 +2096,22 @@ def build_occasion(name):
         m = meta.get(r['id'])
         if not m:
             continue
+        # review-7 #5: "Dior Homme Sport 2021" qualified for Gym on the word
+        # in its NAME — a model line is not an occasion endorsement — and the
+        # quote must endorse the occasion (no unquoted fallback rows)
+        if name == 'gym' and re.search(r'(?i)\bsport\b', m['name'] or ''):
+            continue
+        why = (r['why'] or '').strip()
+        if not why:
+            continue
         b = m['brand']
         if per_brand.get(b, 0) >= 2:
             continue
         per_brand[b] = per_brand.get(b, 0) + 1
         out.append({'id': m['id'], 'brand': m['brand'], 'name': m['name'],
                     'year': m['year'], 'rating': round(m['rating'], 2),
-                    'votes': m['votes'], 'net': int(r['pnet']) + int(r['cnet']),
-                    'why': (r['why'] or r['why_safe'] or '')[:120]})
+                    'votes': m['votes'], 'net': int(r['pnet']) - int(r['cnet']),
+                    'why': why[:120]})
         if len(out) >= 12:
             break
     return out
@@ -2100,11 +2138,14 @@ def build_recommend(ids):
     agg = {}
     for r in rows:
         a = agg.setdefault(r['oid'], [0, 0, {}])
-        a[0] += r['up']
-        a[1] += r['down']
         se = a[2].setdefault(r['src'], [0, 0])
-        se[0] += r['up']
-        se[1] += r['down']
+        # review-7 #5: the table stores both directions of an edge, so the
+        # normalised (src, oid) pair sees the same votes twice — max per pair,
+        # sum across DIFFERENT sources (the doubled counts inflated the floors)
+        se[0] = max(se[0], r['up'] or 0)
+        se[1] = max(se[1], r['down'] or 0)
+        a[0] = sum(v[0] for v in a[2].values())
+        a[1] = sum(v[1] for v in a[2].values())
     if not agg:
         return []
     oids = ','.join(map(str, list(agg)[:500]))
