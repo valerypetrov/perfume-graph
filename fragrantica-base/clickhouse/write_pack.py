@@ -40,12 +40,23 @@ def write_if_changed(path, raw):
     return True, digest
 
 
+GRACE = int(os.environ.get('PACK_GRACE_SECONDS', '86400'))
+
+
 def prune(current):
     """Drop pack files the current manifest does not reference. Content-hashed
     names mean a rewritten file gets a NEW name, so anything unreferenced is
-    dead weight (review-4 #1)."""
+    dead weight (review-4 #1) — EXCEPT files younger than the grace window:
+    tabs opened before this publish still reference the previous hash names,
+    and deleting those blobs strands them (review-6 P1-4)."""
+    cutoff = time.time() - GRACE
     for p in glob.glob(os.path.join(PACK, '*.gz')):
         if os.path.basename(p) not in current:
+            try:
+                if os.path.getmtime(p) >= cutoff:
+                    continue   # inside the grace window — keep for open tabs
+            except OSError:
+                pass
             os.remove(p)
             print('pack: pruned ' + os.path.basename(p))
 
@@ -106,9 +117,21 @@ def main():
             print(('pack: wrote  ' if changed else 'pack: unchanged ') + name)
         manifest = {'snapshot': snap, 'written': int(time.time()),
                     'cloud': cloud_name, 'force': force_name, 'files': files}
+        # review-6 P1-4: keep the replaced manifest so the server can keep
+        # serving the previous blobs by their valid hashes (grace window)
+        man_path = os.path.join(PACK, 'manifest.json')
+        prev_path = os.path.join(PACK, 'manifest.prev.json')
+        if os.path.exists(man_path):
+            with open(man_path, 'rb') as f:
+                prev_raw = f.read()
+            with open(prev_path + '.tmp', 'wb') as f:
+                f.write(prev_raw)
+            os.replace(prev_path + '.tmp', prev_path)
+        elif os.path.exists(prev_path):
+            os.remove(prev_path)
         # review-5 :69 — the manifest is the publish point: it moves atomically
         # (tmp + os.replace) only after both validated blobs are on disk
-        write_if_changed(os.path.join(PACK, 'manifest.json'),
+        write_if_changed(man_path,
                          json.dumps(manifest, indent=1).encode('utf-8'))
         prune(files)
     except Exception as e:

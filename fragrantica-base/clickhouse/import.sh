@@ -10,8 +10,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # review-5 :69 — missing inputs mark the derived import INCOMPLETE instead of
-# failing raw mid-pipeline; a stale marker from a previous run is cleared first
-rm -f pack/DERIVED_INCOMPLETE
+# failing raw mid-pipeline. review-6 P1-4: the marker is cleared only at the
+# END of a fully successful run, so a crashed run can't silently lose it
 MISSING_INPUTS=""
 for _f in fragrances.jsonl similar.jsonl; do
   if [ ! -f "$_f" ]; then
@@ -79,6 +79,17 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --database fragrantica --query "ALTER TABLE scent_families DELETE WHERE perfume_id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
   echo "== pipeline: capture snapshot (same-day rerun safe) =="
   clickhouse client --multiquery < capture_snapshot.sql
+  # review-6 P1-4: publish the pack FIRST and fail loudly on a bad build;
+  # only then refresh the live server's caches. The old order (refresh, then
+  # pack) left a window where caches were new but the pack was stale or absent,
+  # and a failed pack write still exited 0.
+  echo "== pipeline: write static pack (immutable per-snapshot files) =="
+  if ! python3 write_pack.py; then
+    mkdir -p pack
+    printf 'derived imports incomplete — pack publish failed\n' > pack/DERIVED_INCOMPLETE
+    echo "== PACK PUBLISH FAILED — last good pack kept; run marked incomplete =="
+    exit 3
+  fi
   # let the graph server drop its snapshot-keyed aggregate caches (review-4
   # #9: POST + pipeline token; loopback callers pass without one)
   # review-5 :69 — check the response, not just the exit status: curl -s without
@@ -90,8 +101,6 @@ elif command -v clickhouse >/dev/null 2>&1; then
     *'"ok": true'*|*'"ok":true'*) echo "  server caches refreshed" ;;
     *) echo "  (refresh did not confirm — caches may be stale: ${RRESP:-server not running})" ;;
   esac
-  echo "== pipeline: write static pack (immutable per-snapshot files) =="
-  python3 write_pack.py || echo "  (pack write failed — the server falls back to live queries)"
   # review-5 :69 — a run with missing inputs is incomplete: say so loudly,
   # leave a marker, and exit non-zero so no caller reads it as a full success
   if [ -n "$MISSING_INPUTS" ]; then
@@ -100,6 +109,9 @@ elif command -v clickhouse >/dev/null 2>&1; then
     echo "== DERIVED IMPORTS INCOMPLETE — missing:$MISSING_INPUTS (marker: pack/DERIVED_INCOMPLETE)"
     exit 2
   fi
+  # review-6 P1-4: every step succeeded — clear any older incomplete marker
+  rm -f pack/DERIVED_INCOMPLETE
+  echo "== import complete: snapshot captured, pack published, caches refreshed =="
 else
   echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
   exit 1

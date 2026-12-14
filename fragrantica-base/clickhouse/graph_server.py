@@ -2819,6 +2819,30 @@ def _pack_manifest():
     return _pack_cache[1]
 
 
+_pack_prev_cache = None   # (mtime, dict or None)
+
+
+def _pack_prev():
+    """review-6 P1-4: the manifest the latest publish replaced. /static/ keeps
+    serving the blobs it names during the prune grace window, so tabs opened
+    before the publish don't 404 their cloud file."""
+    global _pack_prev_cache
+    p = os.path.join(PACK_DIR, 'manifest.prev.json')
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return None
+    if _pack_prev_cache and _pack_prev_cache[0] == mt:
+        return _pack_prev_cache[1]
+    try:
+        m = json.load(open(p, encoding='utf-8'))
+        m = m if isinstance(m, dict) else None
+    except Exception:
+        m = None
+    _pack_prev_cache = (mt, m)
+    return m
+
+
 REFRESH_TOKEN_FILE = os.path.expanduser('~/.perfume-graph/refresh.token')
 
 
@@ -3155,17 +3179,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, body, headers={
                         'ETag': '"' + hashlib.sha256(body).hexdigest()[:20] + '"',
                         'Cache-Control': 'no-cache'})
-                elif (m and name in m['files'] and '..' not in name
-                        and all(c.isalnum() or c in '.-_' for c in name)):
-                    with open(os.path.join(PACK_DIR, name), 'rb') as f:
-                        body = f.read()
-                    self._send(200, body, gzipped=name.endswith('.gz'),
-                               ctype='application/json' if name.endswith('.json.gz')
-                                     else 'application/octet-stream',
-                               headers={'ETag': '"' + m['files'][name]['sha256'][:20] + '"',
-                                        'Cache-Control': 'public, max-age=31536000, immutable'})
                 else:
-                    self._send(404, json.dumps({'error': 'not found'}))
+                    # review-6 P1-4: current manifest first; during the prune
+                    # grace window the replaced manifest's names still serve
+                    src = m if (m and name in m.get('files', {})) else None
+                    mprev = None if src else _pack_prev()
+                    if src is None and mprev and name in mprev.get('files', {}):
+                        src = mprev
+                    fp = os.path.join(PACK_DIR, name)
+                    if src and '..' not in name and os.path.exists(fp) \
+                            and all(c.isalnum() or c in '.-_' for c in name):
+                        with open(fp, 'rb') as f:
+                            body = f.read()
+                        self._send(200, body, gzipped=name.endswith('.gz'),
+                                   ctype='application/json' if name.endswith('.json.gz')
+                                         else 'application/octet-stream',
+                                   headers={'ETag': '"' + src['files'][name]['sha256'][:20] + '"',
+                                            'Cache-Control': 'public, max-age=31536000, immutable'})
+                    else:
+                        self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/notes':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 all_notes = (qs.get('all') or ['0'])[0] == '1'
