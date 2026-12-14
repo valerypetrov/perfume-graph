@@ -86,7 +86,9 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <h2>Launches per decade</h2>
     <div class="hint">heights on a √ scale — click a bar to inspect that decade below</div>
     <div id="launchChart"></div>
-    <table id="launchTable" class="vh"></table>
+    <!-- review-6 P1-2: .vh ON the table does not clip it (auto layout ignores
+         width:1px) — the 1px wrapper does, so the document fits 320/390px -->
+    <div class="vh"><table id="launchTable"></table></div>
   </div>
   <div class="card" id="mixCard" style="display:none">
     <h2>Direction mix per decade</h2>
