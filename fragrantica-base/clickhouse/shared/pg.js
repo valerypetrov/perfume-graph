@@ -15,6 +15,17 @@ function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
    (status, cloud, dossiers, refresh) get labelled instead of firing doomed
    file:///api/ fetches */
 var PG_OFFLINE = location.protocol === 'file:';
+/* review-7 #4: --nav-h must clear the data-age banner too — it is a sibling
+   ABOVE the sticky nav, and offsetHeight (the nav alone) put fixed drawers
+   and the graph ☰ underneath banner+nav (✕ Close filters unreachable,
+   elementFromPoint → topnav). The rect bottom at rest IS banner+nav. */
+var pgNavEl = null;
+function pgSyncNavH(){
+  if(!pgNavEl) pgNavEl = document.querySelector('.topnav');
+  if(!pgNavEl) return;
+  document.documentElement.style.setProperty('--nav-h',
+    Math.round(pgNavEl.getBoundingClientRect().bottom) + 'px');
+}
 /* review-3 feature 2: pipeline-status banner — an empty core table (the
    fix-first-1 failure mode) or an offline pipeline shows site-wide instead
    of being discovered through mysteriously empty pages */
@@ -58,7 +69,17 @@ function checkStatus(d){
       : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
         'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
     b.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    /* review-7 #4: the banner is dismissible (it covers real estate on phones) */
+    b.style.position = 'relative';
+    var xb = document.createElement('button');
+    xb.type = 'button'; xb.textContent = '✕';
+    xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
+    xb.style.cssText = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);' +
+      'background:none;border:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
+    xb.onclick = function(){ b.remove(); pgSyncNavH(); };
+    b.appendChild(xb);
     document.body.insertBefore(b, document.body.firstChild);
+    pgSyncNavH();   // banner changed the layout — re-publish the clearance
   }
 }
 /* review-5 :20 — clipboard blocked over plain HTTP: show the URL in a
@@ -143,10 +164,10 @@ document.addEventListener('DOMContentLoaded', function(){
   syncThemeAria();
   // Review-2 FIX10: publish the nav's real height so pages can place fixed
   // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
-  var navEl = document.querySelector('.topnav');
-  function syncNavH(){ if(navEl) document.documentElement.style.setProperty('--nav-h', navEl.offsetHeight + 'px'); }
-  syncNavH();
-  window.addEventListener('resize', syncNavH);
+  // review-7 #4: pgSyncNavH measures the rect bottom (banner + nav), and the
+  // status banner re-syncs after it is inserted.
+  pgSyncNavH();
+  window.addEventListener('resize', pgSyncNavH);
   var nb = document.getElementById('navBack');
   if(nb){
     // Review server-misc: history.length counts other sites too — only trust

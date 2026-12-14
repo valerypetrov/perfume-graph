@@ -46,8 +46,15 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
 @media(max-width:480px){
   .tn-brand{font-size:0;padding:6px 8px}
   .tn-brand::before{content:'🌸';font-size:16px}
-  #navBack,#shareBtn{font-size:0;padding:6px 8px}
+  #navBack,#shareBtn,#savedViewsBtn{font-size:0;padding:6px 8px}
   #navBack::before{content:'←';font-size:15px}
   #shareBtn::before{content:'🔗';font-size:14px}
+  #savedViewsBtn::before{content:'🔖';font-size:14px}
   .tn-links{min-width:120px}
+}
+/* review-7 #4: at 320 the icon-only right group (160px) + brand + the links'
+   120px floor still pushed Share off-screen (nav scrollWidth 376) — the links
+   row scrolls, so its floor drops on the smallest phones */
+@media(max-width:360px){
+  .tn-links{min-width:64px}
 }
