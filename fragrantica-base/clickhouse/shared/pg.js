@@ -61,7 +61,11 @@ function checkStatus(d){
                  ' days old; recent releases may be missing.' +
                  (d.pack && d.pack.stale
                    ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
-                   : (d.pack && d.pack.snapshot ? ' Static pack: ' + d.pack.snapshot + '.' : '')) +
+                   : (d.pack && d.pack.snapshot
+                       ? ' Static pack is ' + (d.pack.age_s != null
+                           ? Math.max(0, Math.floor(d.pack.age_s / 86400)) + ' days old.'
+                           : 'built ' + d.pack.snapshot + '.')
+                       : '')) +
                  (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
       }
     }
@@ -92,6 +96,7 @@ function checkStatus(d){
    selectable, focused field instead of a bare "Copy failed" */
 function showUrlField(url){
   var ov = document.createElement('div');
+  ov.id = 'pgShareOv';   // review-7: the graph's Escape handler checks for it
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.setAttribute('aria-label', 'Copy this link');
   ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);' +
@@ -126,7 +131,7 @@ function showUrlField(url){
     var sb = document.getElementById('shareBtn');
     if(sb) sb.focus();
   }
-  function onKey(e){ if(e.key === 'Escape') close(); }
+  function onKey(e){ if(e.key === 'Escape'){ e.stopPropagation(); close(); } }
   document.addEventListener('keydown', onKey);
   ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
   box.appendChild(p); box.appendChild(inp); box.appendChild(row);
@@ -183,10 +188,10 @@ document.addEventListener('DOMContentLoaded', function(){
       try{ return !!ref && new URL(ref).host === location.host && history.length > 1; }catch(e){ return false; }
     }
     if(!cameFromApp()){
-      /* review-3: in a fresh tab "← Back" silently went to / — relabel it so
-         it never lies about what it does */
-      nb.textContent = '⌂ Graph';
-      nb.title = 'Go to the Graph home page';
+      /* review-7: a fresh tab has nothing to go back to — the ⌂ button
+         dropped the current hash for no reason; the nav strip already
+         carries a Graph link */
+      nb.style.display = 'none';
     }
     nb.onclick = function(){
       if(cameFromApp()) history.back();
@@ -208,6 +213,11 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   /* review-5 :20 — one Share action on every page; when the clipboard is
      unavailable (plain HTTP) the URL shows in a selectable field */
+  /* review-7: the artifact's nav links resolve to file:///search — hide the
+     strip; the pages it points at do not exist offline */
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
+    var _ntl = document.querySelector('.tn-links'); if(_ntl) _ntl.style.display = 'none';
+  }
   if(!document.getElementById('shareBtn')){
     var sb = document.createElement('button');
     sb.className = 'tn-btn'; sb.id = 'shareBtn';

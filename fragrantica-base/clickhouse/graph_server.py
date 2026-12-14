@@ -3916,7 +3916,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         # used to sweep the whole frontier cap (82k nodes, ~1 s)
                         # before returning found:false
                         ex = ch(f"SELECT id FROM fragrances WHERE id IN ({ia}, {ib})")
-                        if len(ex) < 2:
+                        # review-7: compare against the UNIQUE ids — the same
+                        # perfume at both ends returned one row from IN (a, a)
+                        # and answered 404 "unknown id"
+                        if len(ex) < len({ia, ib}):
                             self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
                         else:
                             # review-5: keep the REQUESTED direction (the old
