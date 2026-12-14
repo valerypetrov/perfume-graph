@@ -38,7 +38,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                     community graph (reminds + also_liked edges, both directions).
   GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
-  GET /api/refresh   clears the in-memory cache (next request recomputes).
+  GET /api/refresh   (POST since review-7 #9) clears the in-memory cache.
   GET /api/playground/schema
                     the four SELECT-able tables: column structure + row counts.
   GET /static/<file>  immutable per-snapshot pack files (manifest.json is
@@ -205,6 +205,11 @@ PG_MAX_SQL = 4096
 PG_MAX_BODY = 8192
 PG_BURST = 10            # token bucket: burst + steady refill per client IP
 PG_REFILL = 1.0 / 3.0    # tokens/sec (~20/min)
+# review-7 #9: cap the bucket map (spoofed XFF entries cannot grow it forever)
+# and give each IP an hourly budget below the shared 300/h playground quota,
+# so one user cannot exhaust it for everyone
+PG_MAX_BUCKETS = 4096
+PG_HOUR_BUDGET = 100
 PG_MAX_CONCURRENT = 2
 
 _pg_sem = threading.BoundedSemaphore(PG_MAX_CONCURRENT)
@@ -309,19 +314,33 @@ def validate_playground_sql(q):
 
 
 def _pg_allow(ip):
+    """None = allowed, else the friendly deny reason (review-7 #9: burst
+    bucket + per-IP hourly budget + a capped map)."""
     now = time.time()
     with _pg_buckets_lock:
+        if ip not in _pg_buckets and len(_pg_buckets) >= PG_MAX_BUCKETS:
+            # drop fully-refilled (idle) buckets first, then the oldest
+            cutoff = now - PG_BURST / PG_REFILL
+            for k in [k for k, b in _pg_buckets.items() if now - b[1] > cutoff]:
+                del _pg_buckets[k]
+            while len(_pg_buckets) >= PG_MAX_BUCKETS:
+                _pg_buckets.pop(next(iter(_pg_buckets)))
         b = _pg_buckets.get(ip)
         if b is None:
-            _pg_buckets[ip] = [PG_BURST - 1, now]
-            return True
-        tokens, ts = b
+            _pg_buckets[ip] = [PG_BURST - 1, now, 1, now]
+            return None
+        tokens, ts, hc, hs = b
+        if now - hs >= 3600:
+            hc, hs = 0, now
         tokens = min(PG_BURST, tokens + (now - ts) * PG_REFILL)
+        if hc >= PG_HOUR_BUDGET:
+            _pg_buckets[ip] = [tokens, now, hc, hs]
+            return 'hourly query budget reached — try again later'
         if tokens < 1:
-            _pg_buckets[ip] = [tokens, now]
-            return False
-        _pg_buckets[ip] = [tokens - 1, now]
-        return True
+            _pg_buckets[ip] = [tokens, now, hc, hs]
+            return 'rate limit reached — slow down'
+        _pg_buckets[ip] = [tokens - 1, now, hc + 1, hs]
+        return None
 
 
 def _pg_audit(ip, sql, status, rows, ms, err=None):
@@ -3065,13 +3084,29 @@ def _do_refresh():
     return json.dumps({'ok': True})
 
 
-def _refresh_allowed(h):
-    """review-4 #9: refresh is pipeline-only. Behind tailscale serve / nginx
-    every client arrives as loopback, so trust X-Forwarded-For for the real
-    peer; proxied callers present the token from refresh.token (0600)."""
+def _real_ip(h):
+    """review-7 #9: the trustworthy client IP behind a proxy — nginx's
+    $proxy_add_x_forwarded_for APPENDS the real client to whatever the caller
+    sent, so the LAST XFF entry wins (the first is caller-spoofable);
+    X-Real-IP (nginx sets it to $remote_addr) is the fallback."""
     peer = h.client_address[0]
+    if peer not in ('127.0.0.1', '::1'):
+        return peer
     xff = h.headers.get('X-Forwarded-For') or ''
-    real = xff.split(',')[0].strip() if xff and peer in ('127.0.0.1', '::1') else peer
+    if xff:
+        last = xff.split(',')[-1].strip()
+        if last:
+            return last
+    return (h.headers.get('X-Real-IP') or '').strip() or peer
+
+
+def _refresh_allowed(h):
+    """review-4 #9 / review-7 #9: refresh is pipeline-only. Behind tailscale
+    serve / nginx every client arrives as loopback, so the real peer comes
+    from the LAST XFF hop (_real_ip); proxied callers present the token from
+    refresh.token (0600) in X-Refresh-Token — POST-only, no query-string
+    token (it leaks into logs and proxies)."""
+    real = _real_ip(h)
     if real in ('127.0.0.1', '::1'):
         return True
     try:
@@ -3080,9 +3115,6 @@ def _refresh_allowed(h):
     except OSError:
         return False
     given = h.headers.get('X-Refresh-Token') or ''
-    if not given:
-        qs = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query)
-        given = (qs.get('token') or [''])[0]
     return bool(tok) and tok == given
 
 
@@ -3797,13 +3829,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # prefix from snapshot tagging, which would pin the diff
                     # until the next refresh (audit-2 F3)
             elif path == '/api/refresh':
-                # review-4 #9: behind tailscale serve / an nginx proxy every
-                # client arrives as loopback — trust X-Forwarded-For for the
-                # real peer; proxied callers present the pipeline token
-                if not _refresh_allowed(self):
-                    self._send(403, json.dumps({'error': 'refresh denied'}))
-                    return
-                self._send(200, _do_refresh())
+                # review-7 #9: POST-only — a GET carrying ?token= leaked the
+                # pipeline token into access logs and proxy caches
+                self.close_connection = True
+                self._send(405, json.dumps({'error': 'method not allowed'}),
+                           headers={'Allow': 'POST', 'Cache-Control': 'no-store'})
             elif path == '/api/playground':
                 # review-5: POST-only endpoint — a bare GET is a wrong method,
                 # not a missing resource (mirror of do_POST's 405)
@@ -3895,12 +3925,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(sql, str) or not sql.strip():
             self._send(400, json.dumps({'error': 'body must be {"sql": "<query>"}'}))
             return
-        # review-4 #9: proxied callers share loopback as peer — key the token
-        # bucket by the real client so one abuser cannot exhaust everyone
-        ip = self.client_address[0]
-        _xff = self.headers.get('X-Forwarded-For') or ''
-        if ip in ('127.0.0.1', '::1') and _xff:
-            ip = _xff.split(',')[0].strip() or ip
+        # review-4 #9 / review-7 #9: proxied callers share loopback as peer —
+        # key the token bucket by the real client (LAST XFF hop, not the
+        # caller-spoofable first) so one abuser cannot exhaust everyone
+        ip = _real_ip(self)
         err = validate_playground_sql(sql)
         if err:
             _pg_audit(ip, sql, 400, None, 0)
@@ -3911,9 +3939,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not pwd:
             self._send(503, json.dumps({'error': 'playground is disabled on this server'}))
             return
-        if not _pg_allow(ip):
+        deny = _pg_allow(ip)
+        if deny:
             _pg_audit(ip, sql, 429, None, 0)
-            self._send(429, json.dumps({'error': 'rate limit reached — slow down'}),
+            self._send(429, json.dumps({'error': deny}),
                        headers={'Cache-Control': 'no-store'})
             return
         if not _pg_sem.acquire(blocking=False):
@@ -3961,6 +3990,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             cm = re.search(r'\bCode:\s*(\d+)', raw)
             if cm and cm.group(1) in _PG_ERR_MAP:
                 err = _PG_ERR_MAP[cm.group(1)]
+            elif re.search(r'(?i)quota', raw):
+                # review-7 #9: the shared playground_q budget spent (CH code
+                # 201 showed raw text) — say so instead of leaking CH prose
+                err = ('playground query quota exceeded — the shared 300/hour '
+                       'budget is spent; try again later')
             else:
                 # review-3: version/build details stay server-side (audit keeps raw)
                 err = re.sub(r'\(version [^)]*\)', '', raw).strip()[:300]

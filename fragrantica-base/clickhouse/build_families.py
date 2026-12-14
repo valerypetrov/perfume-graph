@@ -143,7 +143,10 @@ def main():
         print(f'  id {pid} ({names.get(pid, ("", ""))[1]}): {r[0]["family"] if r else "-"}')
     try:
         import urllib.request
-        urllib.request.urlopen('http://127.0.0.1:8090/api/refresh', timeout=5).read()
+        # review-7 #9: refresh is POST-only now
+        urllib.request.urlopen(
+            urllib.request.Request('http://127.0.0.1:8090/api/refresh',
+                                   data=b'', method='POST'), timeout=5).read()
     except Exception:
         pass  # server not running: caches die on their own at the next refresh
 
