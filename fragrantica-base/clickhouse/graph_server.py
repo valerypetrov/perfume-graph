@@ -3808,12 +3808,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     pm = _pack_manifest()
                     if pm:
                         try:
-                            st['pack'] = {
-                                'snapshot': pm['snapshot'],
-                                'age_s': int(time.time() - os.path.getmtime(
-                                    os.path.join(PACK_DIR, 'manifest.json')))}
+                            age = int(time.time() - os.path.getmtime(
+                                os.path.join(PACK_DIR, 'manifest.json')))
                         except OSError:
-                            pass
+                            age = None
+                        # review-7 #10: the pack is stale when it was built
+                        # from an older snapshot than the live one — and it
+                        # is ALWAYS reported, never silently dropped
+                        st['pack'] = {'snapshot': pm.get('snapshot'), 'age_s': age,
+                                      'stale': pm.get('snapshot') != snap.get('d')}
+                    else:
+                        st['pack'] = {'snapshot': None, 'age_s': None, 'stale': True}
+                    # review-7 #10: pipeline failure markers — import.sh writes
+                    # pack/DERIVED_INCOMPLETE + pack/LAST_RUN.json; the banner
+                    # says "incomplete" instead of guessing from row counts
+                    try:
+                        with open(os.path.join(PACK_DIR, 'DERIVED_INCOMPLETE')) as f:
+                            st['incomplete'] = f.read().strip()[:200]
+                    except OSError:
+                        st['incomplete'] = None
+                    try:
+                        with open(os.path.join(PACK_DIR, 'LAST_RUN.json')) as f:
+                            st['last_run'] = json.load(f)
+                    except (OSError, ValueError):
+                        st['last_run'] = None
                 except Exception as e:
                     st = {'ok': False, 'error': str(e)[:200]}
                 self._send(200 if st['ok'] else 503, json.dumps(st))

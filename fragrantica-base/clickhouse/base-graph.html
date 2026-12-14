@@ -233,7 +233,11 @@ function pgSyncNavH(){
 function checkStatus(d){
   if(!d) return;
   var msg = '';
-  if(d.ok === false){
+  /* review-7 #10: the pipeline writes pack/DERIVED_INCOMPLETE on any failed
+     step — surface the marker instead of guessing from row counts */
+  if(d.incomplete){
+    msg = 'Pipeline incomplete — ' + d.incomplete + ' — re-run import.sh.';
+  }else if(d.ok === false){
     msg = 'Data pipeline offline — pages may show stale or empty data.';
   }else{
     var bad = [];
@@ -252,12 +256,14 @@ function checkStatus(d){
     if(isFinite(t)){
       var days = Math.floor((Date.now() - t) / 86400000);
       if(days >= 30){
-        var partial = !!(d.snapshot_rows && d.tables && d.tables.fragrances &&
-                         d.snapshot_rows < d.tables.fragrances);
+        /* review-7 #10: the old partial check compared snapshot_rows with
+           tables.fragrances — the same count(), so it could never fire */
         ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
-                 ' days old' + (partial ? ' and partial' : '') +
-                 '; recent releases may be missing.' +
-                 (d.pack && d.pack.snapshot ? ' Static pack: ' + d.pack.snapshot + '.' : '');
+                 ' days old; recent releases may be missing.' +
+                 (d.pack && d.pack.stale
+                   ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
+                   : (d.pack && d.pack.snapshot ? ' Static pack: ' + d.pack.snapshot + '.' : '')) +
+                 (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
       }
     }
   }

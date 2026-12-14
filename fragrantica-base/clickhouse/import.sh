@@ -9,6 +9,27 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# review-7 #10: every exit path records the run — pack/LAST_RUN.json gets the
+# exit code, the failed step and the pack revision; a non-zero exit that did
+# not already write pack/DERIVED_INCOMPLETE gets the marker here (a mid-run
+# set -e failure used to leave no marker at all)
+mkdir -p pack
+on_exit() {
+  local code=$? failed="" rev=""
+  [ $code -ne 0 ] && failed="${BASH_COMMAND//\"/\\\"}"
+  if [ -f pack/manifest.json ]; then
+    rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
+      pack/manifest.json 2>/dev/null || true)
+  fi
+  printf '{"ts":"%s","exit":%s,"failed_step":"%s","pack_revision":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code" "$failed" "$rev" > pack/LAST_RUN.json
+  if [ $code -ne 0 ] && [ ! -f pack/DERIVED_INCOMPLETE ]; then
+    printf 'derived imports incomplete — failed: %s\n' "${failed:-exit $code}" \
+      > pack/DERIVED_INCOMPLETE
+  fi
+}
+trap on_exit EXIT
+
 # review-5 :69 — missing inputs mark the derived import INCOMPLETE instead of
 # failing raw mid-pipeline. review-6 P1-4: the marker is cleared only at the
 # END of a fully successful run, so a crashed run can't silently lose it
@@ -97,8 +118,9 @@ elif command -v clickhouse >/dev/null 2>&1; then
   RTOK=$(cat "$HOME/.perfume-graph/refresh.token" 2>/dev/null || true)
   RRESP=$(curl -sf --max-time 5 -X POST -H "X-Refresh-Token: $RTOK" \
     http://127.0.0.1:8090/api/refresh 2>/dev/null || true)
+  REFRESHED=0
   case "$RRESP" in
-    *'"ok": true'*|*'"ok":true'*) echo "  server caches refreshed" ;;
+    *'"ok": true'*|*'"ok":true'*) echo "  server caches refreshed"; REFRESHED=1 ;;
     *) echo "  (refresh did not confirm — caches may be stale: ${RRESP:-server not running})" ;;
   esac
   # review-7 #3: prune AFTER the refresh (publishing stays before it, review-6):
@@ -116,7 +138,12 @@ elif command -v clickhouse >/dev/null 2>&1; then
   fi
   # review-6 P1-4: every step succeeded — clear any older incomplete marker
   rm -f pack/DERIVED_INCOMPLETE
-  echo "== import complete: snapshot captured, pack published, caches refreshed =="
+  # review-7 #10: never claim "caches refreshed" when the refresh went unconfirmed
+  if [ "$REFRESHED" = 1 ]; then
+    echo "== import complete: snapshot captured, pack published, caches refreshed =="
+  else
+    echo "== import complete: snapshot captured, pack published — caches NOT confirmed refreshed (server not running?) =="
+  fi
 else
   echo "clickhouse-local and clickhouse not found in PATH — install (brew install clickhouse) and retry."
   exit 1
