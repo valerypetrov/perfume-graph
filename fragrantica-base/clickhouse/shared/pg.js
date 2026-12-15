@@ -122,6 +122,9 @@ function showUrlField(url){
     'font:12px/1.4 ui-monospace,monospace';
   var row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  /* review-8: return focus to the element that opened the dialog — the
+     hardcoded #shareBtn is not the opener on Search (#dShare) or Graph */
+  var opener = document.activeElement;
   function mkBtn(label, fn){
     var b = document.createElement('button');
     b.type = 'button'; b.textContent = label;
@@ -136,6 +139,7 @@ function showUrlField(url){
   function close(){
     document.removeEventListener('keydown', onKey);
     ov.remove();
+    if(opener && opener.focus){ opener.focus(); return; }
     var sb = document.getElementById('shareBtn');
     if(sb) sb.focus();
   }

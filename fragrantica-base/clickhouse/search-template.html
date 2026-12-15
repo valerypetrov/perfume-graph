@@ -346,7 +346,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   <input id="q" type="search" placeholder="Search brand, perfume or note…" aria-label="Search perfumes" title="e.g. amber, Chanel, vanilla" autocomplete="off">
   <select id="sort" title="Sort by" aria-label="Sort results">
     <option value="best">Best match</option>
-    <option value="rating">Top rated</option>
+    <option value="rating" title="Only rating-eligible releases: ≥1 rating vote and ≥60% own-or-had votes (anti-troll) — entries with no votes at all are excluded">Top rated</option>
     <option value="loved">Community loved</option>
     <option value="votes">Most voted</option>
     <option value="popularity">Most popular</option>
@@ -654,6 +654,11 @@ function readSearch(){
 function applyStateToUI(){
   $('q').value = F.q;
   $('sort').value = F.sort;
+  /* review-8: the eligibility explanation sits beside the control, not only
+     in the summary — the default landing sort already applies the gate */
+  $('sort').title = F.sort === 'rating'
+    ? 'Top rated — only rating-eligible releases (≥1 rating vote, anti-troll gate); entries with no votes are excluded'
+    : 'Sort by';
   $('mv').value = F.mv;
   for(const id of NUM_KEYS) $(id).value = F[id] || '';
   /* review-3 feature 3: variants switch state + visibility */
@@ -1102,6 +1107,11 @@ $('q').addEventListener('input', () => {
   /* no explicit sort chosen: relevance ranking while a query is set */
   if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
   $('sort').value = F.sort;
+  /* review-8: the eligibility explanation sits beside the control, not only
+     in the summary — the default landing sort already applies the gate */
+  $('sort').title = F.sort === 'rating'
+    ? 'Top rated — only rating-eligible releases (≥1 rating vote, anti-troll gate); entries with no votes are excluded'
+    : 'Sort by';
   syncHash(); scheduleSearch();
 });
 $('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); doSearch(true); } });
@@ -1441,15 +1451,18 @@ function initSimilarEx(p){
     if(ex.brand) parts.push('not ' + ex.brand);
     if(ex.note) parts.push('not ' + ex.note);
     const rows = d.rows || [];
-    sum.innerHTML = esc(parts.length ? parts.join(' · ')
-      : (rows.length ? 'no exclusions — top ' + rows.length + ' similar' : 'no exclusions — no similar perfumes yet')) +
+    /* review-8: the agreement floor's removals are stated, not silent */
+    const dropNote = d.dropped ? ' · agreement floor removed ' + d.dropped +
+      ' weaker alternative' + (d.dropped === 1 ? '' : 's') : '';
+    sum.innerHTML = esc((parts.length ? parts.join(' · ')
+      : (rows.length ? 'no exclusions — top ' + rows.length + ' similar' : 'no exclusions — no similar perfumes yet')) + dropNote) +
       (parts.length ? ' <button id="simExReset" style="margin-left:6px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:1px 8px;cursor:pointer;font-size:11px">reset</button>' : '');
     const rb = $('simExReset');
     if(rb) rb.onclick = () => { sF.value = sB.value = sN.value = ''; st.family = st.brand = st.note = ''; go(); };
     list.innerHTML = rows.length
       ? '<div class="dsim">' + rows.map(s => simCard(s, p.rating)).join('') + '</div>'
       : '<div style="color:var(--muted);font-size:12.5px">' + (parts.length
-          ? 'No similar perfumes survive these exclusions — try loosening one.'
+          ? 'No similar perfumes survive these exclusions and the agreement floor — try loosening one.'
           : 'No community-similar perfumes for this one yet.') + '</div>';
     list.querySelectorAll('.sc').forEach(el =>
       el.addEventListener('click', () => openDetail(+el.dataset.id)));
@@ -1523,28 +1536,43 @@ function closeDetail(){
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeDetail(); });
 /* detail deep links: #/p/<id> is shareable; Back/Forward navigate it */
 let hashNav = false;
-window.addEventListener('hashchange', () => {
+/* review-8: one parser for the detail deep link — the path form #/p/<id>
+   AND the C1 query form #/?p=<id>; startup and hash changes share it */
+function hashDetailId(){
   const m = location.hash.match(/^#\/p\/(\d+)/);
-  if(m){
+  if(m) return +m[1];
+  const qm = location.hash.match(/^#\/\?(.*)$/);
+  if(qm){
+    const pv = new URLSearchParams(qm[1]).get('p');
+    if(pv && /^\d+$/.test(pv)) return +pv;
+  }
+  return null;
+}
+window.addEventListener('hashchange', () => {
+  const id = hashDetailId();
+  if(id != null){
     /* review-3: ✕ after a deep link lands back on the deep-linked entry —
        swap it for the filter view instead of reopening the perfume */
-    if(noReopen != null && +m[1] === noReopen){
+    if(noReopen != null && id === noReopen){
       noReopen = null;
       try{ history.replaceState({}, '', noReopenTo || (location.pathname + location.search)); }catch(e){}
       return;
     }
     /* ← back navigates via history now — keep the stack in step */
-    if(detailStack.length && detailStack[detailStack.length - 1] === +m[1]) detailStack.pop();
-    hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(+m[1], true);
+    if(detailStack.length && detailStack[detailStack.length - 1] === id) detailStack.pop();
+    hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(id, true);
   }
   else if(curDetailId != null){ hashNav = true; pushedDetail = 0; noReopen = null; closeDetail(); }
 });
-(function(){ const m = location.hash.match(/^#\/p\/(\d+)/); if(m){ deepLinkBase = +m[1]; openDetail(+m[1], true); } })();
+(function(){ const id = hashDetailId(); if(id != null){ deepLinkBase = id; openDetail(id, true); } })();
 /* Escape closes the topmost open overlay — open order via _ovStack, z-index
    as fallback (review-3: the old fixed order closed a hidden detail under
    Compare/dossiers first) */
 document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
+  /* review-8: the copy-link dialog closes on its own Escape — the perfume
+     underneath it must not close too (the reported double-close) */
+  if(document.getElementById('pgShareOv')) return;
   const CLOSE = {pathOv: closePath, overlay: closeDetail, cmpOv: closeCmp,
                  brOverlay: closeBrand, pfOverlay: closePerfumer, wearOv: closeWear,
                  rail: () => setRailOpen(false)};
@@ -2123,7 +2151,9 @@ else if(mDetail){ deepLinkBase = +mDetail[1]; openDetail(+mDetail[1], true); }
    that must NOT re-run the search (_appliedHash tracks syncHash writes) */
 _appliedHash = location.hash;
 window.addEventListener('hashchange', () => {
-  if(/^#\/p\//.test(location.hash)) return; /* detail deep-link — keep search state */
+  /* review-8: a #/?p=<id> hash is a detail deep link too — the search state
+     must survive it (the old #/p/-only guard reset the list underneath) */
+  if(/^#\/p\//.test(location.hash) || hashDetailId() != null) return;
   if(location.hash === _appliedHash) return;
   deepLinkBase = null; /* left the deep-link session via a filter hash */
   resetF(); readHash(); applyStateToUI(); syncHash(); doSearch(true);

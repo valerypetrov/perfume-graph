@@ -2070,6 +2070,11 @@ def build_similar_ex(pid, fam, brand, note, limit):
         r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
     rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0)
                              * math.log1p((r['up'] or 0) + (r['down'] or 0)), r['id']))
+    # review-8: agreement floor — the Wilson lower bound of the up-share must
+    # reach 0.50, so a "62% agreement" row backed by few voters cannot lead;
+    # the count the floor removes rides back for the summary
+    kept = [r for r in rows if _wilson(r['up'] or 0, r['down'] or 0) >= 0.50]
+    dropped = len(rows) - len(kept)
     bt = sorted(bc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     nt = sorted(nc.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
     fc = {}   # review-7: family options came from the catalog top-30 — count
@@ -2077,7 +2082,7 @@ def build_similar_ex(pid, fam, brand, note, limit):
         if c['family']:
             fc[c['family']] = fc.get(c['family'], 0) + 1
     ft = sorted(fc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
-    return {'rows': rows[:limit],
+    return {'rows': kept[:limit], 'dropped': dropped,
             'excluded': {'family': fam, 'brand': brand, 'note': note},
             'options': {'brands': [k for k, _ in bt], 'notes': [k for k, _ in nt],
                         'families': [k for k, _ in ft]}}
