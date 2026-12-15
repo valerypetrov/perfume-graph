@@ -45,7 +45,7 @@ border-radius:8px;padding:8px 14px;font-size:13px}
 padding:8px 10px;font-size:13px;line-height:1}
 .xBtn:hover{border-color:#c0564a;color:#c0564a}
 /* house grid: auto-fit so 390px stacks and 1440px shows columns */
-#houseGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:16px}
+#houseGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr));gap:16px;margin-top:16px}
 .house{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;min-width:0}
 .house h2{font-size:16px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .house h2 a{color:var(--text);text-decoration:none}
@@ -149,12 +149,22 @@ function bhFold(s){
 }
 function attachHousePopup(inp, pop){
   var items = [], hi = -1, navUsed = false, suppress = false;
+  /* review-8: stable option ids + aria-activedescendant so the highlighted
+     row is announced; the listbox gets a controls target */
+  var uid = inp.id || ('bhpop' + (++bhPopN));
+  inp.id = uid;
+  if(pop){
+    if(!pop.id) pop.id = uid + '-list';
+    pop.setAttribute('role', 'listbox');
+    inp.setAttribute('aria-controls', pop.id);
+  }
   function render(){
     var q = bhFold(inp.value.trim());
     items = (bhCache || []).filter(x => !q || bhFold(x.n).indexOf(q) >= 0).slice(0, 80);
     if(hi >= items.length) hi = items.length - 1;
     pop.innerHTML = items.map((x, i) =>
-      '<div class="bhRow' + (i === hi ? ' hi' : '') + '" role="option" aria-selected="' +
+      '<div class="bhRow' + (i === hi ? ' hi' : '') + '" role="option" id="' + uid + '-opt' + i +
+      '" aria-selected="' +
       (i === hi ? 'true' : 'false') + '" data-i="' + i + '"><span>' + esc(x.n) +
       '</span><span class="ct">' + x.c + '</span></div>').join('') ||
       (bhCache
@@ -162,6 +172,8 @@ function attachHousePopup(inp, pop){
         : '<div class="bhHint">loading houses…</div>');
     var h = pop.querySelector('.bhRow.hi');
     if(h && h.scrollIntoView) h.scrollIntoView({block: 'nearest'});
+    if(hi >= 0 && hi < items.length) inp.setAttribute('aria-activedescendant', uid + '-opt' + hi);
+    else inp.removeAttribute('aria-activedescendant');
   }
   function open(){
     if(pop.classList.contains('open')) return;
@@ -171,6 +183,7 @@ function attachHousePopup(inp, pop){
   }
   function close(){
     pop.classList.remove('open'); inp.setAttribute('aria-expanded', 'false');
+    inp.removeAttribute('aria-activedescendant');
     hi = -1; navUsed = false;
   }
   function pick(i){

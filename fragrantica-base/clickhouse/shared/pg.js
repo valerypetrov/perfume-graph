@@ -54,7 +54,9 @@ function checkStatus(d){
     var t = Date.parse(ageD.length === 10 ? ageD + 'T00:00:00Z' : String(ageD).replace(' ', 'T') + 'Z');
     if(isFinite(t)){
       var days = Math.floor((Date.now() - t) / 86400000);
-      if(days >= 30){
+      /* review-8: a stale pack warns even with a recent scrape — the old
+         30-day gate hid the warning */
+      if(days >= 30 || (d.pack && d.pack.stale)){
         /* review-7 #10: the old partial check compared snapshot_rows with
            tables.fragrances — the same count(), so it could never fire */
         ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
@@ -63,7 +65,8 @@ function checkStatus(d){
                    ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
                    : (d.pack && d.pack.snapshot
                        ? ' Static pack is ' + (d.pack.age_s != null
-                           ? Math.max(0, Math.floor(d.pack.age_s / 86400)) + ' days old.'
+                           ? (d.pack.age_s < 86400 ? 'rebuilt today.'
+                               : Math.max(1, Math.floor(d.pack.age_s / 86400)) + ' days old.')
                            : 'built ' + d.pack.snapshot + '.')
                        : '')) +
                  (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
@@ -78,14 +81,19 @@ function checkStatus(d){
         'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center'
       : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
         'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
-    b.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    /* review-8: flex row — the ✕ keeps its own area instead of covering the
+       last word on narrow screens */
+    b.style.cssText += ';display:flex;align-items:center;gap:8px';
+    var tx = document.createElement('span');
+    tx.style.cssText = 'flex:1 1 auto;min-width:0';
+    tx.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    b.appendChild(tx);
     /* review-7 #4: the banner is dismissible (it covers real estate on phones) */
-    b.style.position = 'relative';
     var xb = document.createElement('button');
     xb.type = 'button'; xb.textContent = '✕';
     xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
-    xb.style.cssText = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);' +
-      'background:none;border:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
+    xb.style.cssText = 'flex:0 0 auto;background:none;border:none;color:inherit;' +
+      'font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
     xb.onclick = function(){ b.remove(); pgSyncNavH(); };
     b.appendChild(xb);
     document.body.insertBefore(b, document.body.firstChild);

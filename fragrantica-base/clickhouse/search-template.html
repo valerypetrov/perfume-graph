@@ -79,7 +79,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .hst .t{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
 .hst svg{display:block}
 .hst .bar{fill:var(--accent);opacity:.72}
-.hst .lb{font-size:9px;fill:var(--muted)}
+.hst .lb{fill:var(--muted)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 #grid.loading{opacity:.55;pointer-events:none}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s;position:relative}
@@ -297,6 +297,12 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   #statsRow{flex-wrap:nowrap;overflow-x:auto;gap:10px}
   #statsRow .hst{flex:0 0 auto;width:44vw;max-width:none}
 }
+/* review-8: at <=400px the side-by-side 44vw charts downscale fixed-width
+   SVGs to 5-7px labels — stack full-width; hstFit then sizes each chart */
+@media (max-width:400px){
+  #statsRow{flex-direction:column;flex-wrap:nowrap;align-items:stretch;overflow:visible}
+  #statsRow .hst{flex:0 0 auto;width:auto;max-width:none}
+}
 /* ── saved searches (roadmap) ── */
 #savedPop{position:fixed;z-index:120;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.4);padding:10px;width:300px;max-height:60vh;overflow:auto}
 #savedPop[hidden]{display:none}
@@ -349,7 +355,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <option value="controversial" title="Love-it-or-hate-it: highest rating-distribution spread">Most controversial</option>
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
-  <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters">☰ Filters</button>
+  <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail">☰ Filters</button>
   <button class="tbtn" id="savedBtn" title="Saved searches">🔖 Saved</button>
 </div>
 <div id="savedPop" hidden aria-label="Saved searches">
@@ -749,7 +755,8 @@ function renderHead(){
   if(F.ymin || F.ymax) active.push((F.ymin || '1800') + '–' + (F.ymax || 'now'));
   /* review-7: quality sorts carry an evidence gate — say so instead of
      silently shrinking the set to 33–43k */
-  const SORT_GATE = {loved: '≥3 opinions', longevity: '≥20 longevity votes',
+  const SORT_GATE = {rating: '≥1 rating vote and ≥60% own-or-had votes (anti-troll)',
+                     loved: '≥3 opinions', longevity: '≥20 longevity votes',
                      sillage: '≥20 sillage votes', price: '≥20 price-value votes'};
   if(SORT_GATE[F.sort]) active.push('only perfumes with ' + SORT_GATE[F.sort]);
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
@@ -1123,8 +1130,12 @@ $('xsayIn').addEventListener('change', xsayCommit);
 $('xsayKind').addEventListener('change', () => { if($('xsayIn').value.trim()) xsayCommit(); });
 
 /* review-3 phone: the rail is a Filters sheet below 860px */
-$('filtBtn').onclick = () => { $('rail').classList.toggle('open'); };
-$('railCloseBtn').onclick = () => { $('rail').classList.remove('open'); };
+function setRailOpen(open){
+  $('rail').classList.toggle('open', open);
+  $('filtBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+$('filtBtn').onclick = () => setRailOpen(!$('rail').classList.contains('open'));
+$('railCloseBtn').onclick = () => setRailOpen(false);
 
 $('resetAll').onclick = () => {
   resetF();
@@ -1530,7 +1541,7 @@ document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
   const CLOSE = {pathOv: closePath, overlay: closeDetail, cmpOv: closeCmp,
                  brOverlay: closeBrand, pfOverlay: closePerfumer, wearOv: closeWear,
-                 rail: () => $('rail').classList.remove('open')};
+                 rail: () => setRailOpen(false)};
   _ovSync();
   if(_ovStack.length){ const top = _ovStack[_ovStack.length - 1]; if(CLOSE[top]) return CLOSE[top](); }
   const openOnes = [];
@@ -1816,52 +1827,105 @@ function renderCmp(a, b){
 }
 
 /* ---------- result histograms (C5) ---------- */
+/* review-8: tick label widths are measured on a scratch canvas, so the tick
+   count follows the container width and labels can never overlap */
+const _hstCtx = document.createElement('canvas').getContext('2d');
+function hstLabelW(txt, fs){
+  _hstCtx.font = fs + 'px sans-serif';
+  return _hstCtx.measureText(txt).width;
+}
 function hsvg(pairs, w, h, fmtX, fmtTick){
   if(!pairs.length) return '<svg width="' + w + '" height="' + h + '"></svg>';
   const max = Math.max.apply(null, pairs.map(p => p[1]));
   /* fit exactly: floor(w/n)-1 overflowed the viewBox and clipped dense tails (review #3) */
   const gap = pairs.length > 60 ? 0 : 1;
   const bw = (w - (pairs.length - 1) * gap) / pairs.length;
-  let s = '<svg width="' + w + '" height="' + (h + 13) + '" viewBox="0 0 ' + w + ' ' + (h + 13) + '">';
+  /* review-8: font scales with the container and the SVG renders 1:1 (hstFit
+     keeps it inside the card), so 10-12px really paints as 10-12px */
+  const fs = Math.min(12, Math.max(10, Math.round(w / 30)));
+  const bot = h + fs + 3;
+  let s = '<svg width="' + w + '" height="' + bot + '" viewBox="0 0 ' + w + ' ' + bot + '" style="font-size:' + fs + 'px">';
   pairs.forEach((p, i) => {
     // sqrt scale: keeps long tails (e.g. old years) visible next to peaks
     const bh = Math.max(1, Math.round(Math.sqrt(p[1] / max) * h));
     s += '<rect class="bar" x="' + (i * (bw + gap)).toFixed(2) + '" y="' + (h - bh) + '" width="' + bw.toFixed(2) + '" height="' + bh + '"><title>' + esc(fmtX(p[0])) + ': ' + p[1] + '</title></rect>';
   });
-  s += '<text class="lb" x="0" y="' + (h + 11) + '">' + esc(fmtX(pairs[0][0])) + '</text>';
-  s += '<text class="lb" x="' + w + '" y="' + (h + 11) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
+  s += '<text class="lb" x="0" y="' + (h + fs) + '">' + esc(fmtX(pairs[0][0])) + '</text>';
+  s += '<text class="lb" x="' + w + '" y="' + (h + fs) + '" text-anchor="end">' + esc(fmtX(pairs[pairs.length - 1][0])) + '</text>';
   if(fmtTick){
-    const seen = {};
+    /* review-8: keep a tick only when it clears the previous one by the
+       measured label width + 14px — fewer ticks on narrow containers */
+    const labels = pairs.map(p => String(fmtTick(p[0])));
+    let widest = 0;
+    labels.forEach(lb => { widest = Math.max(widest, hstLabelW(lb, fs)); });
+    const minStep = widest + 14;
+    const halfMax = widest / 2 + 4;
+    const edgeL = hstLabelW(String(fmtX(pairs[0][0])), fs) + halfMax;
+    const edgeR = w - hstLabelW(String(fmtX(pairs[pairs.length - 1][0])), fs) - halfMax;
     /* review-3: rounding ticks to 10 made neighbours print the same year
-       twice ("2020 2020") — skip repeats and near-collisions */
+       twice ("2020 2020") — skip repeats via the drawn list */
     const drawn = [String(fmtX(pairs[0][0])), String(fmtX(pairs[pairs.length - 1][0]))];
-    let lastX = -99;
-    [0.25, 0.5, 0.75].forEach(f => {
-      const i = Math.floor(f * (pairs.length - 1));
-      if(seen[i]) return; seen[i] = 1;
-      const x = Math.min(w - 12, Math.max(14, i * (bw + gap) + bw / 2));
-      const lb = String(fmtTick(pairs[i][0]));
-      if(drawn.indexOf(lb) >= 0 || x - lastX < 26) return;
+    let lastX = -1e9;
+    for(let i = 1; i < pairs.length - 1; i++){
+      const x = i * (bw + gap) + bw / 2;
+      if(x < edgeL || x > edgeR || x - lastX < minStep) continue;
+      const lb = labels[i];
+      if(drawn.indexOf(lb) >= 0) continue;
       drawn.push(lb); lastX = x;
-      s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + 11) + '" text-anchor="middle">' + esc(lb) + '</text>';
-    });
+      s += '<text class="lb" x="' + x.toFixed(0) + '" y="' + (h + fs) + '" text-anchor="middle">' + esc(lb) + '</text>';
+    }
   }
   return s + '</svg>';
+}
+let _hstData = null;
+const HST_DEF_W = [280, 210];   /* designed widths; hstFit shrinks them to fit */
+function hstSvgFor(kind, w){
+  const d = _hstData;
+  return kind === 'y'
+    ? hsvg(d.ypairs, w, 42, y => y, y => Math.round(y / 10) * 10)
+    : hsvg(d.rpairs, w, 42, b => b < 10 ? (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1) : '5.0', b => (b / 2).toFixed(1));
+}
+/* review-8: refit each chart from its rendered card so the CSS max-width
+   never downscales a fixed-width SVG into 5-7px labels */
+function hstFit(){
+  const row = $('statsRow');
+  if(!_hstData || row.style.display === 'none') return;
+  row.querySelectorAll('.hst').forEach((card, i) => {
+    const svg = card.querySelector('svg');
+    if(!svg) return;
+    const avail = card.clientWidth - 24;   /* .hst horizontal padding */
+    const cur = +svg.getAttribute('width');
+    if(avail > 60 && avail < cur - 1) svg.outerHTML = hstSvgFor(i === 0 ? 'y' : 'r', Math.max(120, avail));
+  });
+}
+function hstPaint(){
+  const row = $('statsRow');
+  if(!_hstData){ row.style.display = 'none'; row.innerHTML = ''; return; }
+  row.style.display = 'flex';
+  row.innerHTML =
+    '<div class="hst"><div class="t">Years · ' + fmt(_hstData.total) + '</div>' + hstSvgFor('y', HST_DEF_W[0]) + '</div>' +
+    '<div class="hst"><div class="t">Rating distribution</div>' + hstSvgFor('r', HST_DEF_W[1]) + '</div>';
+  hstFit();
+}
+/* review-8: refit on row resize (rotation, breakpoint crossings) */
+if(typeof ResizeObserver !== 'undefined'){
+  let _hstRaf = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(_hstRaf);
+    _hstRaf = requestAnimationFrame(hstPaint);
+  }).observe($('statsRow'));
 }
 function loadStats(){
   const p = new URLSearchParams(params()); p.delete('limit'); p.delete('offset');
   fetch('/api/result_stats?' + p.toString()).then(r => r.json()).then(d => {
-    const row = $('statsRow');
-    if(!d.total || !d.years.length){ row.style.display = 'none'; row.innerHTML = ''; return; }
+    if(!d.total || !d.years.length){ _hstData = null; hstPaint(); return; }
     const ymap = {}; d.years.forEach(x => ymap[x[0]] = x[1]);
     const y0 = d.years[0][0], y1 = d.years[d.years.length - 1][0];
     const ypairs = []; for(let y = y0; y <= y1; y++) ypairs.push([y, ymap[y] || 0]);
     const rmap = {}; d.ratings.forEach(x => rmap[x[0]] = x[1]);
     const rpairs = []; for(let b = 0; b <= 10; b++) rpairs.push([b, rmap[b] || 0]); /* bin 10 = exactly 5.0 */
-    row.innerHTML =
-      '<div class="hst"><div class="t">Years · ' + fmt(d.total) + '</div>' + hsvg(ypairs, 280, 42, y => y, y => Math.round(y / 10) * 10) + '</div>' +
-      '<div class="hst"><div class="t">Rating distribution</div>' + hsvg(rpairs, 210, 42, b => b < 10 ? (b / 2).toFixed(1) + '–' + ((b + 1) / 2).toFixed(1) : '5.0', b => (b / 2).toFixed(1)) + '</div>';
-    row.style.display = 'flex';
+    _hstData = { total: d.total, ypairs, rpairs };
+    hstPaint();
   }).catch(() => {});
 }
 
