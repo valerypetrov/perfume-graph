@@ -970,8 +970,10 @@ function draw(){
     else if(hov) show = isFocus;
     else if(isFocus) show = true;
     else if(transform.k > 1.1) show = true;
-    else if(transform.k > 0.5) show = n.r>6 || n.p.votes>400;
-    else show = n.p.votes>5000;
+    /* review-8: phones start dense — fewer non-focus labels at the starting
+       zoom; focus and zoom-in raise k and reveal more */
+    else if(transform.k > 0.5) show = PHONE_Q.matches ? n.p.votes > 2500 : (n.r > 6 || n.p.votes > 400);
+    else show = n.p.votes > (PHONE_Q.matches ? 15000 : 5000);
     if(!show) continue;
     const label = n.p.name + (dupLabel[n.id] || '');
     const pad = 3*fs/11, hh = fs+4;
@@ -1007,6 +1009,8 @@ function draw(){
 // then stop after 5 idle seconds, skip entirely on hidden tabs or when the
 // user prefers reduced motion (the old loop burned ~18% of a core forever).
 const REDUCED_MOTION = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+/* review-8: phone flag for label density — resolved once, read per draw */
+const PHONE_Q = window.matchMedia ? matchMedia('(max-width:760px)') : {matches: false};
 let driftRAF = null, driftLast = 0, driftUntil = 0;
 function pokeDrift(){ driftUntil = performance.now() + 5000; if(!driftRAF && !document.hidden) driftLoop(); }
 function driftLoop(){
