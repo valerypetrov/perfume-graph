@@ -574,7 +574,7 @@ document.addEventListener('DOMContentLoaded', function(){
     <div id="stats">…</div>
   </div>
   <main>
-    <canvas id="graph"></canvas>
+    <canvas id="graph" tabindex="0" aria-label="Similarity graph — arrow keys walk the radial lens rings, Enter selects"></canvas>
     <div id="zoomctl">
       <button id="zIn" title="Zoom in">+</button>
       <button id="zOut" title="Zoom out">−</button>
@@ -1957,7 +1957,7 @@ window.addEventListener('pointermove', e => {
     return;
   }
   if(e.target !== canvas){                       // listeners fire through panels — ignore
-    if(state.hover != null){ state.hover = null; draw(); }
+    if(state.hover != null){ state.hover = null; lensSetFocus(null); draw(); }
     if(cloudHover != null){ cloudHover = null; if(state.view === 'cloud') drawCloud(); }
     tooltip.style.display = 'none';
     return;
@@ -1980,6 +1980,7 @@ window.addEventListener('pointermove', e => {
   const hid = n ? n.id : null;
   if(hid !== state.hover){
     state.hover = hid;
+    lensSetFocus(hid);   // review-8 #103: hover reveals suppressed lens names
     draw();
   }
   tooltip.style.display = 'none';
@@ -2083,6 +2084,27 @@ canvas.addEventListener('dblclick', e => {
   const n = pickNode(mx, my);
   if(n){ selectPerfume(n.id); centerOn(n.id); }
 });
+// review-8 #103: Tab to the canvas, arrows walk the lens rings, Enter selects
+canvas.addEventListener('keydown', e => {
+  if(state.view !== 'graph' || !(lensOn && lensData)) return;
+  const L = lensData;
+  const ids = [L.center].concat(L.ring1.map(n2 => n2.id), L.ring2.map(n2 => n2.id));
+  if(e.key === 'ArrowRight' || e.key === 'ArrowLeft'){
+    e.preventDefault();
+    const i = ids.indexOf(lensFocusId);
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    const j = i < 0 ? (step > 0 ? 0 : ids.length - 1) : (i + step + ids.length) % ids.length;
+    lensSetFocus(ids[j]);
+    const pn = nodeById[ids[j]];
+    canvas.setAttribute('aria-label', 'Radial lens: ' + (pn && pn.p ? pn.p.name : '') + ' — Enter selects');
+  } else if((e.key === 'Enter' || e.key === ' ') && lensFocusId != null){
+    e.preventDefault();
+    selectPerfume(lensFocusId);
+  }
+});
+canvas.addEventListener('focus', () => { if(lensOn && lensData && lensFocusId == null) lensSetFocus(lensData.center); });
+canvas.addEventListener('blur', () => lensSetFocus(null));
+canvas.addEventListener('pointerleave', () => { if(document.activeElement !== canvas) lensSetFocus(null); });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
   /* review-5 :22 — when a suggestion row is highlighted the combobox
@@ -2267,16 +2289,20 @@ function buildLens(){
   return {center: id, ring1, ring2};
 }
 function fitLens(){
-  // review-7: fit the lens RING geometry, not the force-layout positions —
-  // the 1-hop lens drew 172 px wide in a 765 px area. Centre ± (r2 + label
-  // margin), framed in the visible area left of the panel.
+  // review-7: fit the lens RING geometry, not the force-layout positions.
+  // review-8 #103: reserve the panel width + the widest label in screen px.
   const L = lensData; if(!L) return;
   const c = nodeById[L.center]; if(!c) return;
   const r1 = Math.max(160, L.ring1.length * 7);
   const r2 = r1 + Math.max(150, L.ring2.length * 4.5);
-  const rad = r2 + 90;                      // label margin
   const visW = Math.max(220, W + 2*panelOffX());
-  const k = Math.min(1.4, Math.max(0.08, Math.min(visW/(2*rad), H/(2*rad))));
+  ctx.save(); ctx.font = '12px -apple-system,sans-serif';
+  let mw = 0;
+  const wm = id2 => { const n = nodeById[id2]; if(n && n.p) mw = Math.max(mw, Math.min(170, ctx.measureText(n.p.name).width)); };
+  wm(L.center); L.ring1.forEach(n => wm(n.id)); L.ring2.forEach((n, i) => { if(i < 24) wm(n.id); });
+  ctx.restore();
+  const padX = Math.min(210, mw + 30), padY = 40;
+  const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/r2, (H/2 - padY)/r2)));
   setCam(-c.x*k + panelOffX(), -c.y*k, k, false);
 }
 function updateLensVis(){
@@ -2330,7 +2356,7 @@ function drawLens(){
   L.ring2.forEach(n => { const p = pos.get(n.id), q = pos.get(n.parent);
     if(p && q) edge(q, p, 0.10 + 0.25*Math.min(1, n.w), 0.8); });
   // nodes: hop rings keep the same gold language as the calm highlight
-  const node = (id2, ring, labelled) => {
+  const node = (id2, ring) => {
     const n = nodeById[id2], p = pos.get(id2);
     if(!n || !p) return;
     const r = n.r || 4;
@@ -2339,26 +2365,62 @@ function drawLens(){
     if(ring === 0){ ctx.strokeStyle = CT.ring; ctx.lineWidth = 2.5/k; ctx.stroke(); }
     else if(ring === 1){ ctx.strokeStyle = '#c9971c'; ctx.lineWidth = 2/k; ctx.stroke(); }
     else { ctx.strokeStyle = 'rgba(232,193,90,0.55)'; ctx.lineWidth = 1.2/k; ctx.stroke(); }
-    if(!labelled) return;
-    // outward label, screen-constant, halo like the normal node labels
-    const off = r + 9/k;
-    const lx = p.x + Math.cos(p.a)*off, ly = p.y + Math.sin(p.a)*off + fs*0.35;
-    ctx.font = `${fs}px -apple-system,sans-serif`;
-    ctx.textAlign = Math.cos(p.a) > 0.25 ? 'left' : Math.cos(p.a) < -0.25 ? 'right' : 'center';
+  };
+  L.ring2.forEach(n => node(n.id, 2));
+  L.ring1.forEach(n => node(n.id, 1));
+  node(L.center, 0);
+  /* review-8 #103: labels reserve their bounds — candidates run center, hop-1,
+     hop-2 (Wilson order); skipped on collision or when leaving the canvas. */
+  const mkCand = id2 => {
+    const n = nodeById[id2], p = pos.get(id2);
+    if(!n || !p) return null;
+    const off = (n.r || 4) + 9/k;
+    return {id: id2, name: n.p.name,
+      lx: p.x + Math.cos(p.a)*off, ly: p.y + Math.sin(p.a)*off + fs*0.35,
+      align: Math.cos(p.a) > 0.25 ? 'left' : Math.cos(p.a) < -0.25 ? 'right' : 'center'};
+  };
+  const cands = [];
+  const cc = mkCand(L.center); if(cc) cands.push(cc);
+  L.ring1.forEach(n => { const c2 = mkCand(n.id); if(c2) cands.push(c2); });
+  L.ring2.forEach((n, i) => { if(i < 24){ const c2 = mkCand(n.id); if(c2) cands.push(c2); } });
+  ctx.font = `${fs}px -apple-system,sans-serif`;
+  const fx = W/2 + transform.x, fy = H/2 + transform.y, right = W + 2*panelOffX();
+  const placed = [], kept = [];
+  for(const c2 of cands){
+    const wpx = ctx.measureText(c2.name).width * k;
+    const LX = fx + c2.lx*k, LY = fy + c2.ly*k, hpx = fs*k;
+    const x0 = c2.align === 'left' ? LX : c2.align === 'right' ? LX - wpx : LX - wpx/2;
+    const b = {x0: x0-2, x1: x0+wpx+2, y0: LY-hpx*0.9-2, y1: LY+hpx*0.4+2};
+    if(b.x0 < 2 || b.x1 > right-2 || b.y0 < 2 || b.y1 > H-2) continue;
+    if(placed.some(q => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0)) continue;
+    placed.push(b); kept.push(c2);
+  }
+  // the hovered or keyboard-focused node force-reveals its suppressed name
+  const reveal = lensFocusId != null ? lensFocusId : state.hover;
+  if(reveal != null && pos.has(reveal)){
+    let ch = cands.find(c2 => c2.id === reveal);
+    if(!ch) ch = mkCand(reveal);
+    if(ch && !kept.includes(ch)) kept.push(ch);
+  }
+  for(const c2 of kept){
+    ctx.textAlign = c2.align;
     ctx.lineWidth = 3.5; ctx.lineJoin = 'round';
     ctx.strokeStyle = CT.labelBg;
-    ctx.strokeText(n.p.name, lx, ly);
-    const col = nodeColor(n.p);
+    ctx.strokeText(c2.name, c2.lx, c2.ly);
+    const col = nodeColor(nodeById[c2.id].p);
     ctx.fillStyle = CT.lbright ? lightenHex(col, CT.lbright) : col;
-    ctx.fillText(n.p.name, lx, ly);
-  };
-  L.ring2.forEach((n, i) => node(n.id, 2, i < 24));
-  L.ring1.forEach(n => node(n.id, 1, true));
-  node(L.center, 0, true);
+    ctx.fillText(c2.name, c2.lx, c2.ly);
+  }
   ctx.globalAlpha = 1; ctx.textAlign = 'center';
 }
 let hoodHops = 0;   // 0 = off, 1, or 2
 let lensOn = false, lensData = null;   // review-3 feature 6: radial Wilson lens (see buildLens)
+let lensFocusId = null;   // review-8 #103: node whose lens label is force-revealed
+function lensSetFocus(id2){
+  if(lensFocusId === id2) return;
+  lensFocusId = id2;
+  if(lensOn && lensData && state.view === 'graph') draw();
+}
 function setHoodHL(){
   const id = state.selected;
   if(id == null) return;
@@ -2380,7 +2442,7 @@ function setHoodHL(){
   // review-5: the lens follows the hop depth — rebuild it when hops change
   else if(lensOn){
     lensData = buildLens();
-    if(lensData) fitViewToIds([lensData.center].concat(lensData.ring1.map(n => n.id), lensData.ring2.map(n => n.id)), 1.4);
+    if(lensData) fitLens();   // review-8 #103: frame the rings, not force positions
     else lensOn = false;
   }
   const b = document.getElementById('detHops');
@@ -2813,8 +2875,9 @@ function selectPerfume(id){
   draw();
   markTableSel();          // review-3: selection no longer re-renders ~4500 rows
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
+  // (skipped while the lens owns the frame — fitLens reserved the canvas)
   const _sn = nodeById[id];
-  if(_sn){
+  if(_sn && !(state.hoodHl && lensOn)){
     const _srx = typeof _sn.rx === 'number' ? _sn.rx : _sn.x;
     const _sx = _srx*transform.k + W/2 + transform.x;
     const _lim = W - (document.getElementById('details').offsetWidth || 0) - 48;
@@ -4173,10 +4236,7 @@ function applyGraphHashToUI(){
   if(_hashLens && state.hoodHl){                 // review-3 feature 6: restore the lens from the link
     lensData = buildLens();
     lensOn = !!lensData;
-    if(lensOn){
-      const ids = [lensData.center].concat(lensData.ring1.map(n => n.id), lensData.ring2.map(n => n.id));
-      fitViewToIds(ids, 1.4);
-    }
+    if(lensOn) fitLens();   // review-8 #103: frame the rings, not force positions
     updateLensVis();
   }
   _hashLens = 0;
