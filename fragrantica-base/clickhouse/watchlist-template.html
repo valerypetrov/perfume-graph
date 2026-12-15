@@ -152,6 +152,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="wantChips"></div>
   </div>
 
+  <div class="card" id="blindCard" style="display:none">
+    <h2>🎲 Blind session</h2>
+    <div class="hint">shuffle 2–4 shelf items into coded samples — write impressions, reveal the names at once, then rate</div>
+    <div id="blindBody"></div>
+  </div>
+
   <!-- review-3 feature 1: "For you" row from /api/recommend -->
   <div class="card" id="forYouCard" style="display:none">
     <h2>For you</h2>
@@ -281,6 +287,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     }).join('');
     // want-to-try chips
     renderWants(list);
+    renderBlind();
     // feed: cross-brand smells-like of the first 10 items
     buildFeed(list.slice(0, 10));
   }
@@ -294,6 +301,65 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     }).join('');
     $('wantCount').textContent = wants.length ? '(' + wants.length + ')' : '';
   }
+
+  /* review-8 feature: blind sample session — coded samples, impressions in
+     localStorage, one-shot reveal; rating reuses the shelf star machinery */
+  var BKEY = 'pgBlindSession';
+  var CODES = ['A', 'B', 'C', 'D', 'E', 'F'];
+  function bLoad(){ try{ return JSON.parse(localStorage.getItem(BKEY) || 'null'); }catch(e){ return null; } }
+  function bSave(s){ try{ localStorage.setItem(BKEY, JSON.stringify(s)); }catch(e){} }
+  function bClear(){ try{ localStorage.removeItem(BKEY); }catch(e){} renderBlind(); }
+  function blindStart(){
+    var list = load();
+    if(list.length < 2) return;
+    var pool = list.slice(), pick = [];
+    var n = 2 + Math.floor(Math.random() * Math.min(3, pool.length - 1));
+    while(pick.length < n && pool.length)
+      pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    bSave({ids: pick.map(function(it){ return it.id; }), impressions: {}, revealed: false, ts: Date.now()});
+    renderBlind();
+  }
+  function renderBlind(){
+    var card = $('blindCard'), body = $('blindBody');
+    var list = load(), s = bLoad();
+    if(s && s.ids) s.ids = s.ids.filter(function(id){
+      return list.some(function(it){ return it.id === id; });
+    });
+    if(s && !s.ids.length){ bClear(); s = null; }
+    card.style.display = (s || list.length >= 2) ? 'block' : 'none';
+    if(!s){
+      body.innerHTML = '<button type="button" id="blindGo" style="padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Start blind session</button>';
+      return;
+    }
+    var byId = {};
+    list.forEach(function(it){ byId[it.id] = it; });
+    body.innerHTML = s.ids.map(function(id, i){
+      var it = byId[id], code = CODES[i] || String(i + 1);
+      var head = s.revealed
+        ? '<b>' + code + '</b> · ' + esc(it.brand) + ' — ' + esc(it.name) + (it.year ? ' (' + it.year + ')' : '')
+        : '<b style="font-size:18px">' + code + '</b>';
+      return '<div style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px">' +
+        '<div style="margin-bottom:6px">' + head + '</div>' +
+        (s.revealed ? '<div style="margin-bottom:6px">' + starsHtml(it) + '</div>' : '') +
+        '<textarea data-imp="' + code + '" rows="2" placeholder="impressions…" style="width:100%;box-sizing:border-box;background:var(--panel2);color:inherit;border:1px solid var(--border);border-radius:8px;padding:6px;font:inherit">' + esc(s.impressions[code] || '') + '</textarea>' +
+        '</div>';
+    }).join('') +
+      (s.revealed
+        ? '<button type="button" id="blindEnd" style="padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">End session</button>'
+        : '<button type="button" id="blindReveal" style="padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Reveal names</button> <button type="button" id="blindEnd" style="padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">End session</button>');
+  }
+  $('blindBody').addEventListener('click', function(ev){
+    var t = ev.target;
+    if(t.id === 'blindGo') blindStart();
+    else if(t.id === 'blindReveal'){ var s = bLoad(); if(s){ s.revealed = true; bSave(s); } renderBlind(); }
+    else if(t.id === 'blindEnd') bClear();
+  });
+  $('blindBody').addEventListener('input', function(ev){
+    var c = ev.target.getAttribute && ev.target.getAttribute('data-imp');
+    if(!c) return;
+    var s = bLoad();
+    if(s){ s.impressions[c] = ev.target.value; bSave(s); }
+  });
 
   function buildFeed(items){
     var gen = ++_smGen, rev = _shelfRev;   /* review-8 P1: this build owns the card */
