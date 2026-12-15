@@ -2568,6 +2568,23 @@ function bindSimRows(){
     el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
   });
 }
+/* review-8: out-of-subset ids carry no embedded edges — the sims section
+   dashed although /api/neighbors answers; fill it + explain the scope */
+function simsFallback(id, secId){
+  if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;
+  fetch('/api/neighbors?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(d => {
+    const ns = (d && d.nodes) || [];
+    const sec = document.getElementById(secId);
+    if(!sec || !ns.length || state.selected !== id) return;
+    const h3 = sec.querySelector('h3');
+    const scope = !nodeById[id]
+      ? `<p style="color:var(--muted);font-size:12px;line-height:1.5">Not in the ${nodes.length.toLocaleString('en-US')}-node focus graph — neighbours come from the full catalogue. <a href="/search#/?p=${id}" style="color:var(--accent)">Explore in Search →</a></p>`
+      : '';
+    sec.innerHTML = (h3 ? h3.outerHTML : '') + scope +
+      ns.slice(0, 12).map(n => `<div class="simrow" data-id="${n[0]}" tabindex="0" role="button" title="Neighbour from the full catalogue"><span>${cEsc(n[1])} — ${cEsc(n[2])}</span></div>`).join('');
+    bindSimRows();
+  }).catch(() => {});
+}
 /* review-3 ff10: out-of-base ids (shared sel=/cmp= links, recs rows, cloud
    points) used to dead-end in selectPerfume — resolve them from the cloud
    payload or fetch the catalogue row into byId */
@@ -2753,7 +2770,7 @@ function selectPerfume(id){
   /* review-7 #7: unknown numbers render '—', never a fabricated 0 */
   const nz = v => (v == null || v === '') ? '—' : Number(v).toLocaleString('en-US');
   document.getElementById('detBody').innerHTML = `
-    <div class="sec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
+    <div class="sec" id="detSimsSec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
     <div class="sec"${effSpace() === 'sim' && !(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) ? '' : ' style="display:none"'}><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
     <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
@@ -2769,6 +2786,7 @@ function selectPerfume(id){
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
   // in the DOM and carry no data-id
   bindSimRows();
+  if(!sims) simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
   if(!p.descr || !detHref){
     const myId = p.id;
     fetchDesc(p.id, d => {                          // live server: full text + link on open
