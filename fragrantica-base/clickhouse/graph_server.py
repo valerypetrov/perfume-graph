@@ -1633,6 +1633,21 @@ def _note_canon(low):
     return None
 
 
+def _note_canon_case(col):
+    """review-8 P1: SQL mirror of _note_canon over the reviewed alias table —
+    grouping by this expression lets uniqExact(id) count a perfume once even
+    when two of its layers carry different spellings of the same note."""
+    parts = []
+    for canon, variants in NOTE_ALIASES.items():
+        cv = _hl(canon)
+        for low in [canon.lower()] + [v.lower() for v in variants]:
+            # col is an internal identifier ('n'/'note') — inserted raw;
+            # _hl() would hex-quote it into a string literal and every
+            # branch would compare against the letter itself
+            parts.append("lowerUTF8(%s) = %s, %s" % (col, _hl(low), cv))
+    return "multiIf(" + ", ".join(parts) + ", %s)" % col
+
+
 def _note_alias_siblings(low):
     """Other spellings of the same note per the alias table."""
     canon = _note_canon(low)
@@ -1796,8 +1811,14 @@ SUG_TPL['xaccords'] = SUG_TPL['accords']
 _SUG_VOCAB = {}
 
 
+# review-8 P1: explicit type→vocabulary map — the old startswith('accord')
+# test routed 'xaccords' (Exclude accords) to perfumers, so that menu
+# offered perfumer names. Both accord types share one vocabulary.
+_SUG_COL = {'accords': 'accords', 'xaccords': 'accords', 'perfumers': 'perfumers'}
+
+
 def _suggest_vocab(t, q):
-    col = 'accords' if t.startswith('accord') else 'perfumers'
+    col = _SUG_COL.get(t, 'perfumers')
     try:
         snap = cached('snap', lambda: ch(SNAP_SQL)[0])['d']
     except Exception:
@@ -1806,9 +1827,12 @@ def _suggest_vocab(t, q):
     if not e or e[0] != snap:
         rows = ch("SELECT x AS n, count() AS c FROM (SELECT arrayJoin(%s) AS x"
                   " FROM fragrances) WHERE x != '' GROUP BY x" % col)
-        e = (snap, [(_fold(r['n']), r['n'], int(r['c'])) for r in rows])
+        # review-8 P1: lowercase BEFORE folding (mirrors _fold_sql's
+        # lowerUTF8-first order) — 'morillas' found nothing against the
+        # folded-but-case-kept 'Alberto Morillas' entry
+        e = (snap, [(_fold(r['n'].lower()), r['n'], int(r['c'])) for r in rows])
         _SUG_VOCAB[col] = e
-    h = _fold(q[:40])
+    h = _fold(q[:40].lower())   # review-8 P1: same folding on entries and input
     hits = [(n, c) for fk, n, c in e[1] if (not h or h in fk)]
     hits.sort(key=lambda nc: -nc[1])
     return [{'n': n, 'c': c} for n, c in hits[:8]]
@@ -2793,10 +2817,15 @@ def build_note_shifts():
     try:
         # review-4 #5: count PERFUMES per note-decade, not occurrences (a
         # perfume listing a note in three layers used to count three times)
-        counts = ch("SELECT n AS note, intDiv(year,10)*10 AS d, uniqExact(id) AS c FROM fragrances"
+        # review-8 P1: canonicalise in SQL before uniqExact(id) — a perfume
+        # listing two alias spellings of one note used to land in both
+        # spelling groups and the Python sum counted it twice (the Oud family
+        # summed 6,535 against 6,237 distinct releases)
+        counts = ch("SELECT " + _note_canon_case('n') + " AS note,"
+                    " intDiv(year,10)*10 AS d, uniqExact(id) AS c FROM fragrances"
                     " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
                     " WHERE year IS NOT NULL AND year >= 1900 AND length(n) > 2"
-                    " GROUP BY n, d")
+                    " GROUP BY note, d")
         tots = ch("SELECT intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
                   " WHERE year IS NOT NULL AND year >= 1900"
                   " AND length(arrayConcat(top_notes, middle_notes, base_notes, flat_notes)) > 0"
@@ -2839,7 +2868,8 @@ def build_compare_houses(brands):
     resolved case-insensitively and reported back."""
     want = [b.strip()[:60] for b in brands if b.strip()][:6]
     if not want:
-        return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0}
+        return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0,
+                'resolved': []}
     # review-4 #4: accent-folded UTF-8 matching — ASCII lower() left
     # "Ésika" unfolded on both sides (É stays É), so Compare missed it
     # review-7: a legacy comma-joined value (brands=Chanel,Dior) may hold
@@ -2856,14 +2886,20 @@ def build_compare_houses(brands):
     canon = {}
     for r in rows:
         canon.setdefault(_fold(r['brand'].strip().lower()), r['brand'])
-    expanded = []
+    expanded, resolved = [], []
+    # review-8 P1: per-INPUT canonical mapping — the client rebuilds its
+    # controls from this, so "Chanel,Dior" becomes two columns carrying the
+    # canonical names instead of one input above two columns
     for b in want:
         if ',' in b and _fold(b.lower()) not in canon:
             ps = [p.strip()[:60] for p in b.split(',') if p.strip()]
             if ps and all(_fold(p.lower()) in canon for p in ps):
                 expanded.extend(ps)
+                resolved.append([canon[_fold(p.lower())] for p in ps])
                 continue
         expanded.append(b)
+        cb = canon.get(_fold(b.lower()))
+        resolved.append([cb] if cb else [])
     want = expanded[:6]
     # sorted: the response cache is keyed by the brand SET, so the column
     # order must not depend on which request computed it first
@@ -2878,7 +2914,8 @@ def build_compare_houses(brands):
     found.sort()
     missing = [b for b in want if _fold(b.lower()) not in canon]
     if not found:
-        return {'brands': [], 'missing': missing, 'houses': [], 'similar': {}, 'pool': 0}
+        return {'brands': [], 'missing': missing, 'houses': [], 'similar': {}, 'pool': 0,
+                'resolved': resolved}
     hf = ', '.join(_hl(b) for b in found)
     decades = ch("SELECT brand, intDiv(year,10)*10 AS d, count() AS c FROM fragrances"
                  " WHERE year IS NOT NULL AND year >= 1700 AND brand IN (%s)"
@@ -2968,7 +3005,7 @@ def build_compare_houses(brands):
                        'firstDecade': min((x['d'] for x in dcs), default=None),
                        'decades': dcs, 'dirs': dlist, 'sigNotes': sig[:8]})
     return {'brands': found, 'missing': missing, 'houses': houses,
-            'similar': similar, 'pool': len(pool)}
+            'similar': similar, 'pool': len(pool), 'resolved': resolved}
 
 def build_timeline(y=None):
     """Launches per decade + direction mix + top accords + notable releases.
@@ -3053,6 +3090,14 @@ def build_note_trend(notes):
     # review-3 ff7: resolve near-miss spellings ("ylang" -> "Ylang-Ylang")
     # like the note page does, instead of drawing a flat 0% line
     canon = cached('note_canon', _note_canon_map)
+    # review-8 P1: the same alias table as build_note_shifts — one note
+    # family is one series, and a perfume carrying two of its spellings
+    # contributes once (the trend used to count exact spellings only)
+    alias_low = {}
+    for cv, cvs in NOTE_ALIASES.items():
+        alias_low[cv.lower()] = cv
+        for v in cvs:
+            alias_low[v.lower()] = cv
     lowered, seen = [], set()
     for n in notes:
         ln = n.lower()
@@ -3060,14 +3105,16 @@ def build_note_trend(notes):
             hit = canon[ln]
         else:
             hit = next((c for c in canon if c.startswith(ln)), None) or n
+        hit = alias_low.get(hit.lower(), hit)
         if hit.lower() not in seen:
             seen.add(hit.lower())
             lowered.append(hit.lower())
     in_list = ','.join(_hl(n) for n in lowered)
-    rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(note) AS ln,"
-              " uniqExact(id) AS n, any(note) AS orig FROM fragrances"
+    cc = _note_canon_case('note')
+    rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(" + cc + ") AS ln,"
+              " uniqExact(id) AS n, any(" + cc + ") AS orig FROM fragrances"
               " ARRAY JOIN arrayDistinct(arrayConcat(top_notes,middle_notes,base_notes,flat_notes)) AS note"
-              f" WHERE year IS NOT NULL AND year >= 1900 AND lowerUTF8(note) IN ({in_list})"
+              f" WHERE year IS NOT NULL AND year >= 1900 AND lowerUTF8({cc}) IN ({in_list})"
               " GROUP BY d, ln ORDER BY d")
     series, display = {}, {}
     for r in rows:
@@ -3269,6 +3316,32 @@ def _pack_prev():
     except Exception:
         m = None
     _pack_prev_cache = (mt, m)
+    return m
+
+
+_pack_sup_cache = None   # (mtime, dict or None)
+
+
+def _pack_superseded():
+    """review-8 P1: the superseded-file registry write_pack.py stamps when a
+    blob leaves the manifest and prunes against. /static/ serves a replaced
+    blob while its grace window is open — before, only the current and the
+    previous manifest were recognized, so publishing a SECOND pack 404'd
+    blobs open tabs from the first still needed."""
+    global _pack_sup_cache
+    p = os.path.join(PACK_DIR, 'superseded.json')
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return {}
+    if _pack_sup_cache and _pack_sup_cache[0] == mt:
+        return _pack_sup_cache[1]
+    try:
+        m = json.load(open(p, encoding='utf-8'))
+        m = m if isinstance(m, dict) else {}
+    except Exception:
+        m = {}
+    _pack_sup_cache = (mt, m)
     return m
 
 
@@ -3685,15 +3758,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     mprev = None if src else _pack_prev()
                     if src is None and mprev and name in mprev.get('files', {}):
                         src = mprev
+                    # review-8 P1: superseded registry — blobs replaced one or
+                    # more publishes ago keep serving until the same grace
+                    # window the pruner uses expires (same registry, same clock)
+                    sup = False
+                    if src is None:
+                        st = _pack_superseded().get(name)
+                        sup = isinstance(st, (int, float)) and \
+                            time.time() - st < int(os.environ.get('PACK_GRACE_SECONDS', '86400'))
                     fp = os.path.join(PACK_DIR, name)
-                    if src and '..' not in name and os.path.exists(fp) \
+                    if (src or sup) and '..' not in name and os.path.exists(fp) \
                             and all(c.isalnum() or c in '.-_' for c in name):
                         with open(fp, 'rb') as f:
                             body = f.read()
+                        etag = (src['files'][name]['sha256'][:20] if src
+                                else hashlib.sha256(body).hexdigest()[:20])
                         self._send(200, body, gzipped=name.endswith('.gz'),
                                    ctype='application/json' if name.endswith('.json.gz')
                                          else 'application/octet-stream',
-                                   headers={'ETag': '"' + src['files'][name]['sha256'][:20] + '"',
+                                   headers={'ETag': '"' + etag + '"',
                                             'Cache-Control': 'public, max-age=31536000, immutable'})
                     else:
                         self._send(404, json.dumps({'error': 'not found'}))
@@ -3980,7 +4063,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # the corpus decides whether "Chanel,Dior" is two houses or
                 # "Hové Parfumeur, Ltd." is one name
                 brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
-                key = 'cmph:' + ','.join(sorted(b.lower() for b in brands))
+                # review-8 P1: structured key — the comma-join lost value
+                # boundaries ("Hové Parfumeur, Ltd." as ONE value hashed the
+                # same as the two parts it could expand to), and the response
+                # now carries a per-input mapping, so the key keeps the list
+                # shape verbatim
+                key = 'cmph:' + json.dumps([b.lower() for b in brands])
                 # _bounded, not cached(): user-keyed entries must be LRU-capped
                 # (audit: 300 unique brand combos grew RSS ~230 MB unbounded)
                 self._send(200, json.dumps(

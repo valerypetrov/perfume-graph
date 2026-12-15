@@ -201,7 +201,10 @@ def main():
         # (tmp + os.replace) only after both validated blobs are on disk
         write_if_changed(man_path,
                          json.dumps(manifest, indent=1).encode('utf-8'))
-        prune(files)
+        # review-8 P1: prune runs ONCE, after the refresh — import.sh calls
+        # --prune-only there. The writer must not also prune: publishing is
+        # the moment superseded blobs start their grace window, and the
+        # server serves them from this same registry until it expires.
     except Exception as e:
         # review-5 :69 — a build failure must not disturb the published pack
         print('pack: BUILD FAILED (%s) — keeping the last published pack' % e)
