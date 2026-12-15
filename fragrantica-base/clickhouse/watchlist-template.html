@@ -188,6 +188,20 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       localStorage.removeItem('***');
     }
   }catch(e){}
+  /* review-8 P1: derive legacy status ONCE here (want flag → want, stars →
+     have), then the saved item is the single source of truth — the star
+     handler used to write the derived value into storage, so rating 5★ and
+     clearing it left "Have" behind on reload */
+  try{
+    var _mig = JSON.parse(localStorage.getItem(KEY) || '[]'), _migDirty = false;
+    _mig.forEach(function(it){
+      if(it && it.status == null){
+        it.status = it.want ? 'want' : ((it.stars || 0) > 0 ? 'have' : '');
+        _migDirty = true;
+      }
+    });
+    if(_migDirty) localStorage.setItem(KEY, JSON.stringify(_mig));
+  }catch(e){}
   var $ = function(id){ return document.getElementById(id); };
   function applyTheme(t, save){
     document.body.classList.toggle('light', t === 'light');
@@ -199,7 +213,20 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
-  function save(list){ try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
+  function save(list){ _shelfRev++; try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
+  /* review-8 P1: shelf revision + feed generations — both feed cards must be
+     built from ONE shelf revision, and superseded responses must be dropped */
+  var _shelfRev = 0, _fyGen = 0, _smGen = 0, _smOut = [];
+  function redrawFeed(){
+    var box = $('feedChips');
+    if(!box || !_smOut.length) return;
+    var out = _smOut.filter(function(p){ return !forYouIds[p.id]; });
+    box.innerHTML = out.length ? out.map(function(p){
+      return '<span class="wchip"><a href="' + detailUrl(p.id) + '">' +
+             esc(p.name) + '</a><span class="cnt" style="color:var(--muted);font-size:11px">via ' +
+             esc(p.via) + '</span></span>';
+    }).join('') : '<span class="hint">no cross-brand relations found yet</span>';
+  }
   /* review-3: rows linked to /search?q=<brand name> — text-searching "Dior
      Sauvage" gave 16 hits with Sauvage outside the top 3; deep-link instead */
   function detailUrl(id){ return '/search#/p/' + id; }
@@ -268,9 +295,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   }
 
   function buildFeed(items){
+    var gen = ++_smGen, rev = _shelfRev;   /* review-8 P1: this build owns the card */
     var seen = {};
     load().forEach(function(it){ seen[it.id] = 1; });
-    if(!items.length){ $('feedCard').style.display = 'none'; return; }
+    if(!items.length){ $('feedCard').style.display = 'none'; _smOut = []; return; }
     $('feedCard').style.display = 'block';
     $('feedChips').innerHTML = '<span class="hint">loading…</span>';
     var out = [], done = 0;
@@ -294,6 +322,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         });
         perItem.push(lst);
       }).catch(function(){}).then(function(){
+        if(gen !== _smGen || rev !== _shelfRev) return;   /* review-8 P1: superseded */
         if(++done === items.length){
           /* review-4 #7: round-robin across the sources — first-to-fetch
              first-filled showed 24 of 24 chips "via Sauvage" */
@@ -302,11 +331,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
           for(var rr = 0; rr < maxLen && out.length < 24; rr++)
             for(var pi = 0; pi < perItem.length && out.length < 24; pi++)
               if(rr < perItem[pi].length) out.push(perItem[pi][rr]);
-          $('feedChips').innerHTML = out.length ? out.map(function(p){
-            return '<span class="wchip"><a href="' + detailUrl(p.id) + '">' +
-                   esc(p.name) + '</a><span class="cnt" style="color:var(--muted);font-size:11px">via ' +
-                   esc(p.via) + '</span></span>';
-          }).join('') : '<span class="hint">no cross-brand relations found yet</span>';
+          _smOut = out;
+          redrawFeed();   /* review-8 P1: drawn through the shared filter — a
+                             pick already in "For you" never shows twice */
         }
       });
     });
@@ -322,10 +349,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(kind === 'stars' && it0){
       var box = document.querySelector('.stars[data-id="' + id + '"]');
       if(box) box.outerHTML = starsHtml(it0);
+      buildForYou(load());   /* review-8 P1: seeds include Have/≥4★ — recompute */
     }else if(kind === 'status' && it0){
       var sb = document.querySelector('.stbox[data-id="' + id + '"]');
       if(sb) sb.outerHTML = statusHtml(it0);
       renderWants(list);
+      buildForYou(load());   /* review-8 P1: Have eligibility changed */
     }else{
       render();
     }
@@ -340,9 +369,11 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         var vS = parseInt(t.dataset.v, 10);
         /* review-7: re-clicking the lit star clears it — there was no way
            down from 1★, and a cleared star stops deriving "Have" */
+        /* review-8 P1: ownership is independent of the rating — this handler
+           used to write the derived status into storage, so rating 5★ and
+           clearing it left "Have" behind; migration derives legacy once */
         mutate(id, function(it){
           it.stars = (it.stars === vS) ? 0 : vS;
-          if(it.status == null) it.status = it.stars > 0 ? 'have' : '';
         }, 'stars');
       }
       return;
@@ -373,7 +404,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         lst.unshift({id: idA, brand: t.dataset.brand || '', name: t.dataset.name || '',
                      year: t.dataset.year ? parseInt(t.dataset.year, 10) : null,
                      rating: t.dataset.rating ? parseFloat(t.dataset.rating) : null,
-                     stars: 0, want: false, status: null, added: Date.now()});
+                     stars: 0, want: false, status: '', added: Date.now()});
+        /* review-8 P1: '' not null — a fresh item has an explicit (empty)
+           status; null would let the legacy derive relight Have from stars */
         save(lst);
         t.parentElement.remove();
         render();
@@ -460,6 +493,11 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function mergeItems(arr, srcLabel, meta){
     var list = load(), ids = {}, added = 0, need = [];
     list.forEach(function(it){ ids[it.id] = 1; });
+    /* review-8 P1: ids that existed when the merge started — an item removed
+       while "checking the catalog…" was on screen must not come back as an
+       incoming addition once the delayed merge persists */
+    var startIds = {};
+    list.forEach(function(it){ startIds[it.id] = 1; });
     arr.forEach(function(x){
       if(!x || x.id == null) return;
       var idN = +x.id;   /* review-7: string ids ("10131") from JSON exports
@@ -471,7 +509,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
                 rating: x.rating != null ? x.rating : null, stars: x.stars || 0,
                 want: !!x.want, status: (x.status != null ? x.status : null),
                 added: x.added || Date.now()};
-      if(meta && meta[idN]){ it.stars = meta[idN][0] || 0; it.status = meta[idN][1] || null; }
+      if(meta && meta[idN]){
+        it.stars = meta[idN][0] || 0;
+        /* review-8 P1: '' in meta means "status explicitly cleared" — the
+           old || null turned it back into "derive from stars" and relit Have */
+        it.status = (meta[idN][1] != null ? meta[idN][1] : null);
+      }
       list.unshift(it);
       if(!it.name || !it.brand) need.push(it);
     });
@@ -491,7 +534,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       cur.forEach(function(x){ curIds[x.id] = 1; });
       list.forEach(function(x){ if(x.__drop) dropped[x.id] = 1; });
       cur = cur.filter(function(x){ return !dropped[x.id]; });
-      list.forEach(function(x){ if(!x.__drop && !curIds[x.id]) cur.unshift(x); });
+      list.forEach(function(x){ if(!x.__drop && !curIds[x.id] && !startIds[x.id]) cur.unshift(x); });
       save(cur); render();
     }
     if(!need.length){ persist(); finishMsg(0); return; }
@@ -557,8 +600,9 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   var forYouIds = {};   /* review-7: the smells-like feed skips these — one pick must not appear in both cards */
   function buildForYou(list){
     var card = $('forYouCard');
+    var gen = ++_fyGen, rev = _shelfRev;   /* review-8 P1: this build owns the card */
     forYouIds = {};
-    if(!list.length){ card.style.display = 'none'; return; }
+    if(!list.length){ card.style.display = 'none'; redrawFeed(); return; }
     card.style.display = 'block';
     $('forYouChips').innerHTML = '<span class="hint">thinking…</span>';
     /* review-7: seed from what the shelf actually loves — Have items or ≥4★
@@ -569,6 +613,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(!seeds.length) seeds = list.slice(0, 3);
     var ids = seeds.map(function(it){ return it.id; }).join(',');
     fetch('/api/recommend?ids=' + ids).then(function(r){ return r.json(); }).then(function(recs){
+      if(gen !== _fyGen || rev !== _shelfRev) return;   /* review-8 P1: superseded — a newer shelf owns the card */
       if(!Array.isArray(recs)) throw new Error('bad shape');
       var have = {}; load().forEach(function(it){ have[it.id] = 1; });
       /* review-5 :57 — cite the shelf items each pick is anchored to */
@@ -595,7 +640,11 @@ padding:2px 8px;cursor:pointer;font-size:12px}
                '" data-rating="' + (p.rating != null ? p.rating : '') +
                '" title="add to watchlist">＋</button></span>';
       }).join('') : '<span class="hint">no new suggestions — your shelf already covers them</span>';
-    }).catch(function(){ card.style.display = 'none'; });
+      redrawFeed();   /* review-8 P1: drop picks that also sit in smells-like */
+    }).catch(function(){
+      if(gen !== _fyGen || rev !== _shelfRev) return;   /* stale failure — keep the newer card */
+      card.style.display = 'none';
+    });
   }
 
   /* review-3 feature 1: shelf vs the two most recent catalogue snapshots —
