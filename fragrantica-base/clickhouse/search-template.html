@@ -1915,16 +1915,25 @@ function wearBindRows(){
     row.addEventListener('keydown', e => { if(e.key === 'Enter') go(); });
   });
 }
+/* review-8 P1: per-panel request counter + abort — the wear tabs and the
+   today/occasion bodies share #wBody, so a slow response from an older tab
+   used to overwrite the current one (Gym stayed selected while the Office
+   heading and its picks rendered) */
+var _wearReq = 0, _wearCtl = null;
 function wearTodayBody(){
+  const myReq = ++_wearReq;
+  if(_wearCtl){ try{ _wearCtl.abort(); }catch(e){} }
+  _wearCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const cp = new URLSearchParams();
   cp.set('season', $('wearSeason').value);
   cp.set('daypart', $('wearDay').value);
   if(F.genders.length) cp.set('genders', F.genders.join(','));
   if(F.dirs.length) cp.set('dirs', F.dirs.join(','));
-  fetch('/api/wear_today?' + cp.toString()).then(r => {
+  fetch('/api/wear_today?' + cp.toString(), _wearCtl ? {signal: _wearCtl.signal} : undefined).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(rows => {
+    if(myReq !== _wearReq) return;   // review-8 P1: stale — keep the current tab
     const s = $('wearSeason').value, d = $('wearDay').value;
     const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
     $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
@@ -1939,14 +1948,19 @@ function wearTodayBody(){
         : '<div style="color:var(--muted);padding:12px 4px">No fragrances with enough ' + esc(s) + ' votes.</div>');
     wearBindRows();
   }).catch(() => {
+    if(myReq !== _wearReq) return;   // review-8 P1: stale failure
     $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
   });
 }
 function wearOccasionBody(mode){
-  fetch('/api/occasion?name=' + encodeURIComponent(mode)).then(r => {
+  const myReq = ++_wearReq;   // review-8 P1: same panel, same counter
+  if(_wearCtl){ try{ _wearCtl.abort(); }catch(e){} }
+  _wearCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  fetch('/api/occasion?name=' + encodeURIComponent(mode), _wearCtl ? {signal: _wearCtl.signal} : undefined).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(rows => {
+    if(myReq !== _wearReq) return;   // stale — a newer tab owns the panel
     const tab = WEAR_TABS.find(t => t[0] === mode) || [mode, mode];
     $('wBody').innerHTML = '<div class="wHead"><b>' + esc(tab[1]) + '</b>' +
       '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text · support floor: pro phrases &gt; con with ≥2 mentions · corpus-wide, ignores your filters</span></div>' +
@@ -1963,6 +1977,7 @@ function wearOccasionBody(mode){
         : '<div style="color:var(--muted);padding:12px 4px">No strong review consensus for this occasion yet.</div>');
     wearBindRows();
   }).catch(() => {
+    if(myReq !== _wearReq) return;   // review-8 P1: stale failure
     $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
   });
 }

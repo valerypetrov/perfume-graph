@@ -332,9 +332,12 @@ function renderHouse(h, simList, gMax, gMin){
       // review-7: target already a column → SWAP the two, never duplicate
       var i = -1, j = -1;
       for(var k = 0; k < bs.length; k++){
-        var bl = bs[k].toLowerCase();
-        if(bl === h.brand.toLowerCase()) i = k;
-        if(bl === ch.dataset.brand.toLowerCase()) j = k;
+        // review-8 P1: bhFold — the typed column ("esika") and the canonical
+        // response ("Ésika") never matched, so the chip APPENDED a third
+        // column instead of swapping this one
+        var bl = bhFold(bs[k]);
+        if(bl === bhFold(h.brand)) i = k;
+        if(bl === bhFold(ch.dataset.brand)) j = k;
       }
       if(i >= 0 && j >= 0 && i !== j){
         var t = bs[i]; bs[i] = bs[j]; bs[j] = t;
@@ -358,8 +361,13 @@ function setInputs(brands){
     ctrlRow.insertBefore(span, anchor);
   });
 }
+/* review-8 P1: per-panel request counter + abort controller — a delayed
+   response used to overwrite the current cards (inputs and URL said Tom
+   Ford + Dior, then the grid switched to Chanel + Dior) */
+var _cmpReq = 0, _cmpCtl = null;
 function run(){
   var brands = readBrands();
+  var myReq = ++_cmpReq;
   errBox.style.display = 'none';
   if(!brands.length){
     grid.innerHTML = '';
@@ -372,15 +380,43 @@ function run(){
   loading.style.display = 'block';
   grid.innerHTML = '';
   foot.textContent = '';
+  if(_cmpCtl){ try{ _cmpCtl.abort(); }catch(e){} }
+  _cmpCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   /* review-7: repeated brands= params — a name containing a comma ("Hové
      Parfumeur, Ltd.") used to be comma-joined and split three times */
   fetch('/api/compare_houses?' + brands.map(function(b){
-    return 'brands=' + encodeURIComponent(b); }).join('&'))
+    return 'brands=' + encodeURIComponent(b); }).join('&'),
+    _cmpCtl ? {signal: _cmpCtl.signal} : undefined)
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
+      if(myReq !== _cmpReq) return;   // review-8 P1: stale — a newer run owns the screen
       loading.style.display = 'none';
+      /* review-8 P1: rebuild the controls from the server's per-input
+         canonical mapping — "Chanel,Dior" becomes two columns named Chanel
+         and Dior ("2 of 1 houses compared" is gone), the URL keeps them as
+         repeated brands= params, and canonical names make the order sort and
+         the swap matching below stable ("esika" vs "Ésika") */
+      var order = brands;
+      if(Array.isArray(d.resolved) && d.resolved.length){
+        var flat = [], seenF = {}, changed = false;
+        d.resolved.forEach(function(res, i){
+          var raw = (brands[i] || '').trim();
+          var list = (res && res.length) ? res : (raw ? [raw] : []);
+          list.forEach(function(x){
+            var k = bhFold(x);
+            if(!k || seenF[k]) return;
+            seenF[k] = 1; flat.push(x);
+          });
+          if(list.length !== 1 || list[0] !== raw) changed = true;
+        });
+        if(changed && flat.length){
+          order = flat.slice(0, 6);
+          setInputs(order);
+          syncURL(order);
+        }
+      }
       grid.innerHTML = '';
-      sub.textContent = (d.brands || []).length + ' of ' + brands.length + ' houses compared' +
+      sub.textContent = (d.brands || []).length + ' of ' + order.length + ' houses compared' +
         (rows().length > 6 ? ' — the comparison caps at six houses' : '');
       /* review-5 :50 — say why nothing rendered instead of an empty grid */
       if(!(d.houses || []).length){
@@ -392,10 +428,12 @@ function run(){
       var hs = (d.houses || []).slice();
       hs.sort(function(a, b){
         var ia = -1, ib = -1, j;
-        for(j = 0; j < brands.length; j++)
-          if(brands[j].toLowerCase() === a.brand.toLowerCase()){ ia = j; break; }
-        for(j = 0; j < brands.length; j++)
-          if(brands[j].toLowerCase() === b.brand.toLowerCase()){ ib = j; break; }
+        // review-8 P1: order = the (possibly rebuilt) canonical inputs,
+        // bhFold compared — "esika" vs "Ésika" sorted last before
+        for(j = 0; j < order.length; j++)
+          if(bhFold(order[j]) === bhFold(a.brand)){ ia = j; break; }
+        for(j = 0; j < order.length; j++)
+          if(bhFold(order[j]) === bhFold(b.brand)){ ib = j; break; }
         return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
       });
       var gMax = 1, gMin = 2030;
@@ -417,6 +455,7 @@ function run(){
       foot.textContent = 'Cosine pool: ' + (d.pool || 0) + ' houses with ≥ 30 launches · note profiles from top/middle/base/flat notes';
     })
     .catch(e => {
+      if(myReq !== _cmpReq) return;   // review-8 P1: stale failure — keep the current screen
       loading.style.display = 'none';
       errBox.textContent = 'Compare failed: ' + e.message;
       errBox.style.display = 'block';
