@@ -209,12 +209,21 @@ function renderLaunches(){
              `${part ? ' — partial, data through ' + (DATA.snapshot || 'the snapshot date') : ''}</th>` +
              `<td>${fmt(dd.n)}</td></tr>`;
     }).join('');
-  const pick = g => { const dec = g.dataset.d; SEL = +dec; TL_YEAR = null; render();
+  const focusDecadeBar = dec => {
     /* review-3: render() replaced the focused bar — focus dropped to <body> */
     const nb = $('launchChart').querySelector('.bar[data-d="' + dec + '"]');
     if(nb) nb.focus({preventScroll:true});
     tlSyncHash();
-    $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'}); };
+    $('decadeGrid').scrollIntoView({behavior:'smooth', block:'nearest'});
+  };
+  const pick = g => { const dec = g.dataset.d;
+    const wasYear = TL_YEAR != null;
+    SEL = +dec; TL_DEC = +dec; TL_YEAR = null;
+    /* review-8 P1: leaving year mode — the loaded DATA is year-scoped (the
+       notable list is narrowed server-side), so the decade data must reload;
+       reusing it left Notable blank or showed only the year's launches */
+    if(wasYear) loadTimeline(() => focusDecadeBar(dec));
+    else { render(); focusDecadeBar(dec); } };
   $('launchChart').querySelectorAll('.bar').forEach(g => {
     g.addEventListener('click', () => pick(g));
     g.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(g); } });
@@ -433,7 +442,13 @@ function render(){
 }
 
 tlReadHash();
-function loadTimeline(){
+/* review-8 P1: consume the query form once — ?y=1995 used to survive in the
+   URL forever, so reload snapped back to year mode and the hash never became
+   canonical; from here the hash is the single source of state */
+try{
+  if(location.search) history.replaceState(null, '', location.pathname + (location.hash || ''));
+}catch(e){}
+function loadTimeline(after){
   /* review-7: the year drill-down has to reach the API — ?y=1995 used to
      title the card 1995 over LIMIT-3-BY-decade notables and claim nothing
      was recorded for that year */
@@ -471,6 +486,7 @@ function loadTimeline(){
   if(d.note_vocab && d.note_vocab.length){ $('ntCard').style.display = ''; ntRenderChips(); ntLoad(); }
   render();
   tlSyncHash();
+  if(after) after();
   }).catch(e => {
     $('loading').style.display = 'none';
     $('err').style.display = 'block';
