@@ -123,7 +123,7 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
                 '/api/note_shifts', '/api/compare_houses',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
-                '/api/search_relax',
+                '/api/search_relax', '/api/collection_history',
                 '/api/similar_ex',
                 '/api/lookup', '/api/notes', '/api/note',
                 '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff',
@@ -2376,6 +2376,33 @@ def build_perfumer(name):
             'houses': houses, 'houseTotal': house_total, 'collabs': collabs}
 
 
+# review-8 feature: collection release history — a house's releases grouped by
+# collection; empty/'new'/'unknown'/'other' stay a separate unsorted group
+def build_collection_history(brand):
+    h = _hl(brand[:200])
+    rows = ch(f"SELECT collection AS coll, id, name, year, perfumers, top_notes"
+              f" FROM fragrances WHERE brand = {h}")
+    groups = OrderedDict()
+    for r in rows:
+        c = (r['coll'] or '').strip()
+        key = c if c and c not in ('new', 'unknown', 'other') else ''
+        g = groups.setdefault(key, {'coll': key, 'n': 0, 'y0': None, 'y1': None, 'members': []})
+        g['n'] += 1
+        y = r['year']
+        if y:
+            g['y0'] = y if g['y0'] is None else min(g['y0'], y)
+            g['y1'] = y if g['y1'] is None else max(g['y1'], y)
+        pf = r['perfumers'] or []
+        g['members'].append({'id': r['id'], 'name': r['name'], 'year': r['year'],
+                             'conc': _concentration(r['name']),
+                             'pf': pf[0] if pf else '',
+                             'top': (r['top_notes'] or [])[:3]})
+    out = sorted(groups.values(), key=lambda g: -g['n'])
+    unk = [g for g in out if not g['coll']]
+    return {'brand': brand, 'total': len(rows),
+            'groups': [g for g in out if g['coll']] + unk}
+
+
 def build_brand(name):
     """Brand/house dossier: collection stats, direction & gender mix, signature
     notes, top perfumers, top accords, and the house's most-voted releases.
@@ -3998,6 +4025,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
                 self._send(200, json.dumps(build_relax(qs), ensure_ascii=False))
+            elif path == '/api/collection_history':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                brand = (qs.get('brand') or [''])[0][:200]
+                if not brand.strip():
+                    self._send(400, json.dumps({'error': 'bad brand'}))
+                    return
+                d = _bounded('ch:' + brand, TTL, lambda: build_collection_history(brand))
+                self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/perfume':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]

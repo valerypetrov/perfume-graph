@@ -122,6 +122,11 @@ svg text{fill:var(--muted);font-size:11px}
       <div class="hint">noses sharing credits with this perfumer — ranked by shared works, with sample releases behind each count</div>
       <div style="overflow-x:auto"><table id="collabsTable"></table></div>
     </div>
+    <div class="card" id="collHistCard" style="display:none">
+      <h2>Collection history</h2>
+      <div class="hint">releases grouped by collection — year, concentration and first perfumer per edition; unsorted editions kept separate</div>
+      <div id="collHistBody"></div>
+    </div>
   </div>
   <div class="card" id="perfCard" style="display:none">
     <h2 id="perfTitle">Most-voted releases</h2>
@@ -186,6 +191,24 @@ function mixChart(el, rows, colorOf, nameOf){
 }
 function load(){
   if(!NAME){ fail('no name in URL'); return; }
+  /* review-8 feature: collection release history (brand pages, non-blocking) */
+  if(KIND === 'brand'){
+    fetch('/api/collection_history?brand=' + encodeURIComponent(NAME)).then(r => r.ok ? r.json() : null).then(d => {
+      if(!d || !d.groups || !d.groups.length) return;
+      $('collHistBody').innerHTML = d.groups.map(g =>
+        '<div style="margin:10px 0"><div class="cmpSec">' + (g.coll ? esc(g.coll) : 'Unsorted / unknown') +
+        ' · ' + g.n + ' edition' + (g.n > 1 ? 's' : '') +
+        (g.y0 ? ' · ' + g.y0 + (g.y1 && g.y1 !== g.y0 ? '–' + g.y1 : '') : '') + '</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+        g.members.slice(0, 12).map(m => '<tr><td style="padding:3px 8px 3px 0"><a class="pname" href="/search#/?p=' + m.id + '" title="Open in Search">' + esc(m.name) + '</a></td>' +
+          '<td style="padding:3px 8px;color:var(--muted)">' + (m.year || 'n.d.') + '</td>' +
+          '<td style="padding:3px 8px;color:var(--muted)">' + esc(m.conc || '—') + '</td>' +
+          '<td style="padding:3px 8px;color:var(--muted)">' + esc(m.pf || '—') + '</td>' +
+          '<td style="padding:3px 0;color:var(--muted)" title="top notes">' + esc((m.top || []).join(', ')) + '</td></tr>').join('') +
+        '</table>' + (g.members.length > 12 ? '<div class="hint">+ ' + (g.members.length - 12) + ' more editions</div>' : '') + '</div>').join('');
+      $('collHistCard').style.display = '';
+    }).catch(() => {});
+  }
   fetch('/api/' + KIND + '?name=' + encodeURIComponent(NAME)).then(r =>
     r.json().catch(() => ({})).then(j => {
       /* review-3: a 404 body carries {error} — show it, not "HTTP 404" */
