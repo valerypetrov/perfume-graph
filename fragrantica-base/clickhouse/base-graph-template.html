@@ -3225,8 +3225,12 @@ function updateNoteChipVis(){
     if(!s) return;
     /* review-7 #8: '|' separates pyramid levels, ',' separates notes —
        splitting on '|' alone counted level chunks, never single notes
-       ("Musk · 30 shown" while 1,554 Musk perfumes were visible) */
-    s.split(/[|,]/).forEach(x => { const t = x.trim(); if(t) cnt[t] = (cnt[t] || 0) + 1; });
+       ("Musk · 30 shown" while 1,554 Musk perfumes were visible)
+       review-8: count the note SET per perfume — White Musk lists Musk in
+       three pyramid levels and used to count as three Musk matches */
+    const seen = new Set();
+    s.split(/[|,]/).forEach(x => { const t = x.trim().toLowerCase(); if(t) seen.add(t); });
+    seen.forEach(t => { cnt[t] = (cnt[t] || 0) + 1; });
   });
   chips.forEach(c => {
     const v = c.querySelector('.visN');
@@ -3498,6 +3502,14 @@ document.getElementById('resetAll').onclick = () => {
   clearHL();
 };
 document.getElementById('tabGraph').onclick = () => setView('graph');
+/* review-8: offline (file://) the brand link resolved to file:/// — instead
+   reset the embedded graph; on the server it keeps navigating home */
+document.querySelector('.tn-brand').addEventListener('click', function(e){
+  if(location.protocol === 'file:'){
+    e.preventDefault();
+    document.getElementById('resetAll').click();
+  }
+});
 document.getElementById('tabCloud').onclick = () => setView('cloud');
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
@@ -3598,7 +3610,8 @@ function stateSig(){
   return JSON.stringify([state.q, [...state.dirs].sort().join('|'), [...state.genders].sort().join('|'),
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
     state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
-    state.space, hoodHops, state.familyQ, lensOn ? 1 : 0, state.trail.join('|')]);
+    state.space, hoodHops, state.familyQ, lensOn ? 1 : 0, state.trail.join('|'),
+    state.sortKey, state.sortDir]);   // review-8: sort rides the sig so the URL updates on header click
 }
 let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0, _hashLens = 0;
 function syncHash(){
