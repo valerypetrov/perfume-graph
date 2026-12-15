@@ -2304,11 +2304,18 @@ def build_perfumer(name):
     # review-7: the 20-row cut needs its denominator — Morillas showed 20 of 558
     house_total = ch(f"SELECT count() AS n FROM (SELECT brand FROM fragrances"
                      f" WHERE has(perfumers, {h}) AND brand != '' GROUP BY brand)")[0]['n']
+    # review-8 feature: collaborations — other noses sharing credits, ranked
+    # by shared works; 4 sample (id, name) pairs let the client link the works
+    collabs = ch(f"SELECT other AS collab, count() AS n,"
+                 f" groupArray(4)((id, concat(brand, ' · ', name))) AS works"
+                 f" FROM (SELECT id, brand, name, arrayJoin(arrayFilter(x -> x != {h}, perfumers)) AS other"
+                 f" FROM fragrances WHERE has(perfumers, {h}))"
+                 f" WHERE other != '' GROUP BY other ORDER BY n DESC, collab ASC LIMIT 12")
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
             'accords': accords, 'notes': notes40[:10],
             'signature': _signature(notes40, cat, slice_tot),
             'timeline': _fill_timeline(timeline), 'perfumes': rows,
-            'houses': houses, 'houseTotal': house_total}
+            'houses': houses, 'houseTotal': house_total, 'collabs': collabs}
 
 
 def build_brand(name):

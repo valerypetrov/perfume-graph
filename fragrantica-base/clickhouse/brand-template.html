@@ -117,6 +117,11 @@ svg text{fill:var(--muted);font-size:11px}
       <div class="hint">launch counts and active years per house — co-credited works count once for each listed perfumer</div>
       <div style="overflow-x:auto"><table id="housesTable"></table></div>
     </div>
+    <div class="card" id="collabsCard" style="display:none">
+      <h2>Collaborations</h2>
+      <div class="hint">noses sharing credits with this perfumer — ranked by shared works, with sample releases behind each count</div>
+      <div style="overflow-x:auto"><table id="collabsTable"></table></div>
+    </div>
   </div>
   <div class="card" id="perfCard" style="display:none">
     <h2 id="perfTitle">Most-voted releases</h2>
@@ -241,6 +246,13 @@ function load(){
       if(_hh && d.houseTotal > d.houses.length)
         _hh.textContent += ' · showing the top ' + d.houses.length + ' of ' + fmt(d.houseTotal) + ' houses';
       $('housesCard').style.display = '';
+    }
+    /* review-8 feature: collaborations — shared credits ranked, works linked */
+    if(KIND === 'perfumer' && d.collabs && d.collabs.length){
+      $('collabsTable').innerHTML =
+        '<tr><th>Perfumer</th><th>Shared</th><th>Sample releases</th></tr>' +
+        d.collabs.map(x => `<tr><td><a class="pname" href="/perfumer/${encodeURIComponent(x.collab)}" title="Open the ${esc(x.collab)} page">${esc(x.collab)}</a></td><td>${fmt(x.n)}</td><td>${(x.works || []).slice(0, 3).map(w => `<a class="pname" href="/search#/?p=${w[0]}" title="Open ${esc(w[1])} in Search">${esc(w[1])}</a>`).join(' · ')}</td></tr>`).join('');
+      $('collabsCard').style.display = '';
     }
     if((d.dirs || []).length) $('dirCard').style.display = '';
     mixChart($('genChart'), d.genders, r => genVar(r.g), r => GENDER_EN[r.g] || r.g);
