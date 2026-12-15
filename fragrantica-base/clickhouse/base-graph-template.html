@@ -3260,6 +3260,9 @@ function renderNoteChips(list){
   });
   el.appendChild(frag);
   paintNoteSel();
+  /* review-8: the chip list renders async (vocab fetch, re-render) — filters
+     restored before it existed left the counts stale; recount on every render */
+  updateNoteChipVis();
 }
 function paintNoteSel(){
   const sel = state.noteSel;

@@ -92,3 +92,6 @@ restart.
   `sudo certbot --nginx -d DOMAIN`.
 - **Port blocked**: `sudo ufw status numbered`, re-allow
   (`sudo ufw allow 8090/tcp`) or your provider's external firewall panel.
+- **Chrome warns on HTTP blob downloads**: expected on plain-HTTP
+  deployments — serve over `--domain` (TLS) or tailscale; when the
+  clipboard is blocked the app falls back to a selectable URL field.
