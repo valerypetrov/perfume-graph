@@ -21,8 +21,8 @@ on_exit() {
     rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
       pack/manifest.json 2>/dev/null || true)
   fi
-  printf '{"ts":"%s","exit":%s,"failed_step":"%s","pack_revision":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code" "$failed" "$rev" > pack/LAST_RUN.json
+  printf '{"ts":"%s","exit":%s,"failed_step":"%s","pack_revision":"%s","refreshed":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code" "$failed" "$rev" "${REFRESHED:-0}" > pack/LAST_RUN.json
   if [ $code -ne 0 ] && [ ! -f pack/DERIVED_INCOMPLETE ]; then
     printf 'derived imports incomplete — failed: %s\n' "${failed:-exit $code}" \
       > pack/DERIVED_INCOMPLETE
@@ -73,9 +73,27 @@ if command -v clickhouse-local >/dev/null 2>&1 \
 elif command -v clickhouse >/dev/null 2>&1; then
   echo "== clickhouse server (localhost:9000) =="
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
-  CNT=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2>/dev/null || echo 0)
-  if [ "$CNT" != "0" ]; then
-    echo "Table fragrances already has $CNT rows — base import skipped (duplicate protection)."
+  CNT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2>/dev/null || echo 0)
+  CNT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar" 2>/dev/null || echo 0)
+  # review-8 P1: check each base table separately — the old guard skipped BOTH
+  # loads when fragrances alone had rows, stranding a partial load's missing
+  # edges forever; an incomplete pair stops the import instead
+  if [ "$CNT_F" = "0" ] && [ "$CNT_S" != "0" ]; then
+    mkdir -p pack
+    printf 'refusing: incomplete base load — fragrances=0 similar=%s (edges without a base)\n' \
+      "$CNT_S" > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: base incomplete (fragrances=0, fragrance_similar=$CNT_S) — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
+  if [ "$CNT_F" != "0" ] && [ "$CNT_S" = "0" ]; then
+    mkdir -p pack
+    printf 'refusing: incomplete base load — fragrances=%s similar=0 (a partial run stranded the edges)\n' \
+      "$CNT_F" > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: base incomplete (fragrances=$CNT_F, fragrance_similar=0) — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
+  if [ "$CNT_F" != "0" ]; then
+    echo "Table fragrances already has $CNT_F rows — base import skipped (duplicate protection)."
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
   else
     clickhouse client --database fragrantica --multiquery < schema.sql

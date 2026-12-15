@@ -123,6 +123,12 @@ def _validate(force_raw):
         return 'force payload has no nodes'
     if not isinstance(payload.get('edges'), list):
         return 'force payload has no edges list'
+    # review-8 P1: an EMPTY primary edge list still passed — this catalog always
+    # has similarity and note edges; a build that lost them must not publish
+    if not payload['edges']:
+        return 'force payload has no similarity edges (empty primary edges)'
+    if not isinstance(payload.get('edgesNote'), list) or not payload['edgesNote']:
+        return 'force payload has no note edges'
     if not payload.get('built'):
         return 'force payload has no snapshot tag'
     # review-7: a scent-families failure used to ship a pack with no badges —

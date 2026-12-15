@@ -130,7 +130,13 @@ if [ -f "$SRC_DIR/import.sh" ]; then
   set -e
   case "$IRC" in
     0) ;;
-    2) echo "    WARNING: import finished with missing optional inputs (pack/DERIVED_INCOMPLETE set) — no opinions? re-run with --opinions FILE" >&2 ;;
+    2) # review-8 P1: exit 2 covers two different cases — a refused incomplete
+       # base load is fatal; only the missing-optional-inputs case may warn
+       if grep -q '^refusing:' "$SRC_DIR/pack/DERIVED_INCOMPLETE" 2>/dev/null; then
+         echo "import.sh refused: incomplete base load — see pack/DERIVED_INCOMPLETE" >&2
+         exit 1
+       fi
+       echo "    WARNING: import finished with missing optional inputs (pack/DERIVED_INCOMPLETE set) — no opinions? re-run with --opinions FILE" >&2 ;;
     *) echo "import.sh failed (exit $IRC) — see output above" >&2; exit 1 ;;
   esac
 else
@@ -175,7 +181,10 @@ for f in write_pack.py import.sh capture_snapshot.sql schema.sql \
 done
 if [ -d "$SRC_DIR/pack" ]; then
   install -d -m 0755 /opt/perfume-graph/pack
-  cp -a "$SRC_DIR/pack/." /opt/perfume-graph/pack/ 2>/dev/null || true
+  # review-8 P1: a failed pack copy used to pass silently — the service then
+  # started with no (or a stale) pack and /static/ would 404
+  cp -a "$SRC_DIR/pack/." /opt/perfume-graph/pack/ \
+    || { echo "pack copy to /opt/perfume-graph/pack failed" >&2; exit 1; }
 fi
 
 # review-7 #2: playground wall-2 was never set up on a VPS → /api/playground
@@ -232,6 +241,18 @@ systemctl restart perfume-graph
 sleep 2
 systemctl is-active --quiet perfume-graph || { echo "service failed — check: journalctl -u perfume-graph -n 50" >&2; exit 1; }
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/snapshot" || { echo "app not answering on 127.0.0.1:$PORT" >&2; exit 1; }
+# review-8 P1: the snapshot URL alone proved nothing about the pack — verify
+# health, the advertised blobs actually serve, and a bounded Playground read
+curl -sf -o /dev/null --max-time 15 "http://127.0.0.1:$PORT/api/health" \
+  || { echo "health check failed on 127.0.0.1:$PORT" >&2; exit 1; }
+BLOB=$(python3 -c 'import json; print(json.load(open("/opt/perfume-graph/pack/manifest.json")).get("cloud",""))' 2>/dev/null || true)
+if [ -n "$BLOB" ]; then
+  curl -sf -o /dev/null --max-time 120 "http://127.0.0.1:$PORT/static/$BLOB" \
+    || { echo "advertised pack blob does not serve: $BLOB" >&2; exit 1; }
+fi
+curl -sf -o /dev/null --max-time 30 -X POST -H 'Content-Type: application/json' \
+  -d '{"sql":"SELECT 1 AS ok LIMIT 1"}' "http://127.0.0.1:$PORT/api/playground" \
+  || { echo "bounded Playground read failed" >&2; exit 1; }
 
 echo "==> [7/8] firewall (ufw)"
 ufw allow OpenSSH > /dev/null
