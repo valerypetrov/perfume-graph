@@ -2264,11 +2264,12 @@ def build_perfumer(name):
                f" FROM fragrances WHERE has(perfumers, {h})")[0]
     if not stats['n']:
         return {'name': name, 'stats': stats}
-    rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS rvotes,"
-              f" toString(direction) AS dir,"
-              f" ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS votes, family, url"
-              f" FROM fragrances WHERE has(perfumers, {h})"
-              f" ORDER BY rating_votes DESC, id ASC LIMIT 30")
+    rows = ch(f"""SELECT id, brand, name, year, rating_avg AS rating, ifNull(rating_votes,0) AS rvotes,"""
+              f""" toString(direction) AS dir,"""
+              f""" ifNull(have,0)+ifNull(had,0)+ifNull(want,0) AS votes, family, url,"""
+              f""" length(perfumers) AS np"""
+              f""" FROM fragrances WHERE has(perfumers, {h})"""
+              f""" ORDER BY rating_votes DESC, id ASC LIMIT 30""")
     # review-3: the perfumer page rendered only 2 cards because these mixes
     # were never returned — same shape as the brand dossier
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
@@ -3121,14 +3122,19 @@ def build_note_trend(notes):
             lowered.append(hit.lower())
     in_list = ','.join(_hl(n) for n in lowered)
     cc = _note_canon_case('note')
+    # review-8: rating-eligible subset per decade — the troll-gated count the
+    # rest of the app uses, so trend tooltips can say what is ratable
+    gate = f"{_TROLL_GATE} AND {_NOT_FLAGGED}"
     rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(" + cc + ") AS ln,"
-              " uniqExact(id) AS n, any(" + cc + ") AS orig FROM fragrances"
+              " uniqExact(id) AS n, uniqExactIf(id, " + gate + ") AS ne,"
+              " any(" + cc + ") AS orig FROM fragrances"
               " ARRAY JOIN arrayDistinct(arrayConcat(top_notes,middle_notes,base_notes,flat_notes)) AS note"
               f" WHERE year IS NOT NULL AND year >= 1900 AND lowerUTF8({cc}) IN ({in_list})"
               " GROUP BY d, ln ORDER BY d")
-    series, display = {}, {}
+    series, display, elig = {}, {}, {}
     for r in rows:
         series.setdefault(r['ln'], []).append([r['d'], r['n']])
+        elig.setdefault(r['ln'], []).append([r['d'], r['ne']])
         display[r['ln']] = r['orig']
     # review-3 ff7: shares must divide by launches that LIST notes, not by all
     # launches — old entries often carry no note data, which faked the 1920s dip
@@ -3136,6 +3142,7 @@ def build_note_trend(notes):
              " WHERE year IS NOT NULL AND year >= 1900"
              f" AND notEmpty({_NOTE_ARR}) GROUP BY d ORDER BY d")
     return {'notes': lowered, 'series': series, 'display': display,
+            'elig': elig,
             'totals': {str(r['d']): r['n'] for r in tot}}
 
 

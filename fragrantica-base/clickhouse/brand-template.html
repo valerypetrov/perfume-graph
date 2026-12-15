@@ -120,7 +120,7 @@ svg text{fill:var(--muted);font-size:11px}
   </div>
   <div class="card" id="perfCard" style="display:none">
     <h2 id="perfTitle">Most-voted releases</h2>
-    <div class="hint">top 30 by rating votes — click a name to open it in Search</div>
+    <div class="hint" id="perfHint">top 30 by rating votes — click a name to open it in Search</div>
     <div style="overflow-x:auto"><table id="perfTable"></table></div>
   </div>
 </main>
@@ -258,12 +258,18 @@ function load(){
     if(d.perfumes && d.perfumes.length){
       $('perfTitle').textContent = KIND === 'brand' ? 'Most-voted releases' : 'Most-voted works';
       const showBrand = KIND === 'perfumer';
+      /* review-8: perfumer pages carry the full searchable credits list + solo legend */
+      if(showBrand && d.stats && d.stats.n)
+        $('perfHint').innerHTML = 'top 30 by rating votes · <a href="' + FACET_URL + '">all ' +
+          fmt(d.stats.n) + ' works in Search</a> · <b>solo</b> = sole credit';
       $('perfTable').innerHTML =
         '<tr><th class="num">#</th><th>Perfume</th>' + (showBrand ? '<th>House</th>' : '') +
         '<th class="num">Year</th><th class="num">★</th><th class="num">Votes</th><th>Direction</th></tr>' +
         d.perfumes.map((p, i) =>
           `<tr><td class="num">${i + 1}</td>` +
-          `<td><a class="pname" href="/search#/p/${p.id}" title="Open in Search">${esc(p.name)}</a></td>` +
+          `<td><a class="pname" href="/search#/p/${p.id}" title="Open in Search">${esc(p.name)}</a>` +
+          (showBrand && p.np === 1 ? ' <span style="color:var(--muted);font-size:11px" title="sole credit — no co-perfumer listed">solo</span>' : '') +
+          `</td>` +
           (showBrand ? `<td><a class="pbrand" href="/brand/${encodeURIComponent(p.brand)}">${esc(p.brand)}</a></td>` : '') +
           `<td class="num">${p.year || '—'}</td>` +
           `<td class="num">${p.rating != null ? (+p.rating).toFixed(2) : '—'}</td>` +
