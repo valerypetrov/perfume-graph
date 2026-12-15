@@ -111,6 +111,15 @@ tr.sel td{background:var(--row-sel)}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
 .cmpTable th[scope=row]{font-weight:500;width:110px}
 .cmpTable td{white-space:normal}
+/* review-8: four-way compare needs ~539 px in a ~286 px box at 320 px — the
+   JS pager (.cmpPaged) pins label + reference columns and pages the rest */
+.cmpPagerBar{display:none;align-items:center;gap:8px;margin:0 0 8px}
+.cmpPagerBar.on{display:flex}
+.cmpPagerBar button:disabled{opacity:.45;cursor:default}
+.cmpPagerBar .cmpPageInd{color:var(--muted);font-size:11.5px;margin-left:auto;white-space:nowrap}
+.cmpTable.cmpPaged th{white-space:normal;overflow-wrap:anywhere}
+.cmpTable.cmpPaged th.cmpPinL,.cmpTable.cmpPaged td.cmpPinL{position:sticky;left:0;z-index:2;background:var(--panel)}
+.cmpTable.cmpPaged th.cmpPinR,.cmpTable.cmpPaged td.cmpPinR{position:sticky;z-index:2;background:var(--panel);box-shadow:1px 0 0 var(--border)}
 #menuBtn{display:none;position:fixed;left:10px;top:calc(var(--nav-h,50px) + 8px);z-index:101;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);border-radius:8px;width:38px;height:38px;font-size:17px;cursor:pointer;line-height:1}
 @media (max-width:760px){
   #menuBtn{display:block}
@@ -261,7 +270,9 @@ function checkStatus(d){
     var t = Date.parse(ageD.length === 10 ? ageD + 'T00:00:00Z' : String(ageD).replace(' ', 'T') + 'Z');
     if(isFinite(t)){
       var days = Math.floor((Date.now() - t) / 86400000);
-      if(days >= 30){
+      /* review-8: a stale pack warns even with a recent scrape — the old
+         30-day gate hid the warning */
+      if(days >= 30 || (d.pack && d.pack.stale)){
         /* review-7 #10: the old partial check compared snapshot_rows with
            tables.fragrances — the same count(), so it could never fire */
         ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
@@ -270,7 +281,8 @@ function checkStatus(d){
                    ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
                    : (d.pack && d.pack.snapshot
                        ? ' Static pack is ' + (d.pack.age_s != null
-                           ? Math.max(0, Math.floor(d.pack.age_s / 86400)) + ' days old.'
+                           ? (d.pack.age_s < 86400 ? 'rebuilt today.'
+                               : Math.max(1, Math.floor(d.pack.age_s / 86400)) + ' days old.')
                            : 'built ' + d.pack.snapshot + '.')
                        : '')) +
                  (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
@@ -285,14 +297,19 @@ function checkStatus(d){
         'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center'
       : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
         'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
-    b.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    /* review-8: flex row — the ✕ keeps its own area instead of covering the
+       last word on narrow screens */
+    b.style.cssText += ';display:flex;align-items:center;gap:8px';
+    var tx = document.createElement('span');
+    tx.style.cssText = 'flex:1 1 auto;min-width:0';
+    tx.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
+    b.appendChild(tx);
     /* review-7 #4: the banner is dismissible (it covers real estate on phones) */
-    b.style.position = 'relative';
     var xb = document.createElement('button');
     xb.type = 'button'; xb.textContent = '✕';
     xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
-    xb.style.cssText = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);' +
-      'background:none;border:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
+    xb.style.cssText = 'flex:0 0 auto;background:none;border:none;color:inherit;' +
+      'font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
     xb.onclick = function(){ b.remove(); pgSyncNavH(); };
     b.appendChild(xb);
     document.body.insertBefore(b, document.body.firstChild);
@@ -3062,20 +3079,67 @@ function drawNotesVenn(Ps){
   </table>
   <p style="color:var(--muted);font-size:11.5px;text-align:center;margin:6px 0 0">Unique notes — ${Ps.map((p, i) => `<span style="color:${CMP_COLORS[i]}">●</span> ${cEsc(cmpTrunc(p.name, 14))}: ${uniq[i]}`).join(' · ')}</p>`;
 }
+/* review-8: at <=760px the four-way table overflows — pin the row-label and
+   reference-perfume columns, page the remaining columns by measured width */
+let cmpPagerBound = false;
+function cmpSetupPager(){
+  const wrap = document.getElementById('cmpScroll'), tbl = document.getElementById('cmpTable');
+  const bar = document.getElementById('cmpPagerBar');
+  if(!wrap || !tbl || !bar) return;
+  tbl.classList.remove('cmpPaged'); bar.classList.remove('on');
+  tbl.querySelectorAll('.cmpPinR').forEach(el => { el.style.left = ''; });
+  [...tbl.rows].forEach(tr => [...tr.cells].forEach(c => { c.style.display = ''; }));
+  if(!window.matchMedia('(max-width:760px)').matches) return;
+  if(wrap.scrollWidth <= wrap.clientWidth + 1) return;   // fits: keep the plain table
+  tbl.classList.add('cmpPaged'); bar.classList.add('on');
+  const rows = [...tbl.rows];
+  const n = rows[0].cells.length;
+  const colW = [...rows[0].cells].map(c => c.offsetWidth);
+  const avail = Math.max(60, wrap.clientWidth - colW[0] - colW[1]);
+  const pages = [];
+  let cur = [], used = 0;
+  for(let c = 2; c < n; c++){
+    if(cur.length && used + colW[c] > avail){ pages.push(cur); cur = []; used = 0; }
+    cur.push(c); used += colW[c];
+  }
+  pages.push(cur);
+  const ind = document.getElementById('cmpPageInd');
+  const prev = document.getElementById('cmpPrev'), next = document.getElementById('cmpNext');
+  let page = 0;
+  const apply = () => {
+    const show = new Set([0, 1].concat(pages[page]));
+    rows.forEach(tr => [...tr.cells].forEach((c, i) => { c.style.display = show.has(i) ? '' : 'none'; }));
+    const lw = rows[0].cells[0].offsetWidth;
+    tbl.querySelectorAll('.cmpPinR').forEach(el => { el.style.left = lw + 'px'; });
+    ind.textContent = (page + 1) + ' / ' + pages.length;
+    prev.disabled = page === 0; next.disabled = page === pages.length - 1;
+  };
+  prev.onclick = () => { if(page > 0){ page--; apply(); } };
+  next.onclick = () => { if(page < pages.length - 1){ page++; apply(); } };
+  apply();
+  if(!cmpPagerBound){
+    cmpPagerBound = true;
+    window.addEventListener('resize', () => {
+      const ov = document.getElementById('cmpOverlay');
+      if(ov && ov.style.display === 'block') cmpSetupPager();
+    });
+  }
+}
 async function openCompare(){
   if(state.compare.length < 2) return;
   const Ps = state.compare.slice(0, 4).map(i => byId[i]).filter(Boolean);
   if(Ps.length < 2) return;
   const ids = Ps.map(p => p.id);
   const row = (label, fn) =>
-    `<tr><th scope="row">${label}</th>${Ps.map(p => `<td>${fn(p) || '—'}</td>`).join('')}</tr>`;
+    `<tr><th scope="row" class="cmpPinL">${label}</th>${Ps.map((p, i) => `<td class="${i === 0 ? 'cmpPinR' : ''}">${fn(p) || '—'}</td>`).join('')}</tr>`;
   document.getElementById('cmpBox').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <h2 style="font-size:17px">⚖ Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
       <button id="cmpClose">✕ close</button>
     </div>
-    <div style="overflow-x:auto"><table class="cmpTable">
-      <tr><th></th>${Ps.map((p, i) => `<th style="color:${CMP_COLORS[i]}">${cEsc(p.brand)} — <b>${cEsc(p.name)}</b></th>`).join('')}</tr>
+    <div class="cmpPagerBar" id="cmpPagerBar"><button id="cmpPrev" aria-label="Previous column">‹ prev</button><button id="cmpNext" aria-label="Next column">next ›</button><span class="cmpPageInd" id="cmpPageInd"></span></div>
+    <div id="cmpScroll" style="overflow-x:auto"><table class="cmpTable" id="cmpTable">
+      <tr><th class="cmpPinL"></th>${Ps.map((p, i) => `<th class="${i === 0 ? 'cmpPinR' : ''}" style="color:${CMP_COLORS[i]}">${cEsc(p.brand)} — <b>${cEsc(p.name)}</b></th>`).join('')}</tr>
       ${row('Year', p => p.year)}
       ${row('Gender', p => cEsc(GENDER_EN[p.gender] || p.gender))}
       ${row('Direction', p => `<span style="color:${dirVar(p.dir)}">●</span> ${cEsc(DIR_EN[p.dir] || p.dir)}`)}
@@ -3098,6 +3162,7 @@ async function openCompare(){
       <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
   document.getElementById('cmpOverlay').style.display = 'block';
   dlgOpen(document.getElementById('cmpOverlay'));   // review-5 :39
+  cmpSetupPager();   // review-8: narrow widths — pin label + reference, page the rest
   document.getElementById('cmpClose').onclick = closeCompare;
   // Review feature: "start from 3 favourites" — /api/recommend ranks the
   // union of the selection's smells-like neighbourhoods (server caps at 3 ids).
