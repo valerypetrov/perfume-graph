@@ -142,6 +142,11 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .cmpHist .hb{background:var(--accent);opacity:.75;border-radius:1px}
 .cmpSec{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
 .accShared{background:var(--sel);border-color:var(--sel);color:var(--sel-text);font-weight:600}
+/* review-8 feature: differences-only compare + aligned note chips */
+.cmpTable.diffOnly tr[data-eq]{display:none}
+.chip.cmpAddA{border-color:var(--accent);color:var(--accent)}
+.chip.cmpAddB{border-color:var(--bad);color:var(--bad)}
+.cmpLegend{font-size:11px;color:var(--muted);margin-top:8px}
 .card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thumb{flex:0 0 56px;height:74px;border-radius:8px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .thumb svg{width:26px;height:34px;opacity:.5}
@@ -1870,8 +1875,8 @@ function openCmp(){
     .then(ps => renderCmp(ps[0], ps[1]))
     .catch(e => { $('cmpBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>'; });
 }
-function cmpRow(label, va, vb){
-  return '<tr><th>' + label + '</th><td>' + va + '</td><td>' + vb + '</td></tr>';
+function cmpRow(label, va, vb, eq){
+  return '<tr' + (eq ? ' data-eq="1"' : '') + '><th>' + label + '</th><td>' + va + '</td><td>' + vb + '</td></tr>';
 }
 function cmpHist(h){
   const ents = Object.entries(h || {}).map(x => [parseFloat(x[0]), x[1]])
@@ -1892,23 +1897,47 @@ function renderCmp(a, b){
   const onlyB = accB.filter(x => !setA.has(x));
   const chips = arr => arr.length ? arr.map(x => '<span class="chip">' + esc(x) + '</span>').join(' ')
                                   : '<span style="color:var(--muted)">none</span>';
+  /* review-8 feature: aligned pyramid rows — shared notes neutral, unique
+     notes tinted (what each perfume adds or removes vs the other) */
+  const shortN = x => (x.brand + ' ' + x.name).slice(0, 28);
+  const noteChip = (x, sA, sB) => {
+    const onlyA = sA.has(x) && !sB.has(x), onlyB = sB.has(x) && !sA.has(x);
+    const cls = onlyA ? 'chip cmpAddA' : onlyB ? 'chip cmpAddB' : 'chip accShared';
+    return '<span class="' + cls + '" title="' + (onlyA ? 'only in ' + esc(shortN(a)) : onlyB ? 'only in ' + esc(shortN(b)) : 'in both') + '">' + esc(x) + '</span>';
+  };
+  const noteRow = (t, na, nb) => {
+    na = na || []; nb = nb || [];
+    if(!na.length && !nb.length) return '';
+    const sA = new Set(na), sB = new Set(nb);
+    const eq = na.length === nb.length && na.every(x => sB.has(x));
+    return '<tr' + (eq ? ' data-eq="1"' : '') + '><th>' + t + '</th><td>' + na.map(x => noteChip(x, sA, sB)).join(' ') + '</td><td>' + nb.map(x => noteChip(x, sA, sB)).join(' ') + '</td></tr>';
+  };
+  const hasP = x => (x.top_notes || []).length + (x.middle_notes || []).length + (x.base_notes || []).length;
+  const pyr = (hasP(a) || hasP(b))
+    ? noteRow('Top', a.top_notes, b.top_notes) + noteRow('Middle', a.middle_notes, b.middle_notes) + noteRow('Base', a.base_notes, b.base_notes)
+    : noteRow('Notes', a.flat_notes, b.flat_notes);
+  const numEq = (x, y) => Math.round((+x || 0) * 10) === Math.round((+y || 0) * 10);
   $('cmpBody').innerHTML =
-    '<h2 style="margin-bottom:14px">⚖ Compare</h2>' +
+    '<h2 style="margin-bottom:14px">⚖ Compare <button id="cmpDiffBtn" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
     '<table class="cmpTable"><tr><th></th>' +
       '<td class="cmpName" data-cid="' + a.id + '">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
       '<td class="cmpName" data-cid="' + b.id + '">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
-    cmpRow('Year', a.year || 'n.d.', b.year || 'n.d.') +
-    cmpRow('Gender', esc(GENDER_EN[a.gender] || a.gender), esc(GENDER_EN[b.gender] || b.gender)) +
-    cmpRow('Direction', esc(DIR_EN[a.dir] || a.dir), esc(DIR_EN[b.dir] || b.dir)) +
-    cmpRow('Family', esc(a.family || '—'), esc(b.family || '—')) +
-    cmpRow('Rating', rt(a), rt(b)) +
+    cmpRow('Year', a.year || 'n.d.', b.year || 'n.d.', (a.year || '') === (b.year || '')) +
+    cmpRow('Gender', esc(GENDER_EN[a.gender] || a.gender), esc(GENDER_EN[b.gender] || b.gender), (a.gender || '') === (b.gender || '')) +
+    cmpRow('Direction', esc(DIR_EN[a.dir] || a.dir), esc(DIR_EN[b.dir] || b.dir), (a.dir || '') === (b.dir || '')) +
+    cmpRow('Family', esc(a.family || '—'), esc(b.family || '—'), (a.family || '') === (b.family || '')) +
+    pyr +
+    cmpRow('Rating', rt(a), rt(b), (a.rating == null ? -1 : +a.rating) === (b.rating == null ? -1 : +b.rating) && (a.rating_votes || 0) === (b.rating_votes || 0)) +
     cmpRow('Have / Had / Want', fmt(a.have) + ' / ' + fmt(a.had) + ' / ' + fmt(a.want),
-                                        fmt(b.have) + ' / ' + fmt(b.had) + ' / ' + fmt(b.want)) +
-    cmpRow('Longevity', bar('LNG', +a.longevity_avg, 5), bar('LNG', +b.longevity_avg, 5)) +
-    cmpRow('Sillage', bar('SIL', +a.sillage_avg, 4), bar('SIL', +b.sillage_avg, 4)) +
-    cmpRow('Price value', bar('VAL', +a.price_value_avg, 5), bar('VAL', +b.price_value_avg, 5)) +
-    cmpRow('Rating distribution', cmpHist(a.rating_hist), cmpHist(b.rating_hist)) +
+                                        fmt(b.have) + ' / ' + fmt(b.had) + ' / ' + fmt(b.want),
+           (a.have || 0) === (b.have || 0) && (a.had || 0) === (b.had || 0) && (a.want || 0) === (b.want || 0)) +
+    cmpRow('Longevity', bar('LNG', +a.longevity_avg, 5), bar('LNG', +b.longevity_avg, 5), numEq(a.longevity_avg, b.longevity_avg)) +
+    cmpRow('Sillage', bar('SIL', +a.sillage_avg, 4), bar('SIL', +b.sillage_avg, 4), numEq(a.sillage_avg, b.sillage_avg)) +
+    cmpRow('Price value', bar('VAL', +a.price_value_avg, 5), bar('VAL', +b.price_value_avg, 5), numEq(a.price_value_avg, b.price_value_avg)) +
+    cmpRow('Rating distribution', cmpHist(a.rating_hist), cmpHist(b.rating_hist),
+           JSON.stringify(a.rating_hist || {}) === JSON.stringify(b.rating_hist || {})) +
     '</table>' +
+    (pyr ? '<div class="cmpLegend">chip = in both · <span style="color:var(--accent)">accent</span> = only in the first · <span style="color:var(--bad)">red</span> = only in the second</div>' : '') +
     '<div style="margin-top:16px"><div class="cmpSec">Shared accords (' + shared.length + ')</div>' +
       '<div class="chips">' + (shared.length ? shared.map(x => '<span class="chip accShared">' + esc(x) + '</span>').join(' ')
                                               : '<span style="color:var(--muted)">none</span>') + '</div></div>' +
@@ -1916,6 +1945,13 @@ function renderCmp(a, b){
       '<div style="flex:1"><div class="cmpSec">Only in ' + esc((a.brand + ' ' + a.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyA) + '</div></div>' +
       '<div style="flex:1"><div class="cmpSec">Only in ' + esc((b.brand + ' ' + b.name).slice(0, 24)) + '</div><div class="chips">' + chips(onlyB) + '</div></div>' +
     '</div>';
+  const db = $('cmpDiffBtn');
+  if(db) db.onclick = () => {
+    const t = $('cmpBody').querySelector('.cmpTable');
+    const on = t.classList.toggle('diffOnly');
+    db.style.background = on ? 'var(--sel)' : 'var(--panel2)';
+    db.style.color = on ? 'var(--sel-text)' : '';
+  };
   $('cmpBody').querySelectorAll('.cmpName').forEach(el =>
     el.onclick = () => { closeCmp(); openDetail(+el.dataset.cid); });
 }
