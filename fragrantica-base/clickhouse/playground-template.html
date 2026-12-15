@@ -116,6 +116,7 @@ td.num{text-align:right}
       <button id="runBtn">▶ Run</button>
       <button id="explainBtn" class="chip" title="EXPLAIN — show the query plan without running it">⚙ EXPLAIN</button>
       <button id="cancelBtn" class="chip" hidden title="Cancel the running query">✕ Cancel</button>
+      <button id="draftBtn" class="chip" hidden title="Share a link to the edited (not yet run) query">🔗 Share draft</button>
       <button id="csvBtn" class="chip" hidden title="Download the result as CSV">⬇ CSV</button>
       <button id="histBtn" class="chip" title="Recent queries (this browser)">🕘 History</button>
       <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
@@ -176,8 +177,11 @@ td.num{text-align:right}
      the URL was produced by a real execution. Deferred: run() touches
      buttons assigned further down the script. */
   try{
-    if (new URLSearchParams(location.search).get('q'))
-      setTimeout(function(){ run(false); }, 0);
+    var _qsRun = new URLSearchParams(location.search);
+    if (_qsRun.get('q'))
+      /* review-8 P1: EXPLAIN links carry &explain=1 — a shared plan link
+         must reproduce the plan, not a data run */
+      setTimeout(function(){ run(!!_qsRun.get('explain')); }, 0);
   }catch(e){}
   // Review-2: the subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
@@ -396,6 +400,17 @@ td.num{text-align:right}
   var runCtrl = null;
   var cancelBtn = $('cancelBtn');
   var explainBtn = $('explainBtn');
+  var draftBtn = $('draftBtn');
+  /* review-8 P1: the address bar mirrors the LAST SUCCESSFUL run (sql, params
+     and mode) together with the displayed result; edits are drafts with an
+     explicit share action, and Cancel restores the result's own link */
+  var _lastGood = null;   // {url, sql, params, explain} — stored on success
+  var _lastRun = null;    // {sql, params, explain} — last started run
+  function pgUrl(sql, params, explain){
+    return location.pathname + '?q=' + encodeURIComponent(sql) +
+      (params && Object.keys(params).length ? '&params=' + encodeURIComponent(JSON.stringify(params)) : '') +
+      (explain ? '&explain=1' : '');
+  }
   cancelBtn.onclick = function(){ if(runCtrl) runCtrl.abort(); };
 
   function run(explain){
@@ -421,10 +436,10 @@ td.num{text-align:right}
         params[pIn[pi].dataset.name] = pv;
     }
     var _prevUrl = location.pathname + location.search;
-    try{
-      history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sql) +
-        (Object.keys(params).length ? '&params=' + encodeURIComponent(JSON.stringify(params)) : ''));
-    }catch(e){}
+    var _runUrl = pgUrl(sql, params, explain);
+    _lastRun = {sql: sql, params: params, explain: !!explain};
+    updateDraft();   // review-8: the editor now matches the running query
+    try{ history.replaceState(null, '', _runUrl); }catch(e){}
     runBtn.disabled = true; explainBtn.disabled = true;
     statusEl.textContent = explain ? 'explaining…' : 'running…';
     cancelBtn.hidden = false;
@@ -448,6 +463,9 @@ td.num{text-align:right}
       if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
+      /* review-8 P1: store the successful run with its result — the link,
+         sql, params and mode that reproduce exactly what is on screen */
+      _lastGood = {url: _runUrl, sql: sql, params: params, explain: !!explain};
       if (!explain) histPush(sql, r.j.ms || 0, (r.j.rows || []).length);
     }).catch(function(e){
       runBtn.disabled = false; explainBtn.disabled = false;
@@ -455,10 +473,15 @@ td.num{text-align:right}
       statusEl.textContent = '';
       // review-3: Cancel — an aborted fetch must not wipe the previous result
       if (e && e.name === 'AbortError'){
-        /* review-7: the URL followed the cancelled SQL while the old results
-           stayed on screen — restore the URL of what is still displayed */
-        try{ history.replaceState(null, '', _prevUrl); }catch(e2){}
-        statusEl.textContent = 'cancelled'; return;
+        /* review-7/8: the URL followed the cancelled SQL while the old results
+           stayed on screen — restore the LAST SUCCESSFUL run's link (the
+           result still displayed), falling back to the pre-run URL; the
+           cancelled sql was never run, so it becomes a shareable draft */
+        try{ history.replaceState(null, '', (_lastGood && _lastGood.url) || _prevUrl); }catch(e2){}
+        _lastRun = null;
+        statusEl.textContent = 'cancelled';
+        updateDraft();
+        return;
       }
       showErr('Network error: ' + e);
     });
@@ -466,30 +489,41 @@ td.num{text-align:right}
 
   runBtn.onclick = function(){ run(false); };
   explainBtn.onclick = function(){ run(true); };
-  /* review-7: Share copies the address bar, which only moved when a query
-     ran — keep it in step with the editor (debounced) so a shared link is
-     the query on screen, not the last run */
+  /* review-8 P1: replaces review-7's debounce URL-sync — editor edits no
+     longer rewrite the address bar (it mirrors the last successful run);
+     edited-but-unrun sql is marked as a draft (debounced 300 ms, both sides
+     of the debounce covered) with an explicit share action */
   var _urlT;
-  function syncUrl(){
+  function collectParams(){
+    var pm = {}, pin = document.querySelectorAll('.pg-param');
+    for (var pi = 0; pi < pin.length; pi++){
+      var pv = pin[pi].value;
+      if (pv !== '' || /string/i.test(pin[pi].dataset.type || ''))
+        pm[pin[pi].dataset.name] = pv;
+    }
+    return pm;
+  }
+  function updateDraft(){
     clearTimeout(_urlT);
     _urlT = setTimeout(function(){
       var sq = sqlEl.value.trim();
-      var pm = {};
-      var pin = document.querySelectorAll('.pg-param');
-      for (var pi = 0; pi < pin.length; pi++){
-        var pv = pin[pi].value;
-        if (pv !== '' || /string/i.test(pin[pi].dataset.type || ''))
-          pm[pin[pi].dataset.name] = pv;
-      }
-      try{
-        history.replaceState(null, '', location.pathname + '?q=' + encodeURIComponent(sq) +
-          (Object.keys(pm).length ? '&params=' + encodeURIComponent(JSON.stringify(pm)) : ''));
-      }catch(e){}
+      var base = _lastGood || _lastRun;
+      var draft = !!base && (base.sql !== sq ||
+        JSON.stringify(base.params || {}) !== JSON.stringify(collectParams()));
+      if (draftBtn) draftBtn.hidden = !draft;
     }, 300);
   }
-  sqlEl.addEventListener('input', syncUrl);
+  if (draftBtn) draftBtn.onclick = function(){
+    var u = location.origin + pgUrl(sqlEl.value.trim(), collectParams(), false);
+    var st = function(m){ statusEl.textContent = m; };
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(u).then(function(){ st('draft link copied'); },
+        function(){ st(u); });
+    else st(u);
+  };
+  sqlEl.addEventListener('input', updateDraft);
   var _pb = $('paramBox');
-  if (_pb) _pb.addEventListener('input', syncUrl);
+  if (_pb) _pb.addEventListener('input', updateDraft);
   sqlEl.addEventListener('keydown', function(e){
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); run(); }
   });
