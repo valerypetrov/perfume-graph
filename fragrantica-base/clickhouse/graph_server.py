@@ -2367,8 +2367,8 @@ def build_brand(name):
 # review-4 #5: word-bounded — bare substrings put "transports" (sPORT) in
 # Gym and "blend of dates" (DATE) in Date night
 OCC_ASPECTS = {
-    'office': (r'\\b(office|work|business|professional|classroom|meeting)s?\\b|\\bsubtle enough\\b',
-               r'\\b(office|work|business)s?\\b'),
+    'office': (r'\\b(office|workplace|business|professional|classroom|meeting)s?\\b|\\b(at|for) (the )?work\\b|\\bsubtle enough\\b',
+               r'\\b(office|workplace|business)s?\\b|\\b(at|for) (the )?work\\b'),
     'date': (r'\\b(date|romantic|night out|sexy|charm)s?\\b|\\b(seduct|intimat)',
              r'\\b(date|romantic)s?\\b|\\b(seduct|intimat)'),
     'gym': (r'\\b(gym|sport|workout|sweat)s?\\b',

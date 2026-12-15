@@ -1321,7 +1321,7 @@ function renderDetail(d){
     ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
-    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Cheaper dupes</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on price-value.' +
+    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
       (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
       ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0; the arrow shows the tier shift.' +
       '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg)).join('') + '</div>' +
@@ -1963,7 +1963,7 @@ function wearOccasionBody(mode){
     if(myReq !== _wearReq) return;   // stale — a newer tab owns the panel
     const tab = WEAR_TABS.find(t => t[0] === mode) || [mode, mode];
     $('wBody').innerHTML = '<div class="wHead"><b>' + esc(tab[1]) + '</b>' +
-      '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text · support floor: pro phrases &gt; con with ≥2 mentions · corpus-wide, ignores your filters</span></div>' +
+      '<span style="color:var(--muted);font-size:12.5px">endorsed (or warned against) in review text · support floor: pro−con net vote difference ≥ 2 · corpus-wide, ignores your filters</span></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +

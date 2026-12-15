@@ -357,7 +357,7 @@ td.num{text-align:right}
         var use = ids.slice(0, 4);
         var gb = document.createElement('button');
         gb.className = 'chip'; gb.style.cssText = 'margin-left:8px';
-        gb.textContent = '🕸 Show in graph';
+        gb.textContent = ids.length <= 4 ? '🕸 Show in graph' : '🕸 Compare first 4 in graph';
         gb.title = ids.length <= 4 ? 'Open ' + ids.length + ' of these in the Graph'
                                    : 'Open the first 4 ids in the Graph (compare takes up to 4)';
         gb.onclick = function(){
