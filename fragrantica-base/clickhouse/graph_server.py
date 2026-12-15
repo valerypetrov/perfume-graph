@@ -123,6 +123,7 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
                 '/api/note_shifts', '/api/compare_houses',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
+                '/api/search_relax',
                 '/api/similar_ex',
                 '/api/lookup', '/api/notes', '/api/note',
                 '/api/occasion', '/api/recommend', '/api/path', '/api/snapshot_diff',
@@ -1460,26 +1461,83 @@ def search_clauses(p):
     for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
                      ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
         raw_v = (p.get(key) or [''])[0]
-        # review-7: float() accepts full-width digits ('mr=４' was taken as
-        # 4) and out-of-range values silently filtered nothing (mr=6) —
-        # ASCII-only, clamped into (0, 5]
+        # review-7: float() takes full-width digits — keep ASCII-only;
+        # review-8: clamp into the shared _NUM_RANGES bound (ms caps at 4)
         if not re.fullmatch(r'[0-9]+(\.[0-9]+)?', raw_v or ''):
             continue
-        f = min(float(raw_v), 5.0)
-        if 0 < f <= 5:
+        hi = _NUM_RANGES[key][1]
+        f = min(float(raw_v), hi)
+        if 0 < f <= hi:
             w.append(f"{col} >= {f}")
     return w
 
 
+# review-8: same bounds as the client NUM_RANGE; DB score caps are 5/5/4/5
+# (rating/longevity/sillage/price-value); mv cap a guard (max 105693).
+_NUM_RANGES = {'ymin': (1800, 2100), 'ymax': (1800, 2100), 'mv': (0, 10000000),
+               'mr': (0, 5), 'ml': (0, 5), 'ms': (0, 4), 'mpv': (0, 5)}
+
+
 def _num_param_errors(qs):
-    """review-7: malformed numeric params (mv=abc, ymin=x) were silently
-    dropped — the filter just did not apply; the siblings answer 400."""
+    """review-7: malformed numeric params were silently dropped; review-8:
+    out-of-range values also 400, naming the field and its bounds."""
     bad = []
     for k in ('ymin', 'ymax', 'mv', 'mr', 'ml', 'ms', 'mpv'):
         v = (qs.get(k) or [''])[0]
-        if v and not re.fullmatch(r'[0-9]+(\.[0-9]+)?', v):
+        if not v:
+            continue
+        if not re.fullmatch(r'[0-9]+(\.[0-9]+)?', v):
             bad.append(k + '=' + v[:16])
+            continue
+        lo, hi = _NUM_RANGES[k]
+        if not lo <= float(v) <= hi:
+            bad.append(k + '=' + v[:16] + ' out of range ' + str(lo) + '-' + str(hi))
     return bad
+
+
+# review-8 feature: empty-result recovery — for each active filter, how many
+# matches come back with that one filter removed (client shows the top 3)
+_RELAX_LABELS = [
+    ('q', 'query text'), ('genders', 'gender'), ('pyr', 'pyramid position'),
+    ('notes', 'notes'), ('accords', 'accords'), ('perfumers', 'perfumers'),
+    ('brands', 'brand'), ('season', 'season'), ('daypart', 'daypart'),
+    ('ymin', 'year range'), ('mv', 'wishlist count'), ('say', 'what people say'),
+    ('xnotes', 'excluded notes'), ('xaccords', 'excluded accords'),
+    ('xsay', 'excluded opinions'), ('family', 'family'), ('collection', 'collection'),
+    ('mr', 'minimum rating'), ('ml', 'minimum longevity'),
+    ('ms', 'minimum sillage'), ('mpv', 'minimum value'),
+]
+
+
+def build_relax(p):
+    # _search_where carries the troll gate + flag filter, so the preview
+    # counts describe exactly what /api/search would return
+    base, _sk = _search_where(p)
+    if not base:
+        return {'current': 0, 'relax': []}
+    cur = ch("SELECT count() AS n FROM fragrances WHERE " + ' AND '.join(base))[0]['n']
+    seen, out = set(), []
+    for k, lbl in _RELAX_LABELS:
+        if k in seen:
+            continue
+        if k == 'ymin':
+            # the year filter is the ymin+ymax pair — relax it as one
+            seen.add('ymax')
+            if not ((p.get('ymin') or [''])[0].strip() or (p.get('ymax') or [''])[0].strip()):
+                continue
+            drop = ('ymin', 'ymax')
+        else:
+            if not (p.get(k) or [''])[0].strip():
+                continue
+            drop = (k,)
+        p2 = {kk: vv for kk, vv in p.items() if kk not in drop}
+        cl, _ = _search_where(p2)
+        n = ch("SELECT count() AS n FROM fragrances WHERE "
+               + (' AND '.join(cl) if cl else '1'))[0]['n']
+        if n > cur:
+            out.append({'key': k, 'label': lbl, 'n': n})
+    out.sort(key=lambda x: -x['n'])
+    return {'current': cur, 'relax': out[:3]}
 
 
 # shared by /api/search, /api/result_stats and /api/export.csv so the loved
@@ -3936,6 +3994,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 key = 'q:' + hashlib.sha1(
                     urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
                 self._send(200, json.dumps(_bounded(key, TTL, lambda: build_search(qs)), ensure_ascii=False))
+            elif path == '/api/search_relax':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
+                self._send(200, json.dumps(build_relax(qs), ensure_ascii=False))
             elif path == '/api/perfume':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('id') or [''])[0]

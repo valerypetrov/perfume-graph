@@ -579,16 +579,18 @@ function syncHash(){
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
 const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
-/* review-7: numeric filters validate and clamp on change — "mr:6" in the
-   summary told the user nothing and mv=1e3 silently fell back to the default */
+/* review-7: numeric filters validate on change; review-8: ranges mirror the
+   server's _NUM_RANGES — an out-of-range value 400s naming the field */
 const NUM_RANGE = {ymin:[1800,2100], ymax:[1800,2100], mv:[0,10000000],
                    mr:[0,5], ml:[0,5], ms:[0,4], mpv:[0,5]};
+/* review-8: out-of-range values pass through untouched so the API 400 names
+   the field; in-range values round as before (mv int, scores to 0.1) */
 function clampNum(k, v){
   const r = NUM_RANGE[k];
   const x = parseFloat(v);
   if(!r || !isFinite(x)) return DEFAULTS[k] || '';
-  return String(k === 'mv' ? Math.round(Math.min(r[1], Math.max(r[0], x)))
-                           : Math.round(Math.min(r[1], Math.max(r[0], x)) * 10) / 10);
+  if(x < r[0] || x > r[1]) return String(x);
+  return String(k === 'mv' ? Math.round(x) : Math.round(x * 10) / 10);
 }
 /* review-3: split list values on RAW commas before percent-decoding —
    "H%C3%B6v%C3%A9+Parfumeur%2C+Ltd." is one brand (Brand-page chip), while
@@ -712,8 +714,12 @@ function doSearch(reset){
   $('grid').classList.add('loading');
   $('grid').setAttribute('aria-busy', 'true');
   fetch('/api/search?' + params()).then(r => {
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    if(r.ok) return r.json();
+    /* review-8: show the API's 400 text (e.g. "mr=6 out of range 0-5")
+       in the summary instead of a bare "HTTP 400" */
+    return r.json().catch(() => ({})).then(d => {
+      throw new Error(d.error || ('HTTP ' + r.status));
+    });
   }).then(d => {
     if(seq !== searchSeq) return;
     if(d.error) throw new Error(d.error);
