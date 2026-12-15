@@ -424,8 +424,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   <main id="main">
     <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="statsRow" style="display:none"></div>
+    <div id="relaxUndo" style="display:none;margin:6px 0;font-size:12.5px;color:var(--muted)"></div>
     <div id="grid"></div>
-    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<span id="emptyDym"></span><br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button></div>
+    <div id="empty" style="display:none">No perfumes match — try fewer or broader filters.<span id="emptyDym"></span><br><button id="emptyReset" style="margin-top:12px;padding:7px 18px;border-radius:8px;border:1px solid var(--border);background:var(--panel2)">Reset all filters</button><div id="emptyRelax" style="display:none;margin-top:14px"></div></div>
     <div id="moreWrap"><button id="moreBtn" style="display:none">Show more</button></div>
   </main>
 </div>
@@ -443,6 +444,8 @@ const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers
            season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [], lastDidYouMean = [];
+/* review-8 feature: empty-result recovery — last applied relaxation + undo */
+let lastRelax = null, relaxKeep = false, relaxSeq = 0, lastRelaxOpts = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
   xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
@@ -699,6 +702,8 @@ let debTimer = null;
 function scheduleSearch(){ clearTimeout(debTimer); debTimer = setTimeout(() => doSearch(true), 350); }
 function doSearch(reset){
   if(reset){
+    if(!relaxKeep) lastRelax = null;   // review-8: the undo hint lives one search deep
+    relaxKeep = false;
     offset = 0;
     /* review-7: a filter change while "Show more" was pending left the
        button stuck on "Loading…" forever, and the auto relevance sort
@@ -800,6 +805,39 @@ function renderHead(){
   if(edym) edym.innerHTML = (total === 0 && lastDidYouMean.length)
     ? '<br>Did you mean: ' + lastDidYouMean.map(x => esc(x.brand + ' ' + x.name)).join(' · ')
     : '';
+  /* review-8 feature: empty results teach recovery — the three filters whose
+     removal would restore the most matches, with preview counts */
+  const erl = $('emptyRelax');
+  if(erl){
+    if(total === 0 && rows.length === 0){
+      const rq = ++relaxSeq, cp2 = new URLSearchParams(params());
+      cp2.delete('limit'); cp2.delete('offset');
+      fetch('/api/search_relax?' + cp2.toString()).then(r => r.ok ? r.json() : null).then(d => {
+        if(rq !== relaxSeq) return;
+        lastRelaxOpts = (d && d.relax) || [];
+        if(!lastRelaxOpts.length){ erl.style.display = 'none'; return; }
+        erl.innerHTML = '<div style="margin-bottom:6px">Removing one filter would restore matches:</div>' +
+          lastRelaxOpts.map(x => '<button class="chip" data-relax="' + esc(x.key) + '" title="Remove this filter and search again" style="margin:2px 4px 2px 0;cursor:pointer">' + esc(x.label) + ' · ' + fmt(x.n) + ' matches</button>').join('');
+        erl.style.display = '';
+      }).catch(() => { if(rq === relaxSeq) erl.style.display = 'none'; });
+    } else erl.style.display = 'none';
+  }
+  /* review-8 feature: one-click undo of the last relaxation */
+  const ru = $('relaxUndo');
+  if(ru){
+    if(lastRelax && total > 0){
+      ru.innerHTML = 'Relaxed ' + esc(lastRelax.label) + ' · <button id="ruBtn" style="cursor:pointer;border:1px solid var(--border);background:var(--panel2);border-radius:6px;padding:2px 8px">undo</button>';
+      $('ruBtn').onclick = () => {
+        const k = lastRelax.key;
+        if(k === 'ymin'){ F.ymin = lastRelax.old.ymin; F.ymax = lastRelax.old.ymax; }
+        else if(Array.isArray(F[k])) F[k] = lastRelax.old.slice();
+        else F[k] = lastRelax.old;
+        lastRelax = null;
+        syncHash(); doSearch(true);
+      };
+      ru.style.display = '';
+    } else ru.style.display = 'none';
+  }
 }
 function bar(lbl, v, max, tip){
   const pct = Math.max(0, Math.min(100, (v / max) * 100));
@@ -1167,6 +1205,22 @@ $('resetAll').onclick = () => {
   applyStateToUI(); syncHash(); doSearch(true);
 };
 $('emptyReset').onclick = () => $('resetAll').click();
+/* review-8 feature: relax a filter — drop it from F, syncHash keeps the URL
+   in step, doSearch re-runs; the old value is kept for the undo hint */
+function applyRelax(key){
+  if(key === 'ymin') lastRelax = {key, label: (lastRelaxOpts.find(x => x.key === key) || {}).label || 'year range', old: {ymin: F.ymin, ymax: F.ymax}};
+  else if(Array.isArray(F[key])) lastRelax = {key, label: (lastRelaxOpts.find(x => x.key === key) || {}).label || key, old: F[key].slice()};
+  else lastRelax = {key, label: (lastRelaxOpts.find(x => x.key === key) || {}).label || key, old: F[key]};
+  if(key === 'ymin'){ F.ymin = ''; F.ymax = ''; }
+  else if(Array.isArray(F[key])) F[key] = [];
+  else F[key] = '';
+  relaxKeep = true;
+  syncHash(); doSearch(true);
+}
+$('emptyRelax').addEventListener('click', e => {
+  const b = e.target.closest('button[data-relax]');
+  if(b) applyRelax(b.dataset.relax);
+});
 
 /* ---------- detail ---------- */
 function histBox(title, avg, hist, maxB, avgSuffix){
