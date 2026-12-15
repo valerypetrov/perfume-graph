@@ -287,18 +287,21 @@ svg text{fill:var(--muted);font-size:11px}
     if(pyr && (pyr.top || pyr.mid || pyr.base || pyr.flat)){
       $('pyrCard').style.display = 'block';
       /* review-7: each row links to Search filtered by note + position */
-      var rows = [['Top', pyr.top, 'top'], ['Heart', pyr.mid, 'heart'],
-                  ['Base', pyr.base, 'base'], ['Other', pyr.flat, 'other']];
-      var maxV = Math.max.apply(null, rows.map(function(r){ return r[1]; })) || 1;
+      var rows = [['Top', pyr.top, 'top', (d.pyrElig || {}).top],
+                  ['Heart', pyr.mid, 'heart', (d.pyrElig || {}).mid],
+                  ['Base', pyr.base, 'base', (d.pyrElig || {}).base],
+                  ['Other', pyr.flat, 'other', (d.pyrElig || {}).flat]];
+      var maxV = Math.max.apply(null, rows.map(function(r) { return r[1]; })) || 1;
       var nq = encodeURIComponent(d.name);
-      $('pyrBars').innerHTML = rows.map(function(r){
+      $('pyrBars').innerHTML = rows.map(function(r) {
         var pct = d.total ? (100 * r[1] / d.total) : 0;
         return '<div class="pyrRow"><a class="lbl pyrLbl" href="/search#/?notes=' + nq + '&pyr=' + r[2] +
                '" title="Search perfumes carrying ' + esc(d.name) + ' in the ' + r[0].toLowerCase() +
-               ' position">' + r[0] + '</a>' +
+               ' position — Search applies its default min votes; set it to 0 for every eligible release">' + r[0] + '</a>' +
                '<span class="track"><span class="fill" style="width:' +
                Math.max(pct > 0 ? 1 : 0, Math.round(100 * r[1] / maxV)) + '%"></span></span>' +
-               '<span class="val">' + r[1].toLocaleString() + ' · ' + pct.toFixed(1) + '%</span></div>';
+               '<span class="val">' + r[1].toLocaleString() + ' · ' + pct.toFixed(1) + '%' +
+               (r[3] != null ? ' · ' + r[3].toLocaleString() + ' eligible' : '') + '</span></div>';
       }).join('');
     }
     // alias chips -> /note/<alias>

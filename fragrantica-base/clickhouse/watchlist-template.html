@@ -114,7 +114,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 </nav>
 <header>
   <h1>⭐ Watchlist</h1>
-  <div class="sub">your private shortlist — stars, have/want/tried status and ratings live in this browser only (localStorage); nothing is uploaded</div>
+  <div class="sub">your private shortlist — list, stars, Have/Want/Tried status and ratings live in this browser only (localStorage). Requests that leave the page carry item IDs only (recommendations, feeds, catalog checks). A Share link carries IDs + stars/status (or IDs-only); a JSON export additionally carries ratings — exactly what a recipient will import</div>
 </header>
 <main>
   <div class="card">
@@ -133,7 +133,8 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       <span class="wltools">
         <button class="rm" id="wlExport" title="Download the list as JSON">⬇ Export</button>
         <button class="rm" id="wlImport" title="Merge a JSON export into this list">⬆ Import</button>
-        <button class="rm" id="wlShare" title="Copy a #ids= share link">🔗 Share</button>
+        <button class="rm" id="wlShare" title="Copy a #ids= share link (carries stars + status)">🔗 Share</button>
+        <button class="rm" id="wlShareIds" title="Copy a #ids= share link with bare IDs only — no stars or status">🔗 IDs only</button>
         <input type="file" id="wlFile" accept="application/json,.json" style="display:none">
       </span>
     </h2>
@@ -576,20 +577,24 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       mergeItems(arr, 'imported');
     }).catch(function(e){ $('addMsg').textContent = 'import failed: ' + e.message; });
   };
-  $('wlShare').onclick = function(){
+  $('wlShare').onclick = function(){ shareLink(true); };
+  $('wlShareIds').onclick = function(){ shareLink(false); };
+  function shareLink(withMeta){
     var list = load();
     if(!list.length){ $('addMsg').textContent = 'nothing to share yet'; return; }
     /* review-7: the link carried bare ids — stars/status died in transit;
        meta= ships them, and the no-clipboard fallback (plain HTTP) offers a
        selectable field instead of raw text in a status line */
     var meta = {};
-    list.forEach(function(it){
+    if(withMeta) list.forEach(function(it){
       var st = itemStatus(it);
       if(it.stars || st) meta[it.id] = [it.stars || 0, st || ''];
     });
     var url = location.origin + '/watchlist#ids=' + list.map(function(it){ return it.id; }).join(',') +
       (Object.keys(meta).length ? '&meta=' + encodeURIComponent(JSON.stringify(meta)) : '');
-    var msg = 'share link copied — opening it merges the list into another browser';
+    var msg = withMeta
+      ? 'share link copied — ids + stars/status; opening it merges the list into another browser'
+      : 'IDs-only link copied — the recipient imports bare ids (catalog fills names)';
     if(navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(url).then(function(){ $('addMsg').textContent = msg; },
         function(){ showUrlField(url); });

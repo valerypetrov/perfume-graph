@@ -2596,11 +2596,19 @@ def build_note_page(name):
             over.append({'brand': r['brand'], 'c': r['c'], 'n': bn, 'lift': round(lift, 2)})
     over.sort(key=lambda x: (-x['c'], -x['lift']))
     # pyramid position: perfumes listing the note in each field (exact name)
-    pyr = ch(f"SELECT countIf(arrayExists(x -> x = {h}, top_notes)) AS t,"
-             f" countIf(arrayExists(x -> x = {h}, middle_notes)) AS m,"
-             f" countIf(arrayExists(x -> x = {h}, base_notes)) AS b,"
-             f" countIf(arrayExists(x -> x = {h}, flat_notes)) AS f"
-             f" FROM fragrances")[0]
+    pyr = ch(f"""SELECT countIf(arrayExists(x -> x = {h}, top_notes)) AS t,"""
+             f""" countIf(arrayExists(x -> x = {h}, middle_notes)) AS m,"""
+             f""" countIf(arrayExists(x -> x = {h}, base_notes)) AS b,"""
+             f""" countIf(arrayExists(x -> x = {h}, flat_notes)) AS f"""
+             f""" FROM fragrances""")[0]
+    # review-8: rating-eligible counts (troll gate + flag filter — the same
+    # gates /api/search applies without q), so the page can show catalog AND eligible
+    g = f"{_TROLL_GATE} AND {_NOT_FLAGGED}"
+    pe = ch(f"""SELECT countIf(arrayExists(x -> x = {h}, top_notes) AND {g}) AS t,"""
+            f""" countIf(arrayExists(x -> x = {h}, middle_notes) AND {g}) AS m,"""
+            f""" countIf(arrayExists(x -> x = {h}, base_notes) AND {g}) AS b,"""
+            f""" countIf(arrayExists(x -> x = {h}, flat_notes) AND {g}) AS f"""
+            f""" FROM fragrances""")[0]
     # review-7 #8: "same note, other spelling" = the reviewed alias table;
     # the old stem/6-char-prefix heuristic listed unrelated notes (Vanilla ->
     # Vanilla Orchid) and missed the real ones (Mandarin -> Mandarin Orange)
@@ -2618,6 +2626,8 @@ def build_note_page(name):
             'pairs': pairs, 'overuse': over[:10],
             'pyramid': {'top': pyr['t'], 'mid': pyr['m'],
                         'base': pyr['b'], 'flat': pyr['f']},
+            'pyrElig': {'top': pe['t'], 'mid': pe['m'],
+                        'base': pe['b'], 'flat': pe['f']},
             'aliases': aliases[:8]}
 
 

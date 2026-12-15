@@ -109,6 +109,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 #cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:480px){#cmpTray .slot{max-width:42vw}}
 #cmpTray .slot .x{margin-left:6px;opacity:.6;cursor:pointer}
+/* review-8: tray removal/clear controls are real buttons — reset UA chrome */
+#cmpTray .slot .x,#cmpTray #cmpClr{background:none;border:none;color:inherit;font:inherit;padding:0 2px;line-height:1}
+#cmpTray #cmpClr{margin-left:4px;opacity:.7;cursor:pointer}
 #cmpTray .slot .x:hover{opacity:1;color:var(--bad)}
 #cmpGo{padding:5px 14px;border-radius:8px;border:1px solid var(--sel-border);background:var(--sel);color:var(--sel-text);font-weight:600;font-size:13px}
 #cmpGo:disabled{opacity:.45;cursor:default}
@@ -739,6 +742,9 @@ function renderHead(){
      brands were set) and lists the exclusion filters it used to drop */
   const named = (arr, word) => arr.length ? arr.slice(0, 2).join(', ') + (arr.length > 2 ? ' +' + (arr.length - 2) : '') + ' ' + word + (arr.length > 1 ? 's' : '') : '';
   if(F.notes.length) active.push(named(F.notes, 'note'));
+  /* review-8: the note page's position links (/search#/?notes=X&pyr=top) —
+     the summary used to drop the position, so "Top 910" landed as plain note hits */
+  if(F.pyr) active.push(F.pyr + ' notes');
   if(F.accords.length) active.push(named(F.accords, 'accord'));
   if(F.brands.length) active.push(named(F.brands, 'brand'));
   if(F.perfumers.length) active.push(named(F.perfumers, 'perfumer'));
@@ -1692,13 +1698,13 @@ function renderCmpTray(){
   t.style.display = 'flex';
   t.innerHTML = cmpState.ids.map(id =>
       '<span class="slot">' + esc(cmpState.labels[id] || ('perfume #' + id)) +
-      '<span class="x" data-id="' + id + '">✕</span></span>').join('') +
+      '<button class="x" data-id="' + id + '" aria-label="Remove from compare">✕</button></span>').join('') +
     '<button id="cmpGo"' + (cmpState.ids.length < 2 ? ' disabled' : '') + '>' +
     (cmpState.ids.length < 2 ? 'pick one more…' : '⚖ Compare') + '</button>' +
     (cmpState.ids.length === 2
       ? '<button id="cmpPath" title="Find how these two are connected in the community graph">🧭 Path</button>'
       : '') +
-    '<span id="cmpClr" title="Clear">✕</span>';
+    '<button id="cmpClr" title="Clear" aria-label="Clear the compare tray">✕</button>';
 }
 function fetchPerf(id){
   return fetch('/api/perfume?id=' + id).then(r => {
@@ -1768,9 +1774,9 @@ function openCmp(){
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if(e.target === ov) closeCmp(); });
     $('cmpClose').onclick = closeCmp;
-    focusEl($('cmpClose'));
   }
   ov.classList.add('open');
+  focusEl($('cmpClose'));   /* review-8: every open — this used to run only inside the creation branch */
   $('cmpBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">loading…</div>';
   Promise.all([fetchPerf(cmpState.ids[0]), fetchPerf(cmpState.ids[1])])
     .then(ps => renderCmp(ps[0], ps[1]))
