@@ -50,6 +50,10 @@ if command -v clickhouse-local >/dev/null 2>&1 \
    && ! (command -v clickhouse >/dev/null 2>&1 && clickhouse client --query "SELECT 1" >/dev/null 2>&1); then
   echo "== clickhouse-local (data dir: ./ch_data) =="
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
+  # review-9 P1-10: the local branch has no duplicate protection — truncate
+  # before insert so a rerun rebuilds ./ch_data instead of appending to it
+  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrances"
+  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrance_similar"
   clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
   # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
   # yearMin — NULL them after load (idempotent; no-op on clean data)
@@ -73,8 +77,12 @@ if command -v clickhouse-local >/dev/null 2>&1 \
 elif command -v clickhouse >/dev/null 2>&1; then
   echo "== clickhouse server (localhost:9000) =="
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
-  CNT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances" 2>/dev/null || echo 0)
-  CNT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar" 2>/dev/null || echo 0)
+  # review-9 P1-10: create the tables BEFORE counting so a fresh database is not
+  # mistaken for a count error; the counts then fail loudly (set -e) instead of
+  # silently reporting 0 and re-inserting over rows that are already there
+  clickhouse client --database fragrantica --multiquery < schema.sql
+  CNT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances")
+  CNT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar")
   # review-8 P1: check each base table separately — the old guard skipped BOTH
   # loads when fragrances alone had rows, stranding a partial load's missing
   # edges forever; an incomplete pair stops the import instead
@@ -96,9 +104,24 @@ elif command -v clickhouse >/dev/null 2>&1; then
     echo "Table fragrances already has $CNT_F rows — base import skipped (duplicate protection)."
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
   else
-    clickhouse client --database fragrantica --multiquery < schema.sql
+    # review-9 P1-10: schema.sql already ran above (idempotent CREATE IF NOT EXISTS)
     time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
     time    clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
+    # review-9 P1-10: a staged import must match the source — fewer rows than the
+    # input means a partial insert; duplicate (id, similar_id, kind) edges mean a
+    # corrupted load. Gate before anything publishes.
+    EXP_F=$(wc -l < fragrances.jsonl | tr -d '[:space:]')
+    EXP_S=$(wc -l < similar.jsonl | tr -d '[:space:]')
+    GOT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances")
+    GOT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar")
+    DUP_S=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar")
+    if [ "$GOT_F" -lt "$EXP_F" ] || [ "$GOT_S" -lt "$EXP_S" ] || [ "$DUP_S" != "0" ]; then
+      mkdir -p pack
+      printf 'refusing: staged import mismatch — fragrances %s/%s, similar %s/%s (dup edges %s)\n' \
+        "$GOT_F" "$EXP_F" "$GOT_S" "$EXP_S" "$DUP_S" > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: staged import does not match input files — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    fi
     clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
     clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
   fi
@@ -117,6 +140,15 @@ elif command -v clickhouse >/dev/null 2>&1; then
   else
     echo "  skipped: ../download/perfumes.jsonl not found"
     MISSING_INPUTS="$MISSING_INPUTS ../download/perfumes.jsonl"
+  fi
+  # review-9 P1-11: a missing required input must abort BEFORE snapshot capture,
+  # pack publication and refresh — publishing a catalog without opinions serves
+  # inconsistent Most-loved searches (the old code only exited after publishing)
+  if [ -n "$MISSING_INPUTS" ]; then
+    mkdir -p pack
+    printf 'derived imports incomplete — missing:%s\n' "$MISSING_INPUTS" > pack/DERIVED_INCOMPLETE
+    echo "== DERIVED IMPORTS INCOMPLETE — missing:$MISSING_INPUTS — aborting before publication" >&2
+    exit 2
   fi
   echo "== pipeline: build scent families =="
   python3 build_families.py
