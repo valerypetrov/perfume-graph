@@ -14,12 +14,14 @@ content gets a NEW name instead of rewriting an immutable one. Prune drops
 files the current manifest does not reference. Run from import.sh after
 capture_snapshot.sql, with ClickHouse up.
 """
+import fcntl
 import glob
 import gzip
 import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -33,10 +35,21 @@ def write_if_changed(path, raw):
         with open(path, 'rb') as f:
             if hashlib.sha256(f.read()).hexdigest() == digest:
                 return False, digest
-    tmp = path + '.tmp'
-    with open(tmp, 'wb') as f:
-        f.write(raw)
-    os.replace(tmp, path)
+    # review-9 P2-32: unique temp file — a fixed '<path>.tmp' let a concurrent
+    # writer (or --prune-only) interleave and publish a half-written blob
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or '.',
+                               prefix=os.path.basename(path) + '.tmp.')
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return True, digest
 
 
@@ -52,10 +65,20 @@ def _load_json(path):
 
 
 def _write_json(path, obj):
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(obj, f)
-    os.replace(tmp, path)
+    # review-9 P2-32: unique temp file (see write_if_changed)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or '.',
+                               prefix=os.path.basename(path) + '.tmp.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(obj, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _stamp_superseded(old_manifest, new_files):
@@ -127,6 +150,16 @@ def _validate(force_raw):
     # has similarity and note edges; a build that lost them must not publish
     if not payload['edges']:
         return 'force payload has no similarity edges (empty primary edges)'
+    # review-9 P2-32: edge endpoints are indices into nodes — an out-of-range
+    # index would attach a vote to the wrong perfume client-side (cf. P1-5)
+    _nn = len(payload['nodes'])
+    for _e in payload['edges']:
+        if not (isinstance(_e, (list, tuple)) and len(_e) >= 2):
+            return 'force edge is not a [a, b, ...] pair: %r' % (_e,)
+        _a, _b = _e[0], _e[1]
+        if not (isinstance(_a, int) and isinstance(_b, int)
+                and 0 <= _a < _nn and 0 <= _b < _nn):
+            return 'force edge index out of range (nodes=%d): %r' % (_nn, _e)
     if not isinstance(payload.get('edgesNote'), list) or not payload['edgesNote']:
         return 'force payload has no note edges'
     if not payload.get('built'):
@@ -141,8 +174,31 @@ def _validate(force_raw):
     return None
 
 
+def _validate_cloud_plain(data):
+    """review-9 P2-32: the cloud blob is [4-byte LE header length][header JSON]
+    [binary body]; validate the framing + header so a truncated build cannot
+    publish. Returns an error string, or None when the framing is sound."""
+    if len(data) < 4:
+        return 'cloud blob too short for a header'
+    hlen = int.from_bytes(data[:4], 'little')
+    if hlen <= 0 or 4 + hlen > len(data):
+        return 'cloud header length out of range: %d (blob %d bytes)' % (hlen, len(data))
+    try:
+        header = json.loads(data[4:4 + hlen].decode('utf-8'))
+    except Exception as e:
+        return 'cloud header is not valid JSON: %s' % e
+    if not isinstance(header, dict) or not isinstance(header.get('n'), int) or header['n'] < 0:
+        return 'cloud header has no valid point count (n)'
+    return None
+
+
 def main():
     os.makedirs(PACK, exist_ok=True)
+    # review-9 P2-32: serialize publish and prune — a concurrent writer, or a
+    # prune racing a publish, shared the pack dir and fixed tmp names; the flock
+    # is held until the process exits (this script exits right after main)
+    _lock_f = open(os.path.join(PACK, '.publish.lock'), 'w')
+    fcntl.flock(_lock_f, fcntl.LOCK_EX)
     if '--prune-only' in sys.argv[1:]:
         # review-7 #3: import.sh runs this AFTER the refresh — cleanup only,
         # never builds or publishes
@@ -165,12 +221,30 @@ def main():
         # cloud first: the force payload's cloudUrl must name the content-hashed
         # cloud file (review-4 #1), so the hash has to exist before force is built
         _etag, cloud_raw = gs.get_cloud_gz()   # the exact bytes /api/cloud serves
-        framed_len = len(gzip.decompress(cloud_raw))
+        # review-9 P2-32: validate the cloud framing, not just its length — a
+        # truncated or corrupt blob must not publish
+        try:
+            cloud_plain = gzip.decompress(cloud_raw)
+        except Exception as e:
+            print('pack: CLOUD DOES NOT DECOMPRESS (%s) — keeping the last published pack' % e)
+            return 1
+        cerr = _validate_cloud_plain(cloud_plain)
+        if cerr:
+            print('pack: CLOUD VALIDATION FAILED (%s) — keeping the last published pack' % cerr)
+            return 1
+        framed_len = len(cloud_plain)
         cloud_name = 'cloud-%s-%s.bin.gz' % (snap,
                                              hashlib.sha256(cloud_raw).hexdigest()[:12])
         # identical recipes to the server's live builders => byte-identical blobs
         # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
         force_payload = gs.build_force()
+        # review-9 P2-32: reject a mixed-revision build — the pack records one
+        # snapshot tag but build_force() re-queried the DB; if the snapshot moved
+        # in between, the force data belongs to a different revision
+        if force_payload.get('built') != snap:
+            print('pack: MIXED REVISION (manifest %s != force built %s) — keeping the last published pack'
+                  % (snap, force_payload.get('built')))
+            return 1
         force_payload['cloudUrl'] = '/static/' + cloud_name
         force_raw = json.dumps(force_payload, ensure_ascii=False,
                                separators=(',', ':')).encode('utf-8')
