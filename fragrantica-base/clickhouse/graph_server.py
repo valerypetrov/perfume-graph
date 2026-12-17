@@ -3307,7 +3307,10 @@ def build_note_trend(notes):
     tot = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
              " WHERE year IS NOT NULL AND year >= 1900"
              f" AND notEmpty({_NOTE_ARR}) GROUP BY d ORDER BY d")
-    return {'notes': lowered, 'series': series, 'display': display,
+    # review-9 P2-25: deterministic note order — the cache key sorts the raw
+    # notes, so the response must not depend on request order or ["a","b"]
+    # and ["b","a"] would share an entry with mismatched output
+    return {'notes': sorted(lowered), 'series': series, 'display': display,
             'elig': elig,
             'totals': {str(r['d']): r['n'] for r in tot}}
 
@@ -3752,7 +3755,9 @@ def _bounded(key, ttl, fn):
 
 
 def get_suggest(t, q):
-    return _bounded('s:%s:%s' % (t, q.lower()), TTL, lambda: build_suggest(t, q))
+    # review-9 P2-25: key off the folded query the builder actually matches on —
+    # q.lower() kept accent/case variants as separate cache entries
+    return _bounded('s:%s:%s' % (t, _fold(q[:40])), TTL, lambda: build_suggest(t, q))
 
 
 def get_perfume(pid):
@@ -4176,8 +4181,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 genders = (qs.get('genders') or [''])[0][:60]
                 dirs = (qs.get('dirs') or [''])[0][:120]
+                # review-9 P2-25: structured cache key — ':'-joined fields collided
+                # when genders/dirs themselves contained a colon
+                _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs])
                 self._send(200, json.dumps(
-                    _bounded('wt:%s:%s:%s:%s' % (season, daypart, genders, dirs), TTL,
+                    _bounded(_wt_key, TTL,
                              lambda: build_wear_today(season, daypart, genders, dirs)),
                     ensure_ascii=False))
             elif path == '/api/desc':
