@@ -123,6 +123,7 @@ _CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
                 '/api/note_shifts', '/api/compare_houses',
                 '/api/opinion_phrases', '/api/wear_today', '/api/brand',
                 '/api/perfumer', '/api/neighbors', '/api/similar_batch',
+                '/api/perfume_batch',
                 '/api/search_relax', '/api/collection_history',
                 '/api/similar_ex',
                 '/api/lookup', '/api/notes', '/api/note',
@@ -993,6 +994,21 @@ def get_similar_batch(ids):
         for item in lst:
             item.extend(names.get(item[0], ['?', '?']))
     return out
+
+def get_perfume_batch(ids):
+    """Feature #3 (Claude review): one PK lookup for many ids — the watchlist
+    used to fire a full /api/perfume dossier (~8 queries incl. layering) per
+    item, so 500 items meant 500 requests. Returns the TOP_COLS fields the
+    watchlist reads (refreshRatings: rating/year; catalog check: brand/name/
+    year/rating + existence) keyed by id, plus the ids the catalog lacks."""
+    if not ids:
+        return {'items': {}, 'missing': []}
+    idlist = ','.join(ids)   # route pre-validated every id with _dig()
+    items = {}
+    for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
+        items[r['id']] = r
+    missing = [int(i) for i in ids if int(i) not in items]
+    return {'items': items, 'missing': missing}
 
 
 def lookup_perfume(q):
@@ -4291,6 +4307,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         self._send(200, json.dumps(d, ensure_ascii=False))
+            elif path == '/api/perfume_batch':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = (qs.get('ids') or [''])[0].split(',')
+                valid, _seen = [], set()
+                for x in ids:
+                    x = x.strip()
+                    if _dig(x) and x not in _seen:
+                        _seen.add(x)
+                        valid.append(x)
+                if qs.get('ids') is not None and not valid:
+                    # review-7 (same as similar_batch): ?ids=abc must not 200 {}
+                    self._send(400, json.dumps(
+                        {'error': 'ids must be comma-separated perfume ids'}))
+                    return
+                if len(valid) > 1000:
+                    valid = valid[:1000]   # watchlist holds ≤500; headroom for share links
+                key = 'pb:' + hashlib.sha1(','.join(
+                    sorted(valid)).encode()).hexdigest()[:16]
+                self._send(200, json.dumps(
+                    _bounded(key, TTL, lambda: get_perfume_batch(valid)),
+                    ensure_ascii=False))
             elif path == '/api/similar_ex':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 pid = (qs.get('anchor') or [''])[0]

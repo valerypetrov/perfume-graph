@@ -526,27 +526,35 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   });
 
   /* review-3: ratings were frozen at add time — refresh them from the API in
-     the background and patch only the rating cells (no re-render, no flash) */
+     the background and patch only the rating cells (no re-render, no flash).
+     Feature #3: one batched request for the whole list instead of one
+     dossier fetch per item. */
   function refreshRatings(list){
-    list.forEach(function(it){
-      fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
-        var p = d && d.p;
-        if(!p) return;
-        var cur = load(), cur0 = null;
-        cur.forEach(function(x){ if(x.id === it.id){ cur0 = x;
-          if(p.rating != null) x.rating = p.rating;
-          if(p.year != null) x.year = p.year; } });
-        if(!cur0) return;
-        save(cur, true);   // review-9 P2-30: rating/year are display metadata, not feed inputs
-        var row = document.querySelector('tr[data-row="' + it.id + '"]');
-        if(!row) return;
-        var cells = row.querySelectorAll('td.num');
-        if(cells[0]) cells[0].textContent = (cur0.year || '–');
-        if(cells[1]) cells[1].textContent = cur0.rating != null ? Number(cur0.rating).toFixed(2) : '–';
-        var pb = row.querySelector('.pbrand');
-        if(pb) pb.textContent = (cur0.brand || '') + (cur0.rating != null ? ' · ' + Number(cur0.rating).toFixed(2) : '');
+    if(!list.length) return;
+    var ids = list.map(function(it){ return it.id; }).join(',');
+    fetch('/api/perfume_batch?ids=' + encodeURIComponent(ids))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var got = d.items || {};
+        var cur = load(), changed = false;
+        list.forEach(function(it){
+          var p = got[it.id];
+          if(!p) return;
+          var cur0 = null;
+          cur.forEach(function(x){ if(x.id === it.id){ cur0 = x; changed = true;
+            if(p.rating != null) x.rating = p.rating;
+            if(p.year != null) x.year = p.year; } });
+          if(!cur0) return;
+          var row = document.querySelector('tr[data-row="' + it.id + '"]');
+          if(!row) return;
+          var cells = row.querySelectorAll('td.num');
+          if(cells[0]) cells[0].textContent = (cur0.year || '–');
+          if(cells[1]) cells[1].textContent = cur0.rating != null ? Number(cur0.rating).toFixed(2) : '–';
+          var pb = row.querySelector('.pbrand');
+          if(pb) pb.textContent = (cur0.brand || '') + (cur0.rating != null ? ' · ' + Number(cur0.rating).toFixed(2) : '');
+        });
+        if(changed) save(cur, true);   // review-9 P2-30: rating/year are display metadata, not feed inputs
       }).catch(function(){});
-    });
   }
 
   var _addReq = 0;   /* stale-response guard: only the latest lookup paints */
@@ -652,36 +660,46 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       }
       buildForYou(load()); buildDiff(load());
     }
-    /* review-8: 'missing' = the catalog answered (404 / no data); anything
-       else (network throw, 5xx) is 'failed' and stays retryable */
-    function checkOne(it){
-      return fetch('/api/perfume?id=' + it.id)
-        .then(function(r){ if(r.status === 404) throw {m: 1}; if(!r.ok) throw {m: 0}; return r.json(); })
+    /* review-8: 'missing' = the catalog answered (id listed in the batch's
+       missing set); anything else (network throw, 5xx) is 'failed' and stays
+       retryable. Feature #3: one batched PK lookup for the whole set instead
+       of a dossier fetch per item. */
+    function catalogCheck(items, resolve){
+      if(!items.length) return Promise.resolve();
+      var ids = items.map(function(x){ return x.id; }).join(',');
+      return fetch('/api/perfume_batch?ids=' + encodeURIComponent(ids))
+        .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function(d){
-          var p = d && d.p;
-          if(!p) throw {m: 1};
-          list.forEach(function(x){ if(x.id === it.id){
-            x.brand = p.brand || x.brand; x.name = p.name || x.name;
-            x.year = x.year || p.year || null;
-            if(x.rating == null && p.rating != null) x.rating = p.rating; } });
-          return 'ok';
+          var got = d.items || {}, miss = {};
+          (d.missing || []).forEach(function(id){ miss[id] = 1; });
+          items.forEach(function(it){
+            var p = got[it.id];
+            if(p){
+              list.forEach(function(x){ if(x.id === it.id){
+                x.brand = p.brand || x.brand; x.name = p.name || x.name;
+                x.year = x.year || p.year || null;
+                if(x.rating == null && p.rating != null) x.rating = p.rating; } });
+              resolve(it, 'ok');
+            } else if(miss[it.id]){
+              resolve(it, 'missing');
+            } else {
+              resolve(it, 'failed');   // neither returned nor listed missing
+            }
+          });
         })
-        .catch(function(e){ return (e && e.m) ? 'missing' : 'failed'; });
+        .catch(function(){ items.forEach(function(it){ resolve(it, 'failed'); }); });
     }
     function retryFailed(){
       var pend = list.filter(function(x){ return failedIds.indexOf(x.id) >= 0 && !x.__drop; });
       if(!pend.length) return;
       $('addMsg').textContent = srcLabel + ' re-checking ' + pend.length + ' item(s)…';
-      var doneR = 0, missR = 0, stillFail = [];
-      pend.forEach(function(it){
-        checkOne(it).then(function(res){
-          if(res === 'missing'){ missR++; list.forEach(function(x){ if(x.id === it.id) x.__drop = true; }); }
-          else if(res === 'failed'){ stillFail.push(it.id); }
-        }).then(function(){
-          if(++doneR !== pend.length) return;
-          failedIds = stillFail;
-          persist(); finishMsg(dropped + missR, stillFail.length);
-        });
+      var missR = 0, stillFail = [];
+      catalogCheck(pend, function(it, res){
+        if(res === 'missing'){ missR++; list.forEach(function(x){ if(x.id === it.id) x.__drop = true; }); }
+        else if(res === 'failed'){ stillFail.push(it.id); }
+      }).then(function(){
+        failedIds = stillFail;
+        persist(); finishMsg(dropped + missR, stillFail.length);
       });
     }
     /* review-7: persist onto the LATEST list — the captured `list` is stale
@@ -696,22 +714,19 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       save(cur); render();
     }
     if(!need.length){ persist(); finishMsg(0); return; }
-    var doneN = 0, dropped = 0, failedIds = [];
+    var dropped = 0, failedIds = [];
     $('addMsg').textContent = srcLabel + ' ' + added + ' item(s) — checking the catalog…';
-    need.forEach(function(it){
-      checkOne(it).then(function(res){
-        if(res === 'missing'){
-          /* review-3: an id that resolves to nothing (bad share link, deleted
-             perfume) counts as unavailable and stays out of the merge */
-          dropped++;
-          list.forEach(function(x){ if(x.id === it.id) x.__drop = true; });
-        }
-        /* 'failed' stays in the list (persisted) and rides the Retry button */
-        else if(res === 'failed'){ failedIds.push(it.id); }
-      }).then(function(){
-        if(++doneN !== need.length) return;
-        persist(); finishMsg(dropped, failedIds.length);
-      });
+    catalogCheck(need, function(it, res){
+      if(res === 'missing'){
+        /* review-3: an id that resolves to nothing (bad share link, deleted
+           perfume) counts as unavailable and stays out of the merge */
+        dropped++;
+        list.forEach(function(x){ if(x.id === it.id) x.__drop = true; });
+      }
+      /* 'failed' stays in the list (persisted) and rides the Retry button */
+      else if(res === 'failed'){ failedIds.push(it.id); }
+    }).then(function(){
+      persist(); finishMsg(dropped, failedIds.length);
     });
   }
   $('wlExport').onclick = function(){
