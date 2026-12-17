@@ -2093,10 +2093,14 @@ def build_suggest(t, q):
         rxn = "replaceRegexpAll(" + nko + ", '[^0-9a-zа-яё]+', '')"
         conds = ' AND '.join("positionCaseInsensitiveUTF8(%s, %s) > 0" % (lk, _hl(x))
                              for x in toks)
+        # Claude review P2 #13: carry the group's top-voted id — the client
+        # focuses by id (the "Brand — Name" display string can re-match a
+        # different release through /api/lookup)
         tpl = ("SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
                " min(if(" + rxn + " = " + qnh + ", 0, if(" + rx + " = " + qnh + ", 0, 1))) AS exact,"
                " min(positionCaseInsensitiveUTF8(" + rx + ", " + qnh + ")) AS pos,"
-               " max(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v"
+               " max(ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS v,"
+               " argMax(id, ifNull(have,0)+ifNull(had,0)+ifNull(want,0)) AS pid"
                " FROM fragrances WHERE " + conds +
                " GROUP BY n ORDER BY exact ASC, pos ASC, v DESC LIMIT 8")
     else:

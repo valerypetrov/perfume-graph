@@ -563,10 +563,16 @@ function syncHash(){
     }
     const def = DEFAULTS[k] || '';
     const sv = v == null ? '' : String(v);
+    /* Claude review P2 #18: sort must not ride the generic write — the AUTO
+       'best' (query links rank by relevance) would be persisted and readParams
+       would mark it user-chosen, sticking Best match after the query was
+       cleared. review-5 preserved: an explicit pick survives a reload even
+       when it equals the default. */
+    if(k === 'sort'){
+      if(F.sortUser && sv) p.set(HASH_KEYS[k], sv);
+      continue;
+    }
     if(sv && sv !== def) p.set(HASH_KEYS[k], sv);
-    /* review-5: an explicit sort pick must survive a reload even when it
-       equals the default — without this "Top rated" came back as Best match */
-    else if(k === 'sort' && F.sortUser && sv) p.set(HASH_KEYS[k], sv);
     else if(k === 'mv' && sv === '') p.set('mv', '0'); /* review-3: cleared min-votes must survive a reload */
   }
   const h = '#/?' + p.toString();
@@ -1488,7 +1494,9 @@ function renderDetail(d){
     const dw = $('dWatch');
     if(!dw) return;
     const KEY = 'pgWatchlist';
-    const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
+    /* Claude review P2 #24: valid JSON that is not an array (hand-edited
+       storage) crashed .some/.filter — treat it as empty */
+    const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
     const paint = () => {
       const on = read().some(it => it.id === p.id);
       dw.textContent = on ? '★' : '☆';
@@ -1631,8 +1639,11 @@ function closeDetail(){
     noReopenTo = prevFilterHash || (location.pathname + location.search);
     prevFilterHash = '';
     try{ history.go(-n); }catch(e){}
-  }else if(location.hash.indexOf('#/p/') === 0){
-    // Deep link with nothing of ours to pop: swap the entry in place.
+  }else if(hashDetailId() != null){
+    /* Claude review P2 #19: the C1 query form #/?p=<id> (what 🔗 copies)
+       matched nothing here and stuck in the URL after closing —
+       hashDetailId() parses both deep-link forms. Deep link with nothing of
+       ours to pop: swap the entry in place. */
     const restore = prevFilterHash || (location.pathname + location.search);
     prevFilterHash = ''; noReopen = null;
     try{ history.replaceState({}, '', restore); }catch(e){}
@@ -1692,8 +1703,10 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- perfumer profile ---------- */
+let pfSeq = 0;   /* Claude review P2 #24: only the latest open paints */
 function openPerfumer(name){
   saveFocus();
+  const myPf = ++pfSeq;
   let ov = $('pfOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'pfOverlay';
@@ -1707,6 +1720,7 @@ function openPerfumer(name){
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(d => {
+    if(myPf !== pfSeq) return;   // a newer open replaced this panel
     if(d.error) throw new Error(d.error);
     const s = d.stats || {};
     $('pfBox').innerHTML =
@@ -1733,16 +1747,19 @@ function openPerfumer(name){
     $('pfBox').querySelectorAll('.pfRow').forEach(el =>
       el.onclick = () => { closePerfumer(); openDetail(+el.dataset.id); });
   }).catch(e => {
+    if(myPf !== pfSeq) return;
     $('pfBox').innerHTML = '<p style="color:var(--muted)">Could not load profile: ' + esc(e.message || e) + '</p>' +
       '<button id="pfClose" style="margin-top:10px">✕ close</button>';
     const b = $('pfClose'); if(b){ b.onclick = closePerfumer; focusEl(b); }
   });
 }
-function closePerfumer(){ restoreFocus(); const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
+function closePerfumer(){ pfSeq++; restoreFocus(); const ov = $('pfOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- brand / house dossier (F6) ---------- */
+let brSeq = 0;   /* Claude review P2 #24: only the latest open paints */
 function openBrand(name){
   saveFocus();
+  const myBr = ++brSeq;
   let ov = $('brOverlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'brOverlay';
@@ -1760,6 +1777,7 @@ function openBrand(name){
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(d => {
+    if(myBr !== brSeq) return;   // a newer open replaced this panel
     if(d.error) throw new Error(d.error);
     const s = d.stats || {};
     if(!s.n) throw new Error('brand not found');
@@ -1789,12 +1807,13 @@ function openBrand(name){
     $('brBox').querySelectorAll('[data-pf]').forEach(el =>
       el.onclick = () => { closeBrand(); openPerfumer(el.dataset.pf); });
   }).catch(e => {
+    if(myBr !== brSeq) return;
     $('brBox').innerHTML = '<p style="color:var(--muted)">Could not load dossier: ' + esc(e.message || e) + '</p>' +
       '<button id="brClose" style="margin-top:10px">✕ close</button>';
     const b = $('brClose'); if(b) b.onclick = closeBrand;
   });
 }
-function closeBrand(){ restoreFocus(); const ov = $('brOverlay'); if(ov) ov.style.display = 'none'; }
+function closeBrand(){ brSeq++; restoreFocus(); const ov = $('brOverlay'); if(ov) ov.style.display = 'none'; }
 
 /* ---------- compare mode (C7) ---------- */
 const cmpState = { ids: [], labels: {} };
@@ -2311,7 +2330,8 @@ window.addEventListener('hashchange', () => {
   const KEY = 'pgSavedSearches';
   const pop = $('savedPop'), btn = $('savedBtn');
   if(!pop || !btn) return;
-  const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
+  /* Claude review P2 #24: valid JSON that is not an array — treat as empty */
+  const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
   // review-9 P2-31: the textContent serializer leaves double quotes unescaped,
   // so a label carrying a quote could break out of a quoted title attribute

@@ -201,6 +201,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      clearing it left "Have" behind on reload */
   try{
     var _mig = JSON.parse(localStorage.getItem(KEY) || '[]'), _migDirty = false;
+    /* Claude review P2 #24: valid JSON that is not an array used to throw
+       into the catch and leave the garbage in place — reset it so the page
+       starts clean instead of every reader guarding forever */
+    if(!Array.isArray(_mig)){ _mig = []; _migDirty = true; }
     _mig.forEach(function(it){
       if(it && it.status == null){
         it.status = it.want ? 'want' : ((it.stars || 0) > 0 ? 'have' : '');
@@ -222,7 +226,8 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   /* review-9 P1-1: the imported JSON year was rendered raw — a crafted export
      could carry markup that persists in localStorage and executes on render */
   function safeYear(v){ var y = parseInt(v, 10); return (y >= 1700 && y <= 2200) ? y : null; }   // review-9 P2-12: import pipeline floor is 1700 (catalog has e.g. 4711 / 1792)
-  function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
+  /* Claude review P2 #24: valid JSON that is not an array — treat as empty */
+  function load(){ try{ var v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
   // review-9 P2-30: noRev keeps background metadata refreshes from bumping
   // _shelfRev — that revision owns the feed/for-you builds, and invalidating an
   // in-flight build without restarting it left the card stuck on "loading…"
@@ -498,7 +503,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       }, 'status');
       return;
     }
-    if(t.classList.contains('rm')){
+    if(t.classList.contains('rm') && t.dataset.id){
+      /* Claude review P2 #21: the toolbar buttons (Export/Import/Share) also
+         carry class="rm" for their styling — without data-id they are not
+         Remove buttons, and the branch below ran with a NaN id */
       var idRm = parseInt(t.dataset.id, 10);
       save(load().filter(function(it){ return it.id !== idRm; }));
       render();
@@ -543,13 +551,20 @@ padding:2px 8px;cursor:pointer;font-size:12px}
           var cur0 = null;
           cur.forEach(function(x){ if(x.id === it.id){ cur0 = x; changed = true;
             if(p.rating != null) x.rating = p.rating;
-            if(p.year != null) x.year = p.year; } });
+            if(p.year != null) x.year = p.year;
+            /* Claude review P2 #23: nameless items (failed-lookup imports
+               that later resolved) heal here too — metadata fill only,
+               stars/status are ownership and never touched */
+            if(p.brand && !x.brand) x.brand = p.brand;
+            if(p.name && !x.name) x.name = p.name; } });
           if(!cur0) return;
           var row = document.querySelector('tr[data-row="' + it.id + '"]');
           if(!row) return;
           var cells = row.querySelectorAll('td.num');
           if(cells[0]) cells[0].textContent = (cur0.year || '–');
           if(cells[1]) cells[1].textContent = cur0.rating != null ? Number(cur0.rating).toFixed(2) : '–';
+          var pn = row.querySelector('.pname a');
+          if(pn && cur0.name) pn.textContent = cur0.name;
           var pb = row.querySelector('.pbrand');
           if(pb) pb.textContent = (cur0.brand || '') + (cur0.rating != null ? ' · ' + Number(cur0.rating).toFixed(2) : '');
         });
@@ -710,7 +725,20 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       cur.forEach(function(x){ curIds[x.id] = 1; });
       list.forEach(function(x){ if(x.__drop) dropped[x.id] = 1; });
       cur = cur.filter(function(x){ return !dropped[x.id]; });
-      list.forEach(function(x){ if(!x.__drop && !curIds[x.id] && !startIds[x.id]) cur.unshift(x); });
+      /* Claude review P2 #23: ids already stored keep their stars/status
+         (ownership) but receive metadata resolved after the fact — a retried
+         import used to stay nameless forever because this only unshifted
+         never-seen ids */
+      var curById = {}; cur.forEach(function(x){ curById[x.id] = x; });
+      list.forEach(function(x){
+        if(x.__drop) return;
+        var cx = curById[x.id];
+        if(cx){
+          if(x.brand && !cx.brand) cx.brand = x.brand;
+          if(x.name && !cx.name) cx.name = x.name;
+          if(x.year != null && cx.year == null) cx.year = x.year;
+        } else if(!startIds[x.id]) cur.unshift(x);
+      });
       save(cur); render();
     }
     if(!need.length){ persist(); finishMsg(0); return; }
@@ -837,7 +865,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      hidden until a second snapshot exists (the endpoint reports ready=false) */
   function buildDiff(list){
     fetch('/api/snapshot_diff').then(function(r){ return r.json(); }).then(function(d){
-      if(!d || !list.length) return;
+      /* Claude review P2 #22: an emptied shelf must HIDE the card — the old
+         early return left the last diff on screen forever */
+      if(!list.length){ $('diffCard').style.display = 'none'; return; }
+      if(!d) return;
       if(!d.ready){
         /* review-4 #7: say WHY the diff is empty instead of hiding the card */
         $('diffCard').style.display = 'block';

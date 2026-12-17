@@ -199,7 +199,12 @@ td.num{text-align:right}
       /* review-5 :59 — numeric types survive the export: a numeric -7 hit
          the formula guard below and was written as the string '-7 */
       if(typeof v === 'number') return String(v);
-      var s = String(v);
+      /* Claude review P2 #20: Map columns serialize as JSON, not
+         "[object Object]" — the quoting below handles the embedded quotes */
+      var s;
+      if(typeof v === 'object'){
+        try{ s = JSON.stringify(v); }catch(e){ s = String(v); }
+      } else s = String(v);
       // review-3: formula-leading cells (=, +, -, @) were written raw — prefix
       // ' like /api/export.csv so spreadsheets treat them as text
       if('=+-@'.indexOf(s[0]) >= 0) s = "'" + s;
@@ -255,7 +260,8 @@ td.num{text-align:right}
 
   // review-3 feature 9: query history — last 20 runs, this browser only
   var HIST_KEY = 'pgQueryHistory';
-  function histLoad(){ try{ return JSON.parse(localStorage.getItem(HIST_KEY)) || []; }catch(e){ return []; } }
+  /* Claude review P2 #24: valid JSON that is not an array — treat as empty */
+  function histLoad(){ try{ var v = JSON.parse(localStorage.getItem(HIST_KEY)); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
   function histPush(sql, ms, rows){
     var h = histLoad().filter(function(x){ return x && x.sql !== sql; });
     h.unshift({sql: sql, ms: ms, rows: rows, ts: Date.now()});
@@ -311,7 +317,14 @@ td.num{text-align:right}
       r.forEach(function(v){
         var td = document.createElement('td');
         if (v === null || v === undefined){ td.textContent = 'NULL'; td.style.color = 'var(--muted)'; }
-        else { td.textContent = String(v); if (typeof v === 'number') td.className = 'num'; }
+        else {
+          /* Claude review P2 #20: Map columns (seasons, *_hist) arrive as
+             objects — String(v) rendered "[object Object]" */
+          if (typeof v === 'object'){
+            try{ td.textContent = JSON.stringify(v); }catch(e){ td.textContent = String(v); }
+          } else td.textContent = String(v);
+          if (typeof v === 'number') td.className = 'num';
+        }
         tr2.appendChild(td);
       });
       tbody.appendChild(tr2);
