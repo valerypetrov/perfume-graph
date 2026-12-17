@@ -687,6 +687,11 @@ function srcAdj(){ return state.dyn ? state.dyn.adj : baseAdj(); }
 const ACCORD_ORDER = DATA.accordOrder || [];
 const ACCORD_COLOR = {};
 ACCORD_ORDER.forEach((a, i) => { ACCORD_COLOR[a] = `hsl(${(i*137.508)%360},58%,62%)`; });
+// cycle-3 P2-6: the cloud ships its own accord dictionary (CLOUD.accordOrder) —
+// colour/name cloud indices from the PAYLOAD's list, never the page's (possibly
+// stale) ACCORD_ORDER, so a newer cloud can't be mislabelled by an older page
+const cloudAccordColor = x => (x >= 0 && x < 255) ? `hsl(${(x*137.508)%360},58%,62%)` : C_NA;
+const cloudAccordName = x => { const ao = (CLOUD && CLOUD.accordOrder) || ACCORD_ORDER; return ao[x] || ''; };
 const domAccord = p => (p.acc ? String(p.acc).split(',')[0].trim() : '');
 const eraOf = p => !p.year ? '—' : (p.year < 1900 ? 'pre-1900' : (Math.floor(p.year/10)*10)+'s');
 const ERAS = [...new Set(PERF.map(eraOf))].sort();
@@ -912,7 +917,7 @@ function buildLegendCloud(){
     const ac = {};
     for(let i = 0; i < CLOUD.n; i++){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) ac[x] = (ac[x]||0)+1; }
     Object.entries(ac).sort((a,b) => b[1]-a[1]).slice(0,14).forEach(([x,c]) => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[ACCORD_ORDER[x]]||C_NA}"></span>${cEsc(ACCORD_ORDER[x])} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${cloudAccordColor(x)}"></span>${cEsc(cloudAccordName(x))} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
     });
     html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>rare / no data</div>`);
   } else {
@@ -1135,7 +1140,11 @@ function draw(){
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
   // review-3 feature 6: radial Wilson lens replaces the normal render while on
-  if(lensOn && lensData && state.view === 'graph'){ drawLens(); ctx.restore(); return; }
+  if(lensOn && lensData && state.view === 'graph'){
+    // review-9 P1-6: a centre filtered out of the subset must not blank the canvas
+    if(!nodeById[lensData.center]){ lensOn = false; lensData = null; updateLensVis(); }
+    else { drawLens(); ctx.restore(); return; }
+  }
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
   const _now = REDUCED_MOTION ? 0 : performance.now();
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
@@ -1394,7 +1403,8 @@ function decodeCloud(buf){
            genders: view('genders', Uint8Array), ratings: view('ratings', Float32Array),
            votes: view('votes', Uint32Array), acc: view('acc', Uint8Array),
            ea: view('ea', Int32Array), eb: view('eb', Int32Array),
-           ev: view('ev', Uint32Array), ed: view('ed', Uint32Array) };
+           ev: view('ev', Uint32Array), ed: view('ed', Uint32Array),
+           accordOrder: h.accordOrder || null };
 }
 function ensureCloud(cb){
   cb = cb || function(){};   // review-7 #3: Retry used to call with no callback → TypeError in runLayout
@@ -1404,10 +1414,22 @@ function ensureCloud(cb){
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
   // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
   // points at (immutable-cached); the bare /api/cloud URL is the fallback
-  fetch(DATA.cloudUrl || '/api/cloud')
+  const _cloudSrc = DATA.cloudUrl || '/api/cloud';
+  // cycle-3 P2-5: fetch AND decode are one retryable unit — a malformed HTTP-200
+  // payload used to fail decodeCloud() AFTER the retry .catch, so /api/cloud was
+  // never tried; a decode failure on the static blob now also falls back
+  const _fetchCloud = src => fetch(src)
     .then(r => { if(!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.arrayBuffer(); })
-    .then(buf => {
-      const c = decodeCloud(buf);
+    .then(buf => decodeCloud(buf));
+  _fetchCloud(_cloudSrc)
+    .catch(e => {
+      // cycle-2 P1-6: the hashed /static cloud can be pruned or superseded (404) —
+      // retry the live /api/cloud builder before surfacing a dead end
+      if(DATA.cloudUrl && _cloudSrc !== '/api/cloud')
+        return _fetchCloud('/api/cloud');
+      throw e;
+    })
+    .then(c => {
       CLOUD = c;
       /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
          compete with the 12 MB decode + first-paint frame: defer it to an
@@ -1541,7 +1563,7 @@ function cloudColorVal(key){
   const m = state.colorMode;
   if(m === 'gender') return GENDER_COLOR[GENDER_LIST[key]] || '#5a6472';
   if(m === 'brand' || m === 'rating' || m === 'year' || m === 'votes') return key;
-  if(m === 'accord'){ const x = +key; return isNaN(x) ? key : (ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
+  if(m === 'accord'){ const x = +key; return isNaN(x) ? key : cloudAccordColor(x); }
   return dirColor(DIR_ORDER[key]);
 }
 let _blobCache = null, _blobMode = null;
@@ -1557,7 +1579,7 @@ function clusterColor(c){
       else if(m==='brand') sample.push(brandColorOf(CLOUD.brands[i]));
       else if(m==='rating'){ if(CLOUD.ratings[i]>0) sample.push(scaleColor(RATING_STOPS, CLOUD.ratings[i])); }
       else if(m==='year'){ if(CLOUD.years[i]>0) sample.push(scaleColor(YEAR_STOPS, CLOUD.years[i])); }
-      else if(m==='accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) sample.push(ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
+      else if(m==='accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) sample.push(cloudAccordColor(x)); }
       else sample.push(scaleColor(VOTE_STOPS, Math.max(1, CLOUD.votes[i]), true));
     }
     if(sample.length){ sample.sort(); col = sample[sample.length>>1]; }
@@ -1653,7 +1675,9 @@ function buildCloudAdj(){
   for(let i = 0; i < n; i++) CLOUD_ADJ[i] = [];
   for(let e = 0; e < ea.length; e++){
     const a = ea[e], b = eb[e], v = ev[e], d = ed[e] || 0;
-    const dis = d > v - d ? 1 : 0;
+    // review-9 P2-29: v is up-votes ONLY — compare down against up directly;
+    // the old `v - d` subtracted downvotes from an already-up-only value
+    const dis = d > v ? 1 : 0;
     CLOUD_ADJ[a].push(b, v, dis);
     CLOUD_ADJ[b].push(a, v, dis);
   }
@@ -1880,7 +1904,9 @@ function pickNode(mx, my){
   const wx = (mx - W/2 - transform.x)/transform.k;
   const wy = (my - H/2 - transform.y)/transform.k;
   const pos = lensPos();
-  if(pos){                                   // lens first: its rings draw on top
+  if(pos){
+    // review-9 P1-6: while the lens owns the frame the force layout is not
+    // drawn — picking must not reach through to invisible nodes underneath
     let bl = null, bld = 1e9;
     for(const [id2, p] of pos){
       const n = nodeById[id2];
@@ -1888,7 +1914,7 @@ function pickNode(mx, my){
       const d = Math.hypot(p.x-wx, p.y-wy);
       if(d < (n.r || 4) + 6/transform.k && d < bld){ bl = n; bld = d; }
     }
-    if(bl) return bl;
+    return bl;
   }
   let best = null, bestD = 1e9;
   for(const n of nodes){
@@ -1925,20 +1951,23 @@ window.addEventListener('pointermove', e => {
   pokeDrift();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
+  // review-9 P2-28: pinch BEFORE the single-pointer guard — the second finger's
+  // pointerdown sets dragNode=null and panning=false, so the old placement of
+  // this block inside `if(dragNode || panning)` made pinch unreachable
+  if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
+    const pts = [...activePtrs.values()];
+    const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
+    const midX = (pts[0].x+pts[1].x)/2 - r.left, midY = (pts[0].y+pts[1].y)/2 - r.top;
+    const maxK = state.view === 'cloud' ? CLOUD_KMAX : 6;
+    const nk = Math.min(maxK, Math.max(0.08, pinchK0 * d / pinchD0));
+    setCam(midX-W/2 - (midX-W/2-target.x)*(nk/target.k),
+           midY-H/2 - (midY-H/2-target.y)*(nk/target.k), nk, true);
+    lastM = {mx, my};
+    renderNow();
+    return;
+  }
   if(dragNode || panning){
     if(originM && (Math.abs(mx-originM.mx) > 8 || Math.abs(my-originM.my) > 8)) moved = true;  // cumulative from press point: jittery clicks still select, slow drags still drag
-    if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
-      const pts = [...activePtrs.values()];
-      const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
-      const midX = (pts[0].x+pts[1].x)/2 - r.left, midY = (pts[0].y+pts[1].y)/2 - r.top;
-      const maxK = state.view === 'cloud' ? CLOUD_KMAX : 6;
-      const nk = Math.min(maxK, Math.max(0.08, pinchK0 * d / pinchD0));
-      setCam(midX-W/2 - (midX-W/2-target.x)*(nk/target.k),
-             midY-H/2 - (midY-H/2-target.y)*(nk/target.k), nk, true);
-      lastM = {mx, my};
-      renderNow();
-      return;
-    }
     if(dragNode){
       if(moved){   // sub-threshold hand jitter is a click: don't teleport the node or reheat the sim (click-clunk fix); the pointerup selection gate uses the same flag
         dragNode.x = (mx - W/2 - transform.x)/transform.k;
@@ -1957,7 +1986,7 @@ window.addEventListener('pointermove', e => {
     return;
   }
   if(e.target !== canvas){                       // listeners fire through panels — ignore
-    if(state.hover != null){ state.hover = null; lensSetFocus(null); draw(); }
+    if(state.hover != null){ state.hover = null; draw(); }   // review-9 P2-20: hover-out clears hover only, not keyboard focus
     if(cloudHover != null){ cloudHover = null; if(state.view === 'cloud') drawCloud(); }
     tooltip.style.display = 'none';
     return;
@@ -1979,9 +2008,8 @@ window.addEventListener('pointermove', e => {
   const n = pickNode(mx, my);
   const hid = n ? n.id : null;
   if(hid !== state.hover){
-    state.hover = hid;
-    lensSetFocus(hid);   // review-8 #103: hover reveals suppressed lens names
-    draw();
+    state.hover = hid;   // review-9 P2-20: pointer hover drives reveal via
+    draw();              // state.hover — keyboard lensFocusId stays separate
   }
   tooltip.style.display = 'none';
 });
@@ -2261,7 +2289,9 @@ function computeHoodHL(id, maxHops){
    neighbour sits at 12 o'clock; rings are guides, not data. */
 function buildLens(){
   const id = state.selected;
-  if(id == null || !state.hoodHl) return null;
+  // review-9 P1-6: an out-of-subset centre has no ring geometry — refuse it
+  // instead of drawing (and blanking the canvas around) a phantom lens
+  if(id == null || !state.hoodHl || !nodeById[id]) return null;
   const adj = srcAdj();
   const ring1 = [];
   (adj[id]||[]).forEach(e => {
@@ -2302,7 +2332,10 @@ function fitLens(){
   wm(L.center); L.ring1.forEach(n => wm(n.id)); L.ring2.forEach((n, i) => { if(i < 24) wm(n.id); });
   ctx.restore();
   const padX = Math.min(210, mw + 30), padY = 40;
-  const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/r2, (H/2 - padY)/r2)));
+  // review-9 P2-19: a one-hop lens has no second ring — fit the outermost
+  // populated radius instead of zooming out to an empty one
+  const rOut = L.ring2.length ? r2 : r1;
+  const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/rOut, (H/2 - padY)/rOut)));
   setCam(-c.x*k + panelOffX(), -c.y*k, k, false);
 }
 function updateLensVis(){
@@ -2396,11 +2429,21 @@ function drawLens(){
     placed.push(b); kept.push(c2);
   }
   // the hovered or keyboard-focused node force-reveals its suppressed name
-  const reveal = lensFocusId != null ? lensFocusId : state.hover;
+  // cycle-1 P2-16: hover wins while the pointer is active (matches the
+  // pointermove intent above); keyboard focus reveals only when not hovering
+  const reveal = state.hover != null ? state.hover : lensFocusId;
   if(reveal != null && pos.has(reveal)){
     let ch = cands.find(c2 => c2.id === reveal);
     if(!ch) ch = mkCand(reveal);
-    if(ch && !kept.includes(ch)) kept.push(ch);
+    if(ch && !kept.includes(ch)){
+      // cycle-1 P2-16: force-reveal skips the collision check but must still
+      // keep the label on screen — the same bounds the normal pass enforces
+      const wpx = ctx.measureText(ch.name).width * k;
+      const LX = fx + ch.lx*k, LY = fy + ch.ly*k, hpx = fs*k;
+      const x0 = ch.align === 'left' ? LX : ch.align === 'right' ? LX - wpx : LX - wpx/2;
+      if(!(x0 - 2 < 2 || x0 + wpx + 2 > right - 2 || LY - hpx*0.9 - 2 < 2 || LY + hpx*0.4 + 2 > H - 2))
+        kept.push(ch);
+    }
   }
   for(const c2 of kept){
     ctx.textAlign = c2.align;
@@ -2469,7 +2512,7 @@ function clearHL(){
   updateLensVis();
   const bar = document.getElementById('pathBar');
   if(bar) bar.style.display = 'none';
-  draw();
+  renderNow();   // cycle-2 P2-8: view-aware — a bare draw() in cloud view repaints the graph over the cloud canvas
 }
 function panelOffX(){
   // details panel is a 370px overlay: when open, frame content in the visible area
@@ -2511,8 +2554,10 @@ function setPathHL(d){
     nodes.push(sn); nodeById[nd.id] = sn; nodeIds.add(nd.id); satIds.push(nd.id);
   });
   state.hoodHl = null; hoodHops = 0;
+  lensOn = false; lensData = null;   // review-9 P2-20: a path replaces the neighbourhood view
   const hb = document.getElementById('detHops');
   if(hb) hb.textContent = '👁 Show 1–2 hops';
+  updateLensVis();
   state.pathHl = {ids, nodeIds, segs, satIds};
   draw();
   fitViewToIds(ids);
@@ -2627,17 +2672,22 @@ function simsHtml(id){
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
-    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
+    // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
+    // would yank the camera back to force coordinates and undo fitLens()
+    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
   });
 }
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
    dashed although /api/neighbors answers; fill it + explain the scope */
 function simsFallback(id, secId){
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;
+  // review-9 P1-7: /api/neighbors only answers reminds — the fallback is a
+  // similarity-mode crutch, and a late response must not overwrite a newer panel
+  const sp0 = effSpace(), sec0 = document.getElementById(secId);
   fetch('/api/neighbors?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(d => {
     const ns = (d && d.nodes) || [];
     const sec = document.getElementById(secId);
-    if(!sec || !ns.length || state.selected !== id) return;
+    if(!sec || sec !== sec0 || effSpace() !== sp0 || !ns.length || state.selected !== id) return;
     const h3 = sec.querySelector('h3');
     const scope = !nodeById[id]
       ? `<p style="color:var(--muted);font-size:12px;line-height:1.5">Not in the ${nodes.length.toLocaleString('en-US')}-node focus graph — neighbours come from the full catalogue. <a href="/search#/?p=${id}" style="color:var(--accent)">Explore in Search →</a></p>`
@@ -2848,7 +2898,9 @@ function selectPerfume(id){
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
   // in the DOM and carry no data-id
   bindSimRows();
-  if(!sims) simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
+  // review-9 P1-7: only similarity mode has a neighbours crutch — the shared-notes
+  // and shared-accords sections are empty by design and must stay that way
+  if(!sims && effSpace() === 'sim') simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
   if(!p.descr || !detHref){
     const myId = p.id;
     fetchDesc(p.id, d => {                          // live server: full text + link on open
@@ -2887,10 +2939,11 @@ function selectPerfume(id){
 document.getElementById('detClose').onclick = () => {
   document.getElementById('details').classList.remove('open');
   state.selected = null;
+  cloudSelected = null; cloudHover = null;   // review-9 P2-29: closing left the cloud ring stuck on a stale point
   tooltip.style.display = 'none';
   clearHL();            // review-3: closing the panel left the hop highlight on
   writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
-  draw(); markTableSel();
+  renderNow(); markTableSel();   // review-9 P2-29: shared action — renderNow() dispatches cloud vs graph; draw() is force-only
 };
 
 // ---------- compare two perfumes side-by-side ----------
@@ -3337,7 +3390,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   if(state.pathHl || state.hoodHl){ clearHL(); return; }
   const det = document.getElementById('details');
-  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; clearHL(); writeHashNow(); draw(); markTableSel(); }
+  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; cloudSelected = null; cloudHover = null; clearHL(); writeHashNow(); renderNow(); markTableSel(); }   // review-9 P2-17: Escape closed cloud details through the force renderer and kept cloudSelected
 } });
 
 // ---------- table ----------
@@ -3445,10 +3498,11 @@ function updateNoteStatus(){
 function applyNoteFilter(){
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
-  state.familyQ = ''; state.familyCount = 0; syncFamilyUi();  // one dynamic source at a time
+  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // one dynamic source at a time — cycle-3 P2-8: clear an in-flight family's loading state so it can't stick
   const sel = state.noteSel;
   if(!q && !sel.length){
     state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+    _pendingCam = null;   // cycle-3 P2-8: clearing the notes must not leave a camera pending forever
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
   }
@@ -3463,10 +3517,14 @@ function applyNoteFilter(){
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
-    loadDynRows(q, qs, d.total, rescueForceEmpty);
+    // cycle-3 P2-7: apply the deferred camera AFTER loadDynRows rebuilds the graph
+    // with the dyn rows — a dyn-only anchor isn't in nodeById until then, so
+    // applying now (pre-dyn) fell back to the origin permanently
+    loadDynRows(q, qs, d.total, () => { rescueForceEmpty(); if(_pendingCam) applyPendingCam(); });
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
+    _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
   });
 }
 // ---------- external focus: lucky button + corpus-wide search fallback ----------
@@ -3617,7 +3675,7 @@ async function expandNode(id, btn){
       const key = a < b ? a + '_' + b : b + '_' + a;
       if(havePair.has(key)) return;
       havePair.add(key);
-      const edge = {a, b, up, down, v:up + down, sat:true};
+      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true};   // cycle-1: simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
       edges.push(edge); ed++;
       if(state.dyn){
         // dyn view: mirror into the dyn store (isolation/hops/smells-like read
@@ -3815,15 +3873,18 @@ function openFamily(name){
     state.dynCapped = !!(d.capped || d.total > perf.length);
     applyFilters(); updateNoteStatus();
     if(perf.length) fitViewToIds(perf.map(p => p.id));
+    if(_pendingCam) applyPendingCam();   // cycle-1 P2-19: a saved camera deferred until the family nodes arrived
   }).catch(() => {
     if(state.familyQ !== name) return;
     state.familyLoading = false; state.familyQ = ''; state.familyCount = 0; state.dyn = null;
+    _pendingCam = null;   // cycle-2 P2-7: a failed family load must not leave a camera pending forever
     syncFamilyUi(); updateNoteStatus(); applyFilters();
   });
 }
 function clearFamily(){
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
   state.dyn = null; state.dynCapped = false;
+  _pendingCam = null;   // cycle-2 P2-7: cancelling the family view drops its deferred camera
   syncFamilyUi(); updateNoteStatus(); applyFilters();
 }
 function buildFamOv(){
@@ -3964,6 +4025,7 @@ document.getElementById('resetAll').onclick = () => {
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  _pendingCam = null;   // cycle-3 P2-8: Reset all discards a pending saved-view camera too
   state.trail = [];   // review-3 feature 6: Reset all clears the visited trail too
   // review-7: Reset all also restores the colour mode and the graph space
   state.colorMode = 'dir';
@@ -4258,20 +4320,27 @@ window.addEventListener('hashchange', () => {
    Hash carries the filter state; the camera rides alongside in localStorage. */
 let _pendingCam = null;
 function applyPendingCam(){
-  const c = _pendingCam; _pendingCam = null;
+  const c = _pendingCam;
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
+  // cycle-2 P2-7: defer restoration while ANY dynamic source (family/note) is
+  // still fetching — openFamily auto-fits on completion, which would overwrite a
+  // camera applied now; the completion re-applies it after. (cycle-1 P2-19 only
+  // held when the anchor node was absent, so a camera whose anchor was already in
+  // the base graph got consumed, then auto-fit overwrote it)
+  if(state.familyLoading || state.noteLoading) return;
+  _pendingCam = null;
   // review-6 P1-3: through setCam — target must move WITH transform, else the
   // next zoom eases back to the stale target ("Zoom In appears to do nothing")
-  if(typeof c[1] === 'number'){          // legacy [k, x, y] world camera
-    setCam(c[1], c[2], c[0], true);
+  // review-9 P2-28: distinguish the two camera shapes BY LENGTH — the old
+  // `typeof c[1] === 'number'` test is true for BOTH, so the review-7 anchor
+  // format [k, anchorId, ox, oy] (length 4) was always read as legacy [k, x, y]
+  if(c.length >= 4){                    // [k, anchorId, worldOffsetX, worldOffsetY]
+    const n = nodeById[c[1]];
+    if(n) setCam(-(n.x + c[2]) * c[0], -(n.y + c[3]) * c[0], c[0], true);
+    else setCam(0, 0, c[0], true);
     return;
   }
-  // review-7: [k, anchorId, worldOffsetX, worldOffsetY] — re-centre on the
-  // anchor node so the saved view shows the same area after a reload
-  // (force positions shift between sessions)
-  const n = nodeById[c[1]];
-  if(n) setCam(-(n.x + c[2]) * c[0], -(n.y + c[3]) * c[0], c[0], true);
-  else setCam(0, 0, c[0], true);
+  setCam(c[1], c[2], c[0], true);       // legacy [k, x, y] world camera
 }
 (function(){
   const KEY = 'pgSavedViews';
@@ -4280,7 +4349,9 @@ function applyPendingCam(){
   if(!pop || !btn) return;
   const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
-  const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  // review-9 P2-31: textContent serialization leaves double quotes raw — a
+  // saved-view label with a quote could break out of its title attribute
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function place(){
     const r = btn.getBoundingClientRect();
     pop.style.top = (r.bottom + 6) + 'px';
