@@ -2679,14 +2679,19 @@ def build_occasion(name):
     return out
 
 
-def build_recommend(ids):
+def build_recommend(ids, neg=()):
     """Review feature: start from up to five favourites — the union of their
     'smells like' neighbourhoods, ranked by how many of the inputs share the
-    edge, then Wilson confidence, then popularity."""
+    edge, then Wilson confidence, then popularity.
+    Feature #4 (Claude review): `neg` seeds (Tried / low-star shelf items)
+    join the same neighbourhood query; a candidate anchored only to them is
+    dropped, and every agreed dislike-edge demotes the pick."""
     ids = list(dict.fromkeys(int(x) for x in ids if x))[:5]
+    neg = [x for x in dict.fromkeys(int(x) for x in neg if x) if x not in ids][:10]
     if not ids:
         return []
-    in_set = ','.join(map(str, ids))
+    pos_set = set(ids)
+    in_set = ','.join(map(str, ids + neg))
     # Normalise edge direction: src is always one of the inputs, oid always a
     # neighbour. (The raw OR let an input's own reverse edges make the input
     # itself a candidate with its neighbours as fake sources.)
@@ -2733,11 +2738,20 @@ def build_recommend(ids):
         w = _wilson(up, down)
         # review-4 #5: a source counts only when its own edge is agreed
         # (up > down, up >= 10); score sums those edges' Wilson scores
-        qual = [(u, d) for u, d in srcmap.values() if u > d and u >= 10]
+        qual = [(u, d) for s, (u, d) in srcmap.items() if s in pos_set and u > d and u >= 10]
+        # feature #4: agreed edges from neg seeds demote the pick (~one good
+        # edge each); with no positive anchor the candidate is pushed away
+        qual_neg = [(u, d) for s, (u, d) in srcmap.items()
+                    if s not in pos_set and u > d and u >= 10]
+        pos_srcs = sorted(s for s in srcmap if s in pos_set)
+        if not pos_srcs or (qual_neg and not qual):
+            continue
         score = (100 * len(qual)
                  + 40 * sum(_wilson(u, d) for u, d in qual)
                  + math.log(1 + m['votes']))
-        out.append((score, oid, m, up, down, w, sorted(srcmap)))
+        if qual_neg:
+            score -= 120 * len(qual_neg)
+        out.append((score, oid, m, up, down, w, pos_srcs))
     out.sort(key=lambda t: (-t[0], t[1]))
     # review-7: round-robin across seeds — a plain score sort let one seed's
     # neighbourhood fill 7 of the top 10
@@ -4451,9 +4465,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if ids and not known:
                     self._send(404, json.dumps({'error': 'unknown id'}))
                     return
-                key = 'rec:' + ','.join(map(str, sorted(set(known))))
+                # feature #4 (Claude review): neg = Tried / low-star shelf
+                # items — same validation shape, separate cache-key segment
+                neg = [int(x.strip()) for x in (qs.get('neg') or [''])[0].split(',')
+                       if _dig(x.strip()) and 0 < int(x.strip()) < 10 ** 7][:10]
+                neg = [i for i in dict.fromkeys(neg) if _id_exists(i) and i not in known]
+                key = ('rec:' + ','.join(map(str, sorted(set(known))))
+                       + '|neg:' + ','.join(map(str, sorted(neg))))
                 self._send(200, json.dumps(
-                    _bounded(key, TTL, lambda: build_recommend(known)), ensure_ascii=False))
+                    _bounded(key, TTL, lambda: build_recommend(known, neg)), ensure_ascii=False))
             elif path == '/api/occasion':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 name = (qs.get('name') or [''])[0].strip().lower()

@@ -782,11 +782,23 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     /* review-7: seed from what the shelf actually loves — Have items or ≥4★
        first (up to five), newest additions only as fallback; the old code
        always seeded the three newest whatever their status */
+    /* feature #4 (Claude review): explicit dislikes (1-2★) never seed, and
+       Tried-without-love joins them as neg= seeds so the ranking pushes
+       their neighbourhoods away instead of ignoring those shelf items */
+    function disliked(it){ var st = it.stars || 0; return st > 0 && st <= 2; }
     var seeds = list.filter(function(it){
-      return itemStatus(it) === 'have' || (it.stars || 0) >= 4; }).slice(0, 5);
-    if(!seeds.length) seeds = list.slice(0, 3);
+      return !disliked(it) && (itemStatus(it) === 'have' || (it.stars || 0) >= 4); }).slice(0, 5);
+    if(!seeds.length){
+      var liked = list.filter(function(it){ return !disliked(it); });
+      seeds = (liked.length ? liked : list).slice(0, 3);
+    }
+    var seedIds = {}; seeds.forEach(function(it){ seedIds[it.id] = 1; });
+    var negs = list.filter(function(it){
+      return !seedIds[it.id] && (disliked(it) || itemStatus(it) === 'tried');
+    }).slice(0, 10).map(function(it){ return it.id; });
     var ids = seeds.map(function(it){ return it.id; }).join(',');
-    fetch('/api/recommend?ids=' + ids).then(function(r){ return r.json(); }).then(function(recs){
+    fetch('/api/recommend?ids=' + ids + (negs.length ? '&neg=' + negs.join(',') : ''))
+      .then(function(r){ return r.json(); }).then(function(recs){
       if(gen !== _fyGen || rev !== _shelfRev) return;   /* review-8 P1: superseded — a newer shelf owns the card */
       if(!Array.isArray(recs)) throw new Error('bad shape');
       var have = {}; load().forEach(function(it){ have[it.id] = 1; });
