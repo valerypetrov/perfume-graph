@@ -549,15 +549,18 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     });
   }
 
+  var _addReq = 0;   /* stale-response guard: only the latest lookup paints */
   function add(){
     var q = $('addQ').value.trim();
     if(!q) return;
+    var req = ++_addReq;
     $('addMsg').textContent = 'searching…';
     $('addPick').innerHTML = '';
     /* /api/lookup returns up to 5 relevance matches — the user picks one,
        so an ambiguous name never lands on the wrong perfume (review #4) */
     fetch('/api/lookup?q=' + encodeURIComponent(q)).then(function(r){ return r.json(); })
       .then(function(d){
+        if(req !== _addReq) return;
         var nodes = d.nodes || [];
         if(!nodes.length){
           /* review-7 #6: ngramDistance hint instead of a dead end */
@@ -568,20 +571,22 @@ padding:2px 8px;cursor:pointer;font-size:12px}
             : 'no match for "' + q + '"';
           return;
         }
-        var list = load();
         $('addPick').innerHTML = '';
         nodes.forEach(function(n){
           var b = document.createElement('button');
           b.className = 'pickbtn';
           b.textContent = n[1] + ' ' + n[2] + (n[3] ? ' (' + n[3] + ')' : '') +
                           ' · ★' + (n[13] != null ? n[13] : '–');
-          b.onclick = function(){ pickAdd(n, list); };
+          b.onclick = function(){ pickAdd(n); };
           $('addPick').appendChild(b);
         });
         $('addMsg').textContent = nodes.length > 1 ? 'pick the right one:' : 'confirm:';
-      }).catch(function(e){ $('addMsg').textContent = 'Network error: ' + e.message; });
+      }).catch(function(e){ if(req !== _addReq) return; $('addMsg').textContent = 'Network error: ' + e.message; });
   }
-  function pickAdd(n, list){
+  function pickAdd(n){
+    /* reload fresh — the list captured at lookup time can be stale: a star,
+       status change or removal made while the pick buttons were showing */
+    var list = load();
     if(list.some(function(it){ return it.id === n[0]; })){
       $('addMsg').textContent = n[1] + ' ' + n[2] + ' is already on the list'; return;
     }

@@ -375,6 +375,8 @@ let cloudHover = null;     // hovered cloud point index
 let cloudSelected = null;  // selected cloud point index
 let cloudVisCount = 0;
 let cloudFitted = false;
+let _graphDirty = true;                       // P1#1 (Claude review): graph stale/never built -> rebuild on next Graph entry
+let _viewCam = {graph: null, cloud: null};    // graph and cloud share `transform`; each view keeps its own camera
 const C_CELL = 64, C_HUB_R = 4200, C_SPACING = 6.2, C_GOLDEN = 2.39996321;
 const CLOUD_EDGE_CAP = 6000;   // LOD: draw "smells like" edges only below this many on-screen nodes
 let CLOUD_ADJ = null;          // node idx -> flat [neighborIdx, votes, ...], built on cloud load
@@ -2264,7 +2266,7 @@ function renderPathBar(d){
   if(_rb) _rb.onchange = () => {
     const _ro2 = document.getElementById('pathRemindsOnly');
     if(_ro2) _ro2.checked = _rb.checked;
-    if(_pathAB) openPath(_pathAB[0], _pathAB[1]);
+    if(_pathAB) fetchPath(_pathAB[0], _pathAB[1]);
   };
 }
 
@@ -2358,7 +2360,7 @@ function simsFallback(id, secId){
 /* review-3 ff10: out-of-base ids (shared sel=/cmp= links, recs rows, cloud
    points) used to dead-end in selectPerfume — resolve them from the cloud
    payload or fetch the catalogue row into byId */
-const _idPending = new Set();
+const _idPending = new Map();   // id -> [{cb, failCb}] — every waiter runs, not just the first
 let _cloudById = null;
 function cloudIndexOf(id){
   if(!CLOUD || !CLOUD.ids) return -1;
@@ -2371,14 +2373,15 @@ function cloudIndexOf(id){
 }
 function ensureById(id, cb, failCb){
   if(byId[id]){ if(cb) cb(); return true; }
-  if(_idPending.has(id)) return false;
+  if(_idPending.has(id)){ _idPending.get(id).push({cb: cb, failCb: failCb}); return false; }
   /* review-5 :66 — offline artifact: the dossier is live-only; the offline
      banner already says so, don't fire a doomed file:///api/ fetch */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
-  _idPending.add(id);
+  _idPending.set(id, [{cb: cb, failCb: failCb}]);
   fetch('/api/perfume?id=' + encodeURIComponent(id))
     .then(r => r.ok ? r.json() : null)
     .then(d => {
+      const waits = _idPending.get(id) || [];
       _idPending.delete(id);
       // review-4 #2: /api/perfume answers {p:{…}, …} — the perfume lives
       // under .p, so the old d.id check never matched and every out-of-base
@@ -2402,10 +2405,16 @@ function ensureById(id, cb, failCb){
                       votes: (q.have == null && q.had == null && q.want == null) ? null
                              : (q.have || 0) + (q.had || 0) + (q.want || 0),
                       url: q.url || '', descr: q.description || ''};
-        if(cb) cb();
-      } else if(failCb) failCb();
+        waits.forEach(function(w){ if(w.cb) w.cb(); });
+      } else {
+        waits.forEach(function(w){ if(w.failCb) w.failCb(); });
+      }
     })
-    .catch(() => { _idPending.delete(id); if(failCb) failCb(); });
+    .catch(() => {
+      const waits = _idPending.get(id) || [];
+      _idPending.delete(id);
+      waits.forEach(function(w){ if(w.failCb) w.failCb(); });
+    });
   return false;
 }
 /* review-3 feature 6: breadcrumb of visited perfumes — mirrored into trail= so a
@@ -2705,6 +2714,42 @@ function syncCmpBtn(){
   const cb = document.getElementById('detCompare');
   if(cb && state.selected != null) cb.textContent = state.compare.includes(state.selected) ? '⚖ Remove from compare' : '⚖ Add to compare';
 }
+function fetchPath(a, b){
+  const ro = document.getElementById('pathRemindsOnly');
+  const kinds = (ro && ro.checked) ? '&kinds=reminds' : '';
+  const body = document.getElementById('pathBody');
+  const opts = document.getElementById('pathOpts');
+  if(body) body.innerHTML =
+    '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
+  if(opts) opts.style.display = 'flex';
+  fetch('/api/path?a=' + a + '&b=' + b + kinds)
+    // review-4 #graph: surface the JSON error body instead of a raw "HTTP 404"
+    .then(r => r.json().catch(() => ({})).then(j => {
+      if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    }))
+    .then(d => {
+      const ov = document.getElementById('pathOv');
+      const pb = document.getElementById('pathBody');
+      if(!d.found){
+        if(pb) pb.innerHTML = '<h3 style="margin:0 0 8px">🧭 No connection found</h3>' +
+          '<p style="color:var(--muted);font-size:13px">Not linked within ' + d.depth +
+          ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.' +
+          ((ro && ro.checked) ? ' Try with co-likes bridges included.' : '') + '</p>';
+        return;
+      }
+      // review #7: the canvas is the star now — highlight each hop, fit the
+      // view to the chain, and keep a slim clickable bar instead of a list
+      if(ov) ov.style.display = 'none';
+      setPathHL(d);
+      renderPathBar(d);
+    })
+    .catch(e => {
+      const pb2 = document.getElementById('pathBody');
+      if(pb2) pb2.innerHTML =
+        '<p style="color:#c0564a;font-size:13px">' + cEsc(String(e.message || e)) + '</p>';
+    });
+}
 function openGraphPath(){
   if(state.compare.length !== 2) return;
   const a = state.compare[0], b = state.compare[1];
@@ -2726,40 +2771,8 @@ function openGraphPath(){
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.style.display = 'block';
   dlgOpen(ov);   // review-5 :39 — focus inside + Tab containment
-  const fetchPath = () => {
-    const ro = document.getElementById('pathRemindsOnly');
-    const kinds = (ro && ro.checked) ? '&kinds=reminds' : '';
-    document.getElementById('pathBody').innerHTML =
-      '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
-    document.getElementById('pathOpts').style.display = 'flex';
-    fetch('/api/path?a=' + a + '&b=' + b + kinds)
-      // review-4 #graph: surface the JSON error body instead of a raw "HTTP 404"
-      .then(r => r.json().catch(() => ({})).then(j => {
-        if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
-        return j;
-      }))
-      .then(d => {
-        const body = document.getElementById('pathBody');
-        if(!d.found){
-          body.innerHTML = '<h3 style="margin:0 0 8px">🧭 No connection found</h3>' +
-            '<p style="color:var(--muted);font-size:13px">Not linked within ' + d.depth +
-            ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.' +
-            ((ro && ro.checked) ? ' Try with co-likes bridges included.' : '') + '</p>';
-          return;
-        }
-        // review #7: the canvas is the star now — highlight each hop, fit the
-        // view to the chain, and keep a slim clickable bar instead of a list
-        ov.style.display = 'none';
-        setPathHL(d);
-        renderPathBar(d);
-      })
-      .catch(e => {
-        document.getElementById('pathBody').innerHTML =
-          '<p style="color:#c0564a;font-size:13px">' + cEsc(String(e.message || e)) + '</p>';
-      });
-  };
-  document.getElementById('pathRemindsOnly').onchange = fetchPath;
-  fetchPath();
+  document.getElementById('pathRemindsOnly').onchange = () => fetchPath(a, b);
+  fetchPath(a, b);
 }
 // ---------- compare visuals (review #8): accord radar + notes Venn ----------
 const CMP_COLORS = ['#5b8dd9', '#e07a9b', '#9b7fd4', '#c9971c'];
@@ -3640,6 +3653,7 @@ function applyFilters(){
   syncSpaceLock();
   pokeDrift();
   if(state.view === 'cloud'){
+    _graphDirty = true;   // P1#1: cloud never builds the force graph — mark it stale so Graph rebuilds on entry
     if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
     return;
   }
@@ -3647,6 +3661,7 @@ function applyFilters(){
   const visIds = new Set(vis.map(p => p.id));
   const edg = visibleEdges(visIds);
   initGraph(vis, edg);
+  _graphDirty = false;   // P1#1: graph rebuilt for the current filters
   buildLegend(vis);
   renderTable();
   updateNoteChipVis();
@@ -3720,6 +3735,9 @@ document.querySelector('.tn-brand').addEventListener('click', function(e){
 document.getElementById('tabCloud').onclick = () => setView('cloud');
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
+  const _prevView = state.view;
+  if((_prevView === 'graph' || _prevView === 'cloud') && _prevView !== v)
+    _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // P1#1: remember the outgoing view's camera
   state.view = v;
   tooltip.style.display = 'none';              // hover tip must not survive a view switch
   if(state.noteQ) updateNoteStatus();
@@ -3742,10 +3760,18 @@ function setView(v){
   hintEl._fade = setTimeout(() => { hintEl.style.opacity = '0'; }, 8000);
   buildSidebar();
   if(v==='cloud'){
-    ensureCloud(() => { if(state.view==='cloud'){ buildLegendCloud(); if(!cloudFitted){ fitCloud(); cloudFitted = true; } } });
+    ensureCloud(() => {
+      if(state.view!=='cloud') return;
+      recomputeClusterCounts();   // P1#1: cloud reflects the current filters every time it is entered
+      buildLegendCloud();
+      if(_viewCam.cloud) setCam(_viewCam.cloud.x, _viewCam.cloud.y, _viewCam.cloud.k, true);
+      else if(!cloudFitted){ fitCloud(); cloudFitted = true; }
+      drawCloud();
+    });
   } else if(v==='graph'){
-    target.x = transform.x; target.y = transform.y; target.k = transform.k;
-    draw();
+    if(_graphDirty) applyFilters();   // P1#1: rebuild the stale/never-built graph (fixes the empty canvas after Cloud)
+    if(_viewCam.graph) setCam(_viewCam.graph.x, _viewCam.graph.y, _viewCam.graph.k, true);
+    else { target.x = transform.x; target.y = transform.y; target.k = transform.k; draw(); }
   } else {
     renderTable();
   }
