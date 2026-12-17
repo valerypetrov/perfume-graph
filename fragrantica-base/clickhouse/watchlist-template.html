@@ -441,6 +441,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
             for(var pi = 0; pi < perItem.length && out.length < 24; pi++)
               if(rr < perItem[pi].length) out.push(perItem[pi][rr]);
           _smOut = out;
+          /* review-9 P2-30: an empty result used to leave the card stuck on
+             "loading…" — redrawFeed returns early when _smOut is empty, so hide
+             the card instead, the same way an empty shelf does */
+          if(!out.length){ $('feedCard').style.display = 'none'; return; }
           redrawFeed();   /* review-8 P1: drawn through the shared filter — a
                              pick already in "For you" never shows twice */
         }

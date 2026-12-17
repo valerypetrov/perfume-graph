@@ -4253,8 +4253,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/recommend':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                # review-9 P2-30: the watchlist seeds up to five favourites and
+                # build_recommend keeps five — the endpoint's [:3] silently dropped
+                # the 4th/5th seed, so agree on the same limit
                 ids = [int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
-                       if _dig(x.strip()) and 0 < int(x.strip()) < 10 ** 7][:3]
+                       if _dig(x.strip()) and 0 < int(x.strip()) < 10 ** 7][:5]
                 if qs.get('ids') is not None and not ids:
                     self._send(400, json.dumps({'error': 'ids must be comma-separated perfume ids'}))
                     return
