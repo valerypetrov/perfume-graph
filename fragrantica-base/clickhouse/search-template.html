@@ -598,7 +598,10 @@ function clampNum(k, v){
   const x = parseFloat(v);
   if(!r || !isFinite(x)) return DEFAULTS[k] || '';
   if(x < r[0] || x > r[1]) return String(x);
-  return String(k === 'mv' ? Math.round(x) : Math.round(x * 10) / 10);
+  // review-9 P1-4: years and wishlist counts are integers — keeping ymin/ymax
+  // whole in step with the server, which now rejects decimals on those fields
+  const isInt = (k === 'mv' || k === 'ymin' || k === 'ymax');
+  return String(isInt ? Math.round(x) : Math.round(x * 10) / 10);
 }
 /* review-3: split list values on RAW commas before percent-decoding —
    "H%C3%B6v%C3%A9+Parfumeur%2C+Ltd." is one brand (Brand-page chip), while
@@ -710,6 +713,7 @@ function doSearch(reset){
     if(!relaxKeep) lastRelax = null;   // review-8: the undo hint lives one search deep
     relaxKeep = false;
     offset = 0;
+    relaxSeq++;   // review-9 P2-13: a superseded relaxation preview must not land
     /* review-7: a filter change while "Show more" was pending left the
        button stuck on "Loading…" forever, and the auto relevance sort
        survived a cleared query via paths that skipped the q listener */
@@ -833,11 +837,13 @@ function renderHead(){
     if(lastRelax && total > 0){
       ru.innerHTML = 'Relaxed ' + esc(lastRelax.label) + ' · <button id="ruBtn" style="cursor:pointer;border:1px solid var(--border);background:var(--panel2);border-radius:6px;padding:2px 8px">undo</button>';
       $('ruBtn').onclick = () => {
+        if(!lastRelax) return;   // review-9 P2-13: a newer search cleared it
         const k = lastRelax.key;
         if(k === 'ymin'){ F.ymin = lastRelax.old.ymin; F.ymax = lastRelax.old.ymax; }
         else if(Array.isArray(F[k])) F[k] = lastRelax.old.slice();
         else F[k] = lastRelax.old;
         lastRelax = null;
+        applyStateToUI();   // review-9 P2-12: restore the controls
         syncHash(); doSearch(true);
       };
       ru.style.display = '';
@@ -1220,6 +1226,7 @@ function applyRelax(key){
   else if(Array.isArray(F[key])) F[key] = [];
   else F[key] = '';
   relaxKeep = true;
+  applyStateToUI();   // review-9 P2-12: the relaxed filter must show in the controls
   syncHash(); doSearch(true);
 }
 $('emptyRelax').addEventListener('click', e => {
@@ -1900,21 +1907,28 @@ function renderCmp(a, b){
   /* review-8 feature: aligned pyramid rows — shared notes neutral, unique
      notes tinted (what each perfume adds or removes vs the other) */
   const shortN = x => (x.brand + ' ' + x.name).slice(0, 28);
-  const noteChip = (x, sA, sB) => {
-    const onlyA = sA.has(x) && !sB.has(x), onlyB = sB.has(x) && !sA.has(x);
+  // review-9 P2-15: exclusivity is a perfume-wide property — a note in A's top
+  // and B's base is "in both", and a flat-note perfume compared against a
+  // pyramid one keeps its notes instead of losing them to the pyramid branch
+  const wideA = new Set([].concat(a.top_notes||[], a.middle_notes||[], a.base_notes||[], a.flat_notes||[]));
+  const wideB = new Set([].concat(b.top_notes||[], b.middle_notes||[], b.base_notes||[], b.flat_notes||[]));
+  const noteChip = x => {
+    const onlyA = wideA.has(x) && !wideB.has(x), onlyB = wideB.has(x) && !wideA.has(x);
     const cls = onlyA ? 'chip cmpAddA' : onlyB ? 'chip cmpAddB' : 'chip accShared';
     return '<span class="' + cls + '" title="' + (onlyA ? 'only in ' + esc(shortN(a)) : onlyB ? 'only in ' + esc(shortN(b)) : 'in both') + '">' + esc(x) + '</span>';
   };
   const noteRow = (t, na, nb) => {
     na = na || []; nb = nb || [];
     if(!na.length && !nb.length) return '';
-    const sA = new Set(na), sB = new Set(nb);
+    const sB = new Set(nb);
     const eq = na.length === nb.length && na.every(x => sB.has(x));
-    return '<tr' + (eq ? ' data-eq="1"' : '') + '><th>' + t + '</th><td>' + na.map(x => noteChip(x, sA, sB)).join(' ') + '</td><td>' + nb.map(x => noteChip(x, sA, sB)).join(' ') + '</td></tr>';
+    return '<tr' + (eq ? ' data-eq="1"' : '') + '><th>' + t + '</th><td>' + na.map(noteChip).join(' ') + '</td><td>' + nb.map(noteChip).join(' ') + '</td></tr>';
   };
   const hasP = x => (x.top_notes || []).length + (x.middle_notes || []).length + (x.base_notes || []).length;
+  const hasF = x => (x.flat_notes || []).length;
   const pyr = (hasP(a) || hasP(b))
     ? noteRow('Top', a.top_notes, b.top_notes) + noteRow('Middle', a.middle_notes, b.middle_notes) + noteRow('Base', a.base_notes, b.base_notes)
+      + (hasF(a) || hasF(b) ? noteRow('Notes', a.flat_notes, b.flat_notes) : '')
     : noteRow('Notes', a.flat_notes, b.flat_notes);
   const numEq = (x, y) => Math.round((+x || 0) * 10) === Math.round((+y || 0) * 10);
   $('cmpBody').innerHTML =
@@ -2047,7 +2061,9 @@ if(typeof ResizeObserver !== 'undefined'){
 }
 function loadStats(){
   const p = new URLSearchParams(params()); p.delete('limit'); p.delete('offset');
+  const seq = searchSeq;   // review-9 P2-13: bind the histogram to its search generation
   fetch('/api/result_stats?' + p.toString()).then(r => r.json()).then(d => {
+    if(seq !== searchSeq) return;
     if(!d.total || !d.years.length){ _hstData = null; hstPaint(); return; }
     const ymap = {}; d.years.forEach(x => ymap[x[0]] = x[1]);
     const y0 = d.years[0][0], y1 = d.years[d.years.length - 1][0];
@@ -2264,7 +2280,9 @@ window.addEventListener('hashchange', () => {
   if(!pop || !btn) return;
   const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
-  const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  // review-9 P2-31: the textContent serializer leaves double quotes unescaped,
+  // so a label carrying a quote could break out of a quoted title attribute
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function place(){
     const r = btn.getBoundingClientRect();
     pop.style.top = (r.bottom + 6) + 'px';

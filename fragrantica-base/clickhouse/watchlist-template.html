@@ -219,8 +219,14 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  /* review-9 P1-1: the imported JSON year was rendered raw — a crafted export
+     could carry markup that persists in localStorage and executes on render */
+  function safeYear(v){ var y = parseInt(v, 10); return (y >= 1800 && y <= 2200) ? y : null; }
   function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
-  function save(list){ _shelfRev++; try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
+  // review-9 P2-30: noRev keeps background metadata refreshes from bumping
+  // _shelfRev — that revision owns the feed/for-you builds, and invalidating an
+  // in-flight build without restarting it left the card stuck on "loading…"
+  function save(list, noRev){ if(!noRev) _shelfRev++; try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
   /* review-8 P1: shelf revision + feed generations — both feed cards must be
      built from ONE shelf revision, and superseded responses must be dropped */
   var _shelfRev = 0, _fyGen = 0, _smGen = 0, _smOut = [];
@@ -240,6 +246,21 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 
   /* review-3: stars were spans — unusable from the keyboard; buttons get
      Enter/Space activation for free */
+  /* review-9 P2-16: update EVERY widget with this data-id in place — the blind
+     session's revealed samples duplicate the shelf's star/status controls, and
+     querySelector (singular) + outerHTML only touched the first and dropped
+     keyboard focus */
+  function syncWidgets(sel, val){
+    document.querySelectorAll(sel).forEach(function(box){
+      box.querySelectorAll('button[data-v],button[data-k]').forEach(function(b){
+        var on = b.hasAttribute('data-v')
+          ? parseInt(b.getAttribute('data-v'), 10) <= (val || 0)
+          : b.getAttribute('data-k') === val;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
+  }
   function starsHtml(it){
     var out = '<span class="stars" data-id="' + it.id + '" role="group" aria-label="My rating">';
     for(var i = 1; i <= 5; i++)
@@ -279,7 +300,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         '<td><span class="pname"><a href="' + detailUrl(it.id) + '">' +
         esc(it.name) + '</a></span><br><span class="pbrand">' + esc(it.brand) +
         (it.rating != null ? ' · ' + Number(it.rating).toFixed(2) : '') + '</span></td>' +
-        '<td class="num">' + (it.year || '–') + '</td>' +
+        '<td class="num">' + (safeYear(it.year) || '–') + '</td>' +
         '<td class="num">' + (it.rating != null ? Number(it.rating).toFixed(2) : '–') + '</td>' +
         '<td>' + starsHtml(it) + '</td>' +
         '<td>' + statusHtml(it) + '</td>' +
@@ -306,7 +327,24 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      localStorage, one-shot reveal; rating reuses the shelf star machinery */
   var BKEY = 'pgBlindSession';
   var CODES = ['A', 'B', 'C', 'D', 'E', 'F'];
-  function bLoad(){ try{ return JSON.parse(localStorage.getItem(BKEY) || 'null'); }catch(e){ return null; } }
+  function bLoad(){
+    try{
+      var s = JSON.parse(localStorage.getItem(BKEY) || 'null');
+      // review-9 P1-2: legacy sessions keyed impressions by positional letter
+      // (A/B/C…); removing a sample shifted the letters and reassigned the
+      // wrong impressions. Migrate letter keys onto the stable perfume ids.
+      if(s && s.ids && s.impressions && typeof s.impressions === 'object'){
+        var mig = {};
+        Object.keys(s.impressions).forEach(function(k){
+          var li = CODES.indexOf(k);
+          if(li >= 0 && s.ids[li] != null) mig[s.ids[li]] = s.impressions[k];
+          else if(!/^[A-F]$/.test(k)) mig[k] = s.impressions[k];   // already id-keyed
+        });
+        s.impressions = mig;
+      }
+      return s;
+    }catch(e){ return null; }
+  }
   function bSave(s){ try{ localStorage.setItem(BKEY, JSON.stringify(s)); }catch(e){} }
   function bClear(){ try{ localStorage.removeItem(BKEY); }catch(e){} renderBlind(); }
   function blindStart(){
@@ -322,9 +360,13 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function renderBlind(){
     var card = $('blindCard'), body = $('blindBody');
     var list = load(), s = bLoad();
-    if(s && s.ids) s.ids = s.ids.filter(function(id){
-      return list.some(function(it){ return it.id === id; });
-    });
+    if(s && s.ids){
+      var _bn = s.ids.length;
+      s.ids = s.ids.filter(function(id){
+        return list.some(function(it){ return it.id === id; });
+      });
+      if(s.ids.length !== _bn) bSave(s);   // review-9 P1-2: persist removals
+    }
     if(s && !s.ids.length){ bClear(); s = null; }
     card.style.display = (s || list.length >= 2) ? 'block' : 'none';
     if(!s){
@@ -336,12 +378,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     body.innerHTML = s.ids.map(function(id, i){
       var it = byId[id], code = CODES[i] || String(i + 1);
       var head = s.revealed
-        ? '<b>' + code + '</b> · ' + esc(it.brand) + ' — ' + esc(it.name) + (it.year ? ' (' + it.year + ')' : '')
+        ? '<b>' + code + '</b> · ' + esc(it.brand) + ' — ' + esc(it.name) + (safeYear(it.year) ? ' (' + safeYear(it.year) + ')' : '')
         : '<b style="font-size:18px">' + code + '</b>';
       return '<div style="margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:10px">' +
         '<div style="margin-bottom:6px">' + head + '</div>' +
         (s.revealed ? '<div style="margin-bottom:6px">' + starsHtml(it) + '</div>' : '') +
-        '<textarea data-imp="' + code + '" rows="2" placeholder="impressions…" style="width:100%;box-sizing:border-box;background:var(--panel2);color:inherit;border:1px solid var(--border);border-radius:8px;padding:6px;font:inherit">' + esc(s.impressions[code] || '') + '</textarea>' +
+        '<textarea data-imp="' + id + '" rows="2" placeholder="impressions…" style="width:100%;box-sizing:border-box;background:var(--panel2);color:inherit;border:1px solid var(--border);border-radius:8px;padding:6px;font:inherit">' + esc(s.impressions[id] || '') + '</textarea>' +
         '</div>';
     }).join('') +
       (s.revealed
@@ -414,12 +456,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     list.forEach(function(it){ if(it.id === id){ fn(it); hit = true; it0 = it; } });
     if(hit) save(list);
     if(kind === 'stars' && it0){
-      var box = document.querySelector('.stars[data-id="' + id + '"]');
-      if(box) box.outerHTML = starsHtml(it0);
+      syncWidgets('.stars[data-id="' + id + '"]', it0.stars || 0);   // review-9 P2-16
       buildForYou(load());   /* review-8 P1: seeds include Have/≥4★ — recompute */
     }else if(kind === 'status' && it0){
-      var sb = document.querySelector('.stbox[data-id="' + id + '"]');
-      if(sb) sb.outerHTML = statusHtml(it0);
+      syncWidgets('.stbox[data-id="' + id + '"]', itemStatus(it0));   // review-9 P2-16
       renderWants(list);
       buildForYou(load());   /* review-8 P1: Have eligibility changed */
     }else{
@@ -493,7 +533,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
           if(p.rating != null) x.rating = p.rating;
           if(p.year != null) x.year = p.year; } });
         if(!cur0) return;
-        save(cur);
+        save(cur, true);   // review-9 P2-30: rating/year are display metadata, not feed inputs
         var row = document.querySelector('tr[data-row="' + it.id + '"]');
         if(!row) return;
         var cells = row.querySelectorAll('td.num');
@@ -572,7 +612,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
                              matched the numeric ids the handlers parse */
       if(!(idN > 0) || ids[idN]) return;
       ids[idN] = 1; added++;
-      var it = {id: idN, brand: x.brand || '', name: x.name || '', year: x.year || null,
+      var it = {id: idN, brand: x.brand || '', name: x.name || '', year: safeYear(x.year),
                 rating: x.rating != null ? x.rating : null, stars: x.stars || 0,
                 want: !!x.want, status: (x.status != null ? x.status : null),
                 added: x.added || Date.now()};
