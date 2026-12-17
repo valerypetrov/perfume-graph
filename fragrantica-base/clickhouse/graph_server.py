@@ -2112,6 +2112,34 @@ DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_no
        seasons, community_gender, daypart, popularity, scraped_at, description"""
 
 
+def content_similar(pid, topk=6):
+    """Feature #5 (Claude review): composition fallback for the 37% of the
+    catalogue with no "smells like" edge — the panel's similarity section
+    just disappears for them. Same scoring cooc_edges() applies to the
+    top-4500 graph nodes (deduped elements, idf = log(N/(1+bucket)) over
+    the FULL catalogue, top-k per node), computed on the fly: ~140 ms on
+    live CH, and it rides the 600 s dossier cache like everything else."""
+    rows = ch(f"""
+        WITH (SELECT count() FROM fragrances) AS N
+        SELECT f.id AS id, f.brand AS brand, f.name AS name, f.year AS year,
+               f.rating_avg AS rating, t.sc AS sc
+        FROM (SELECT x.j AS j, sum(log(N / (1 + c.cnt))) AS sc
+              FROM (SELECT DISTINCT arrayJoin(accords) AS e
+                    FROM fragrances WHERE id = {int(pid)}) AS me
+              INNER JOIN (SELECT DISTINCT id AS j, arrayJoin(accords) AS e
+                          FROM fragrances) AS x USING (e)
+              INNER JOIN (SELECT e, uniqExact(id) AS cnt
+                          FROM (SELECT id, arrayJoin(accords) AS e FROM fragrances)
+                          GROUP BY e) AS c USING (e)
+              WHERE x.j != {int(pid)}
+              GROUP BY j ORDER BY sc DESC, j ASC LIMIT {int(topk)}) AS t
+        INNER JOIN fragrances AS f ON f.id = t.j
+        ORDER BY t.sc DESC, t.j ASC""")
+    for r in rows:
+        r['sc'] = round(r['sc'], 2)
+    return rows
+
+
 def build_perfume(pid):
     rows = ch(f"SELECT {DETAIL_COLS} FROM fragrances WHERE id = {pid}")
     if not rows:
@@ -2207,9 +2235,16 @@ def build_perfume(pid):
     # opinion records behind them (records ≠ votes)
     _orow = ch(f"SELECT count() AS n FROM perfume_opinions WHERE perfume_id = {int(pid)}")
     oprec = _orow[0]['n'] if _orow else 0
-    return {'p': p, 'reminds': rem, 'alsoLiked': carousel('also_liked'),
+    alk = carousel('also_liked')
+    # feature #5 (Claude review): with no "smells like" edges at all the
+    # panel's similarity section just disappears — fall back to composition
+    # similarity. also_liked edges carry no votes, so they don't block it
+    # (41,607 perfumes qualify; 11,990 of those also show also-liked)
+    cl = content_similar(pid) if not rem else []
+    return {'p': p, 'reminds': rem, 'alsoLiked': alk,
             'opinions': {'pros': opinions('pros'), 'cons': cons_rows, 'n': oprec},
-            'dupes': dup, 'layers': build_layer_ideas(pid, excl)}
+            'dupes': dup, 'layers': build_layer_ideas(pid, excl),
+            'contentLike': cl}
 
 
 def build_similar_ex(pid, fam, brand, note, limit):

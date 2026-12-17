@@ -347,3 +347,24 @@ def test_validator_blocks_array_join_table_function():
 @pytest.mark.xfail(strict=True, reason='Part 1 #8: CH 497 unmapped -> raw text leaks to client')
 def test_validator_err_map_covers_497():
     assert 497 in gs._PG_ERR_MAP
+
+
+# --------------------------------------------- feature #5 composition fallback
+
+def test_content_similar_mapping():
+    fake = FakeCH([('FROM fragrances', [
+        {'id': 10, 'brand': 'B', 'name': 'X', 'year': 2020, 'rating': 4.1, 'sc': 11.7123},
+    ])])
+    gs.ch = fake
+    out = gs.content_similar(3)
+    assert out == [{'id': 10, 'brand': 'B', 'name': 'X', 'year': 2020,
+                    'rating': 4.1, 'sc': 11.71}]
+    sql = fake.calls[0]
+    assert 'uniqExact(id)' in sql        # idf bucket counts over full catalogue
+    assert 'DISTINCT' in sql             # deduped elements (cooc_edges parity)
+    assert 'LIMIT 6' in sql              # top-k per node, same as cooc_edges
+
+
+def test_content_similar_empty():
+    gs.ch = FakeCH([])
+    assert gs.content_similar(999999) == []

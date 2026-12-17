@@ -1447,6 +1447,11 @@ function renderDetail(d){
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
     ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    /* feature #5 (Claude review): no vote-based similarity at all -> fall
+       back to composition similarity with its own label (also-liked edges
+       carry no votes, so they don't block the fallback) */
+    ((d.reminds || []).length || !(d.contentLike || []).length ? '' :
+      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by shared accords (idf-weighted composition similarity over the full catalogue), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating)).join('') + '</div></div>') +
     '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
     ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
       (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
