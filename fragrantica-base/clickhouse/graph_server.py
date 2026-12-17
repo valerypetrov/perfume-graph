@@ -449,7 +449,8 @@ _pg_schema_cache = {'v': None}
 
 
 def pg_schema():
-    if _pg_schema_cache['v'] is None:
+    v = _pg_schema_cache['v']    # cycle-4: single read — _do_refresh clears the
+    if v is None:                # global between check and return (TOCTOU→None)
         gen = _cache_gen          # cycle-2 P2-2: capture before the build
         out = []
         for t in sorted(PG_TABLES):
@@ -464,7 +465,7 @@ def pg_schema():
             if _cache_gen == gen:
                 _pg_schema_cache['v'] = out
         return out
-    return _pg_schema_cache['v']
+    return v
 
 
 def _wilson(up, down):
@@ -615,8 +616,9 @@ def _fold_cols_ready():
     except Exception:
         return False
     now = time.time()
-    if (_fold_cols is None or _fold_cols[0] != snap
-            or (not _fold_cols[1] and now - _fold_cols[2] > 60)):
+    fc = _fold_cols              # cycle-4: single read — _do_refresh sets the
+    if (fc is None or fc[0] != snap        # global to None between the check and
+            or (not fc[1] and now - fc[2] > 60)):  # the return (TOCTOU→TypeError)
         gen = _cache_gen          # cycle-2 P2-2: capture before the build
         try:
             ok = bool(ch(
@@ -633,7 +635,7 @@ def _fold_cols_ready():
             if _cache_gen == gen:
                 _fold_cols = (snap, ok, now)
         return ok
-    return _fold_cols[1]
+    return fc[1]
 
 
 def _make_favicon():
@@ -4116,7 +4118,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         # registry's copy — so a truncated blob never serves as 200;
                         # unknown expected digest (legacy) falls back to the body hash
                         want = ((src['files'].get(name) or {}).get('sha256') if src else sup_dg)
-                        if want is None or _blob_hash_verified(name, body, want):
+                        # cycle-4: a current/prev-manifest blob always carries
+                        # sha256 (write_pack); a missing digest there is corruption
+                        # — fail closed. Fail-open stays for legacy superseded
+                        # entries (int form, no digest) inside the grace window.
+                        # The verifier is not called with want=None — that would
+                        # cache a meaningless False under the file identity.
+                        verified = (src is None) if want is None \
+                            else _blob_hash_verified(name, body, want)
+                        if verified:
                             etag = (want or hashlib.sha256(body).hexdigest())[:20]
                             self._send(200, body, gzipped=name.endswith('.gz'),
                                        ctype='application/json' if name.endswith('.json.gz')
