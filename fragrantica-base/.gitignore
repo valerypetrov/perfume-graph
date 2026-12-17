@@ -4,6 +4,8 @@ download/
 .venv-duckdb/
 scraper.sqlite
 scraper.log
+refresh.log
+refresh.launchd.log
 updates.jsonl
 clickhouse/fragrances.jsonl
 clickhouse/similar.jsonl
