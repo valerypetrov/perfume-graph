@@ -641,7 +641,7 @@ function readParams(p){
     }else if(NUM_KEYS.includes(k)){
       /* review-7: scientific notation ("mv=1e3") is a valid number — accept
          it and clamp like any other */
-      F[k] = /^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v) ? clampNum(k, v.slice(0, 8)) : (DEFAULTS[k] || '');
+      F[k] = /^\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v) ? clampNum(k, v) : (DEFAULTS[k] || '');   // review-9 P2-9: slice(0,8) truncated leading-zero values (mv=00000001000 -> 1); clampNum range-checks the full value
     } else {
       F[k] = v.slice(0, 60);
     }
@@ -717,12 +717,16 @@ function doSearch(reset){
     /* review-7: a filter change while "Show more" was pending left the
        button stuck on "Loading…" forever, and the auto relevance sort
        survived a cleared query via paths that skipped the q listener */
-    if(pendingMore){ pendingMore = false; const mb = $('moreBtn'); if(mb){ mb.textContent = 'Show more'; mb.disabled = false; } }
+    pendingMore = false;
+    /* review-9 P1-6: a replacement search disables pagination immediately — the old
+       code only reset the button when a "Show more" was already pending, so a visible
+       button stayed clickable and its append overrode the reset request */
+    var mbR = $('moreBtn'); if(mbR){ mbR.style.display = 'none'; mbR.disabled = true; }
     if(!F.sortUser && !F.q && F.sort === 'best'){
       F.sort = 'rating'; const sv = $('sort'); if(sv) sv.value = 'rating';
     }
   }
-  const seq = ++searchSeq;
+  const seq = reset ? ++searchSeq : searchSeq;   // review-9 P2-11: only a filter change bumps the generation — pagination reuses it so a pending histogram is not discarded without a replacement
   $('resN').textContent = '…';
   $('resSub').textContent = 'searching…';
   $('grid').classList.add('loading');
@@ -750,7 +754,13 @@ function doSearch(reset){
     if(seq !== searchSeq) return;
     $('grid').classList.remove('loading');
     $('grid').setAttribute('aria-busy', 'false');
-    if(pendingMore){ pendingMore = false; const b = $('moreBtn'); b.textContent = 'Show more'; b.disabled = false; }
+    if(reset){
+      /* review-9 P1-6: a failed RESET must not leave the previous result set on
+         screen as if it were current — clear it so the error stays honest */
+      rows = []; total = 0;
+      $('grid').innerHTML = '';
+      const mbF = $('moreBtn'); if(mbF){ mbF.style.display = 'none'; mbF.disabled = true; }
+    } else if(pendingMore){ pendingMore = false; const b = $('moreBtn'); b.textContent = 'Show more'; b.disabled = false; }
     $('resN').textContent = 'error';
     $('resSub').textContent = String(e.message || e).slice(0, 160);
   });
@@ -808,6 +818,7 @@ function renderHead(){
   const csvTr = $('csvTrunc');
   if(csvTr) csvTr.textContent = total > 10000 ? '(first 10,000 of ' + fmt(total) + ')' : '';
   $('moreBtn').style.display = rows.length < total ? '' : 'none';
+  $('moreBtn').disabled = rows.length >= total;   // review-9 P1-6: re-enable once the full set is on screen
   $('empty').style.display = total === 0 && rows.length === 0 ? '' : 'none';
   /* review-7 #6: zero results still teach — ngramDistance suggestions */
   const edym = $('emptyDym');
@@ -933,6 +944,7 @@ $('grid').addEventListener('keydown', e => {
 });
 let pendingMore = false;
 $('moreBtn').onclick = () => {
+  if($('grid').classList.contains('loading')) return;   // review-9 P1-6: ignore clicks while a search is in flight
   offset = rows.length;
   pendingMore = true;
   $('moreBtn').textContent = 'Loading…';

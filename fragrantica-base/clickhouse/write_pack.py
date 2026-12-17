@@ -134,6 +134,20 @@ def prune(current):
         _write_json(sup_path, sup)
 
 
+def _check_edge_list(edges, nn, label):
+    """review-9 P1-7: every force edge layer's endpoints are indices into nodes —
+    an out-of-range index would attach a vote to the wrong perfume client-side.
+    Returns an error string, or None when the layer is sound."""
+    for _e in edges:
+        if not (isinstance(_e, (list, tuple)) and len(_e) >= 2):
+            return '%s edge is not a [a, b, ...] pair: %r' % (label, _e)
+        _a, _b = _e[0], _e[1]
+        if not (isinstance(_a, int) and isinstance(_b, int)
+                and 0 <= _a < nn and 0 <= _b < nn):
+            return '%s edge index out of range (nodes=%d): %r' % (label, nn, _e)
+    return None
+
+
 def _validate(force_raw):
     """review-5 :69 — build AND VALIDATE before publishing: the manifest only
     moves once the force payload parses and carries a non-empty graph, so a
@@ -152,16 +166,17 @@ def _validate(force_raw):
         return 'force payload has no similarity edges (empty primary edges)'
     # review-9 P2-32: edge endpoints are indices into nodes — an out-of-range
     # index would attach a vote to the wrong perfume client-side (cf. P1-5)
+    # review-9 P1-7: the same index check applies to EVERY edge layer — a bad
+    # edgesNote/edgesAcc endpoint breaks graph init just the same
     _nn = len(payload['nodes'])
-    for _e in payload['edges']:
-        if not (isinstance(_e, (list, tuple)) and len(_e) >= 2):
-            return 'force edge is not a [a, b, ...] pair: %r' % (_e,)
-        _a, _b = _e[0], _e[1]
-        if not (isinstance(_a, int) and isinstance(_b, int)
-                and 0 <= _a < _nn and 0 <= _b < _nn):
-            return 'force edge index out of range (nodes=%d): %r' % (_nn, _e)
+    _err = _check_edge_list(payload['edges'], _nn, 'force')
+    if _err:
+        return _err
     if not isinstance(payload.get('edgesNote'), list) or not payload['edgesNote']:
         return 'force payload has no note edges'
+    _err = _check_edge_list(payload['edgesNote'], _nn, 'note')
+    if _err:
+        return _err
     if not payload.get('built'):
         return 'force payload has no snapshot tag'
     # review-7: a scent-families failure used to ship a pack with no badges —
@@ -171,13 +186,18 @@ def _validate(force_raw):
         return 'force payload has no fams (scent families missing — did build_families run?)'
     if not isinstance(payload.get('edgesAcc'), list) or not payload['edgesAcc']:
         return 'force payload has no edgesAcc'
+    _err = _check_edge_list(payload['edgesAcc'], _nn, 'accord')
+    if _err:
+        return _err
     return None
 
 
 def _validate_cloud_plain(data):
-    """review-9 P2-32: the cloud blob is [4-byte LE header length][header JSON]
-    [binary body]; validate the framing + header so a truncated build cannot
-    publish. Returns an error string, or None when the framing is sound."""
+    """review-9 P2-32/P1-7: the cloud blob is [4-byte LE header length][header
+    JSON padded to 4][little-endian columns]. Validate the framing, the header
+    counts AND every column offset/length/alignment so a header-only or
+    truncated build cannot publish (a bad column breaks the client's zero-copy
+    TypedArray views). Returns an error string, or None when sound."""
     if len(data) < 4:
         return 'cloud blob too short for a header'
     hlen = int.from_bytes(data[:4], 'little')
@@ -187,8 +207,45 @@ def _validate_cloud_plain(data):
         header = json.loads(data[4:4 + hlen].decode('utf-8'))
     except Exception as e:
         return 'cloud header is not valid JSON: %s' % e
-    if not isinstance(header, dict) or not isinstance(header.get('n'), int) or header['n'] < 0:
-        return 'cloud header has no valid point count (n)'
+    if not isinstance(header, dict):
+        return 'cloud header is not an object'
+    n, m = header.get('n'), header.get('m')
+    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+        return 'cloud header has no valid point count (n>0): %r' % (n,)
+    if not isinstance(m, int) or isinstance(m, bool) or m < 0:
+        return 'cloud header has no valid edge count (m>=0): %r' % (m,)
+    cols = header.get('cols')
+    if not isinstance(cols, dict) or not cols:
+        return 'cloud header has no column map'
+    body = data[4 + hlen:]
+    # every declared column must sit inside the body, 4-byte columns aligned
+    for name, span in cols.items():
+        if not (isinstance(span, (list, tuple)) and len(span) == 2):
+            return 'cloud column %r is not an [offset, length] pair: %r' % (name, span)
+        off, ln = span
+        if not (isinstance(off, int) and isinstance(ln, int) and off >= 0 and ln >= 0
+                and off + ln <= len(body)):
+            return 'cloud column %r out of range (body %d bytes): %r' % (name, len(body), span)
+    # per-column size must match the point/edge counts — catches a truncated body
+    # that still fits the framing (ids/ratings/votes are 4 B per point, nameOff
+    # carries n+1 cumulative offsets, years/brandIdx 2 B, dirs/genders/acc 1 B,
+    # the four edge columns 4 B per edge)
+    expect = {'ids': 4 * n, 'ratings': 4 * n, 'votes': 4 * n, 'nameOff': 4 * (n + 1),
+              'years': 2 * n, 'brandIdx': 2 * n, 'dirs': n, 'genders': n, 'acc': n,
+              'ea': 4 * m, 'eb': 4 * m, 'ev': 4 * m, 'ed': 4 * m}
+    for name, want in expect.items():
+        span = cols.get(name)
+        if span is None:
+            return 'cloud is missing column %r' % name
+        if span[1] != want:
+            return ('cloud column %r length %d != expected %d (n=%d m=%d)'
+                    % (name, span[1], want, n, m))
+    if 'nameBytes' not in cols:
+        return 'cloud is missing column nameBytes'
+    # 4-byte columns lead the body so each TypedArray view lands aligned
+    for name in ('ids', 'ratings', 'votes', 'nameOff', 'ea', 'eb', 'ev', 'ed'):
+        if cols[name][0] % 4 != 0:
+            return 'cloud column %r at unaligned offset %d' % (name, cols[name][0])
     return None
 
 
@@ -237,13 +294,24 @@ def main():
                                              hashlib.sha256(cloud_raw).hexdigest()[:12])
         # identical recipes to the server's live builders => byte-identical blobs
         # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
+        # review-9 P2-20: the snapshot tag is a DATE — same-day rebuilds keep it,
+        # so also fingerprint the DB (row count + max scraped_at) right before and
+        # after build_force(); a change mid-build is mixed-revision data even when
+        # the date tag never moved
+        _rev_q = "SELECT count() AS n, toString(max(scraped_at)) AS m FROM fragrances"
+        _rev0 = gs.ch(_rev_q)[0]
         force_payload = gs.build_force()
+        _rev1 = gs.ch(_rev_q)[0]
         # review-9 P2-32: reject a mixed-revision build — the pack records one
         # snapshot tag but build_force() re-queried the DB; if the snapshot moved
         # in between, the force data belongs to a different revision
         if force_payload.get('built') != snap:
             print('pack: MIXED REVISION (manifest %s != force built %s) — keeping the last published pack'
                   % (snap, force_payload.get('built')))
+            return 1
+        if (_rev0['n'], _rev0['m']) != (_rev1['n'], _rev1['m']):
+            print('pack: DB CHANGED DURING BUILD (%s/%s -> %s/%s) — keeping the last published pack'
+                  % (_rev0['n'], _rev0['m'], _rev1['n'], _rev1['m']))
             return 1
         force_payload['cloudUrl'] = '/static/' + cloud_name
         force_raw = json.dumps(force_payload, ensure_ascii=False,

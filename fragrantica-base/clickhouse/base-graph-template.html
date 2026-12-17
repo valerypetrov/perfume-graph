@@ -2069,11 +2069,21 @@ function drawLens(){
     placed.push(b); kept.push(c2);
   }
   // the hovered or keyboard-focused node force-reveals its suppressed name
-  const reveal = lensFocusId != null ? lensFocusId : state.hover;
+  // cycle-1 P2-16: hover wins while the pointer is active (matches the
+  // pointermove intent above); keyboard focus reveals only when not hovering
+  const reveal = state.hover != null ? state.hover : lensFocusId;
   if(reveal != null && pos.has(reveal)){
     let ch = cands.find(c2 => c2.id === reveal);
     if(!ch) ch = mkCand(reveal);
-    if(ch && !kept.includes(ch)) kept.push(ch);
+    if(ch && !kept.includes(ch)){
+      // cycle-1 P2-16: force-reveal skips the collision check but must still
+      // keep the label on screen — the same bounds the normal pass enforces
+      const wpx = ctx.measureText(ch.name).width * k;
+      const LX = fx + ch.lx*k, LY = fy + ch.ly*k, hpx = fs*k;
+      const x0 = ch.align === 'left' ? LX : ch.align === 'right' ? LX - wpx : LX - wpx/2;
+      if(!(x0 - 2 < 2 || x0 + wpx + 2 > right - 2 || LY - hpx*0.9 - 2 < 2 || LY + hpx*0.4 + 2 > H - 2))
+        kept.push(ch);
+    }
   }
   for(const c2 of kept){
     ctx.textAlign = c2.align;
@@ -3020,7 +3030,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   if(state.pathHl || state.hoodHl){ clearHL(); return; }
   const det = document.getElementById('details');
-  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; clearHL(); writeHashNow(); draw(); markTableSel(); }
+  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; cloudSelected = null; cloudHover = null; clearHL(); writeHashNow(); renderNow(); markTableSel(); }   // review-9 P2-17: Escape closed cloud details through the force renderer and kept cloudSelected
 } });
 
 // ---------- table ----------
@@ -3300,7 +3310,7 @@ async function expandNode(id, btn){
       const key = a < b ? a + '_' + b : b + '_' + a;
       if(havePair.has(key)) return;
       havePair.add(key);
-      const edge = {a, b, up, down, v:up + down, sat:true};
+      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true};   // cycle-1: simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
       edges.push(edge); ed++;
       if(state.dyn){
         // dyn view: mirror into the dyn store (isolation/hops/smells-like read
@@ -3498,6 +3508,7 @@ function openFamily(name){
     state.dynCapped = !!(d.capped || d.total > perf.length);
     applyFilters(); updateNoteStatus();
     if(perf.length) fitViewToIds(perf.map(p => p.id));
+    if(_pendingCam) applyPendingCam();   // cycle-1 P2-19: a saved camera deferred until the family nodes arrived
   }).catch(() => {
     if(state.familyQ !== name) return;
     state.familyLoading = false; state.familyQ = ''; state.familyCount = 0; state.dyn = null;
@@ -3941,8 +3952,13 @@ window.addEventListener('hashchange', () => {
    Hash carries the filter state; the camera rides alongside in localStorage. */
 let _pendingCam = null;
 function applyPendingCam(){
-  const c = _pendingCam; _pendingCam = null;
+  const c = _pendingCam;
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
+  // cycle-1 P2-19: an anchored camera whose node has not loaded yet (family/note
+  // dynamic source still fetching) must NOT fall back to the origin — keep it
+  // pending and let the load completion (openFamily) apply it
+  if(c.length >= 4 && !nodeById[c[1]] && (state.familyLoading || state.noteLoading)) return;
+  _pendingCam = null;
   // review-6 P1-3: through setCam — target must move WITH transform, else the
   // next zoom eases back to the stale target ("Zoom In appears to do nothing")
   // review-9 P2-28: distinguish the two camera shapes BY LENGTH — the old

@@ -50,18 +50,43 @@ if command -v clickhouse-local >/dev/null 2>&1 \
    && ! (command -v clickhouse >/dev/null 2>&1 && clickhouse client --query "SELECT 1" >/dev/null 2>&1); then
   echo "== clickhouse-local (data dir: ./ch_data) =="
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
-  # review-9 P1-10: the local branch has no duplicate protection — truncate
-  # before insert so a rerun rebuilds ./ch_data instead of appending to it
-  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrances"
-  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrance_similar"
-  clickhouse-local --path ./ch_data -q "INSERT INTO fragrances SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
+  # review-9 P1-2: load into staging tables and validate BEFORE swapping — the
+  # old code truncated both live tables up front, so a malformed input or a
+  # failed insert destroyed the previous usable ./ch_data. Staging keeps the
+  # live tables untouched until the new load is proven complete and unique.
+  clickhouse-local --path ./ch_data -q "CREATE TABLE IF NOT EXISTS fragrances_staging AS fragrances"
+  clickhouse-local --path ./ch_data -q "CREATE TABLE IF NOT EXISTS fragrance_similar_staging AS fragrance_similar"
+  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrances_staging"
+  clickhouse-local --path ./ch_data -q "TRUNCATE TABLE IF EXISTS fragrance_similar_staging"
+  clickhouse-local --path ./ch_data -q "INSERT INTO fragrances_staging SELECT * FROM file('fragrances.jsonl', JSONEachRow)"
+  # WHERE id != similar_id: the source dump contains a few self-loop edges
+  clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar_staging SELECT * FROM file('similar.jsonl', JSONEachRow) WHERE id != similar_id"
+  # review-9 P1-1: validate the staged load against the input files + uniqueness
+  # before it can replace the live tables (a partial/corrupt load aborts here)
+  EXP_F=$(wc -l < fragrances.jsonl | tr -d '[:space:]')
+  STG_F=$(clickhouse-local --path ./ch_data -q "SELECT count() FROM fragrances_staging")
+  STG_DUPF=$(clickhouse-local --path ./ch_data -q "SELECT count() - uniqExact(id) FROM fragrances_staging")
+  STG_DUPS=$(clickhouse-local --path ./ch_data -q "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar_staging")
+  if [ "$STG_F" -lt "$EXP_F" ] || [ "$STG_DUPF" != "0" ] || [ "$STG_DUPS" != "0" ]; then
+    mkdir -p pack
+    printf 'refusing: staged local import mismatch — fragrances %s/%s (dup ids %s, dup edges %s)\n' \
+      "$STG_F" "$EXP_F" "$STG_DUPF" "$STG_DUPS" > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: staged local import does not match input — live ./ch_data untouched — marker: pack/DERIVED_INCOMPLETE" >&2
+    clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrances_staging" || true
+    clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrance_similar_staging" || true
+    exit 2
+  fi
+  # atomic swap: the live tables now hold the validated data; drop the staging
+  # shells (after EXCHANGE they reference the superseded previous contents)
+  clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging"
+  clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"
+  clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrances_staging"
+  clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrance_similar_staging"
   # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
   # yearMin — NULL them after load (idempotent; no-op on clean data)
   clickhouse-local --path ./ch_data -q "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700"
   # review-5 :65 — import-time fold normalisation (search/lookup/suggest keys)
   python3 backfill_folds.py local
-  # WHERE id != similar_id: the source dump contains a few self-loop edges
-  clickhouse-local --path ./ch_data -q "INSERT INTO fragrance_similar SELECT * FROM file('similar.jsonl', JSONEachRow) WHERE id != similar_id"
   clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
   clickhouse-local --path ./ch_data -q "SELECT count() AS similar_edges FROM fragrance_similar"
   echo "== parquet export (optional) =="
@@ -102,26 +127,53 @@ elif command -v clickhouse >/dev/null 2>&1; then
   fi
   if [ "$CNT_F" != "0" ]; then
     echo "Table fragrances already has $CNT_F rows — base import skipped (duplicate protection)."
+    # review-9 P1-1: a previous partial import can leave duplicate ids/edges the
+    # pair guard above cannot see — validate uniqueness before the pipeline
+    # publishes whatever is already there
+    DUP_F=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id) FROM fragrances")
+    DUP_S=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar")
+    if [ "$DUP_F" != "0" ] || [ "$DUP_S" != "0" ]; then
+      mkdir -p pack
+      printf 'refusing: existing base data has duplicates — fragrances dup ids %s, similar dup edges %s (partial import?)\n' \
+        "$DUP_F" "$DUP_S" > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: existing base data has duplicates — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    fi
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
   else
     # review-9 P1-10: schema.sql already ran above (idempotent CREATE IF NOT EXISTS)
-    time clickhouse client --database fragrantica --query "INSERT INTO fragrances FORMAT JSONEachRow" < fragrances.jsonl
-    time    clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar FORMAT JSONEachRow" < similar.jsonl
+    # review-9 P1-1/P1-2: load into staging tables and validate BEFORE the live
+    # tables are touched — a failed or partial insert can no longer leave bad
+    # data in fragrances/fragrance_similar for the next run's skip path to accept
+    clickhouse client --database fragrantica --query "CREATE TABLE IF NOT EXISTS fragrances_staging AS fragrances"
+    clickhouse client --database fragrantica --query "CREATE TABLE IF NOT EXISTS fragrance_similar_staging AS fragrance_similar"
+    clickhouse client --database fragrantica --query "TRUNCATE TABLE IF EXISTS fragrances_staging"
+    clickhouse client --database fragrantica --query "TRUNCATE TABLE IF EXISTS fragrance_similar_staging"
+    time clickhouse client --database fragrantica --query "INSERT INTO fragrances_staging FORMAT JSONEachRow" < fragrances.jsonl
+    time    clickhouse client --database fragrantica --query "INSERT INTO fragrance_similar_staging FORMAT JSONEachRow" < similar.jsonl
     # review-9 P1-10: a staged import must match the source — fewer rows than the
-    # input means a partial insert; duplicate (id, similar_id, kind) edges mean a
-    # corrupted load. Gate before anything publishes.
+    # input means a partial insert; duplicate ids/edges mean a corrupted load.
+    # Gate before the swap so the live tables stay clean on a mismatch.
     EXP_F=$(wc -l < fragrances.jsonl | tr -d '[:space:]')
     EXP_S=$(wc -l < similar.jsonl | tr -d '[:space:]')
-    GOT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances")
-    GOT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar")
-    DUP_S=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar")
-    if [ "$GOT_F" -lt "$EXP_F" ] || [ "$GOT_S" -lt "$EXP_S" ] || [ "$DUP_S" != "0" ]; then
+    GOT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances_staging")
+    GOT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar_staging")
+    DUP_F=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id) FROM fragrances_staging")
+    DUP_S=$(clickhouse client --database fragrantica --query "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar_staging")
+    if [ "$GOT_F" -lt "$EXP_F" ] || [ "$GOT_S" -lt "$EXP_S" ] || [ "$DUP_F" != "0" ] || [ "$DUP_S" != "0" ]; then
       mkdir -p pack
-      printf 'refusing: staged import mismatch — fragrances %s/%s, similar %s/%s (dup edges %s)\n' \
-        "$GOT_F" "$EXP_F" "$GOT_S" "$EXP_S" "$DUP_S" > pack/DERIVED_INCOMPLETE
-      echo "== import stopped: staged import does not match input files — marker: pack/DERIVED_INCOMPLETE" >&2
+      printf 'refusing: staged import mismatch — fragrances %s/%s (dup ids %s), similar %s/%s (dup edges %s)\n' \
+        "$GOT_F" "$EXP_F" "$DUP_F" "$GOT_S" "$EXP_S" "$DUP_S" > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: staged import does not match input files — live tables untouched — marker: pack/DERIVED_INCOMPLETE" >&2
+      clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrances_staging" || true
+      clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrance_similar_staging" || true
       exit 2
     fi
+    # atomic swap: live tables now hold the validated data; drop the staging shells
+    clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging"
+    clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"
+    clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrances_staging"
+    clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrance_similar_staging"
     clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"
     clickhouse client --database fragrantica --query "SELECT count() AS similar_edges FROM fragrance_similar"
   fi

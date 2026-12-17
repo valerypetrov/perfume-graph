@@ -1528,6 +1528,12 @@ def _num_param_errors(qs):
         if not re.fullmatch(pat, v):
             bad.append(k + '=' + v[:16])
             continue
+        # review-9 P2-5: _dig() caps integers at 10 digits — reject the same
+        # length here so an over-long value 400s instead of passing validation
+        # and being silently dropped by _search_where
+        if k in _NUM_INT_FIELDS and len(v) > 10:
+            bad.append(k + '=' + v[:16] + ' too long (max 10 digits)')
+            continue
         lo, hi = _NUM_RANGES[k]
         if not lo <= float(v) <= hi:
             bad.append(k + '=' + v[:16] + ' out of range ' + str(lo) + '-' + str(hi))
@@ -1976,6 +1982,7 @@ def _id_exists(pid):
     except Exception:
         return True          # CH down: do not 404 on a server problem
     with _IDS_LOCK:
+        gen0 = _cache_gen          # review-9 P1-3: capture the refresh generation
         if _IDS.get('snap') != snap:
             try:
                 new_set = {int(r['id']) for r in ch('SELECT id FROM fragrances')}
@@ -1983,6 +1990,11 @@ def _id_exists(pid):
                 if _IDS.get('set') is None:
                     return True              # never built: no 404 on server trouble
                 return pid in _IDS['set']    # keep serving the previous set
+            if _cache_gen != gen0:
+                # review-9 P1-3: a refresh landed while the query ran — do not
+                # publish the pre-refresh set under the (unchanged) same-day
+                # snap tag, or it would be reused indefinitely (false 404s)
+                return pid in _IDS.get('set', ())
             _IDS['snap'] = snap
             _IDS['set'] = new_set
         return pid in _IDS.get('set', ())
@@ -1990,7 +2002,7 @@ def _id_exists(pid):
 
 def build_suggest(t, q):
     # review-4 #4: fold the query so accented/case variants stop caching []
-    h = _hl(_fold(q[:40]))
+    h = _hl(_fold(q[:40].lower()))   # review-9 P2-6: _fold keeps case; columns are lowerUTF8'd
     if t in ('accords', 'perfumers', 'xaccords'):
         # review-7: per-snapshot vocabulary + Python substring filter
         return _suggest_vocab(t, q)
@@ -2001,7 +2013,7 @@ def build_suggest(t, q):
         toks = [x for x in re.split(r'\W+', _fold(q[:40])) if x][:6]
         if not toks:
             toks = [_fold(q[:40])]
-        qnh = _hl(re.sub(r'[^0-9a-zа-яё]+', '', _fold(q[:40])))
+        qnh = _hl(re.sub(r'[^0-9a-zа-яё]+', '', _fold(q[:40].lower())))   # review-9 P2-6: exact target must be lowercase to match the folded column
         if _fold_cols_ready():
             lk, nko = "concat(brand_fold, ' ', name_fold)", 'name_fold'
         else:
@@ -2429,7 +2441,9 @@ def build_perfumer(name):
     # review-9 P2-18: arrayDistinct dedupes a collaborator listed twice on one
     # perfume (perfumers is a free-form array), so count() no longer double-counts
     collabs = ch(f"SELECT other AS collab, count() AS n,"
-                 f" groupArray(4)((id, concat(brand, ' · ', name))) AS works"
+                 # review-9 P2-7: arraySort + slice keeps a DETERMINISTIC sample —
+                 # groupArray(4) returned an arbitrary, rebuild-varying 4 works
+                 f" arraySlice(arraySort(groupArray((id, concat(brand, ' · ', name)))), 1, 4) AS works"
                  f" FROM (SELECT id, brand, name, arrayJoin(arrayDistinct(arrayFilter(x -> x != {h}, perfumers))) AS other"
                  f" FROM fragrances WHERE has(perfumers, {h}))"
                  f" WHERE other != '' GROUP BY other ORDER BY n DESC, collab ASC LIMIT 12")
@@ -2649,7 +2663,11 @@ def build_recommend(ids):
         a[1] = sum(v[1] for v in a[2].values())
     if not agg:
         return []
-    oids = ','.join(map(str, list(agg)[:500]))
+    # review-9 P2-8: rank candidates by total up-votes BEFORE the 500-id cap —
+    # dict order is first-seen (query order), so an arbitrary 500 of a larger
+    # candidate set survived and reversing input rows changed the top results
+    ranked = sorted(agg.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    oids = ','.join(str(oid) for oid, _ in ranked[:500])
     meta = {r['id']: r for r in ch(
         f"SELECT id, brand, name, ifNull(year,0) AS year, rating_avg AS rating,"
         f" ifNull(rating_votes,0) AS votes FROM fragrances"
@@ -3553,7 +3571,8 @@ def _do_refresh():
     # fold check or a stale vocabulary was remembered forever
     _fold_cols = None
     _SUG_VOCAB.clear()
-    _IDS.clear()
+    with _IDS_LOCK:      # review-9 P1-3: same lock as _id_exists' rebuild — the
+        _IDS.clear()     # clear can no longer be overwritten by an in-flight publish
     with _force_lock:
         _force_cache = None
     return json.dumps({'ok': True})
@@ -3616,8 +3635,11 @@ def cached(key, fn):
             e = _agg_cache.get(key)
             if e and time.time() - e[0] < 60:
                 return e[2]
+        gen = _cache_gen          # review-9 P2-1: capture before the build
         val = fn()
         with _cache_lock:
+            if _cache_gen != gen:
+                return val        # a refresh landed mid-build — don't cache stale
             _agg_cache[key] = (time.time(), '', val)
         return val
     tag = _snap_tag()
@@ -3667,11 +3689,17 @@ def get_force_html():
         # 'force' pointer names the current one (fallback: old-style name)
         fn = (m or {}).get('force') or ('force-%s.json.gz' % m['snapshot'] if m else '')
         payload = None
-        if m and fn in m['files']:
+        # review-9 P1-4: trust the pack ONLY when its snapshot matches the live
+        # tag — a stale pack (September data under a December snapshot) must not
+        # shadow the live builders for the ACTIVE page; /static/ keeps serving
+        # historical blobs for tabs opened before the advance.
+        # review-9 P1-5: also catch EOFError/zlib.error — a truncated force gzip
+        # raises those (not OSError/ValueError), which would 500 the whole page
+        if m and fn in m['files'] and m.get('snapshot') == _snap_tag():
             try:
                 with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
                     payload = json.loads(f.read().decode('utf-8'))
-            except (OSError, ValueError, KeyError) as e:
+            except (OSError, ValueError, KeyError, EOFError, zlib.error) as e:
                 # review-9 P2-26: a missing/corrupt pack blob must fall back to
                 # the live builders, not 500 the whole page
                 print('pack: force blob unreadable (%s), live build' % e, flush=True)
@@ -3710,9 +3738,12 @@ def get_note_filter_gz(q, sel=None):
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
+    gen = _cache_gen          # review-9 P2-1: capture before the build
     body = gzip.compress(json.dumps(build_note_filter(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
+        if _cache_gen != gen:
+            return body       # a refresh landed mid-build — don't cache stale
         while len(_note_cache) >= 32:
             _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
         _note_cache[key] = (now, body)
@@ -3726,9 +3757,12 @@ def get_note_perfumes_gz(q, sel=None):
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
+    gen = _cache_gen          # review-9 P2-1: capture before the build
     body = gzip.compress(json.dumps(build_note_perfumes(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
+        if _cache_gen != gen:
+            return body       # a refresh landed mid-build — don't cache stale
         while len(_note_cache) >= 32:
             _note_cache.pop(min(_note_cache, key=lambda kk: _note_cache[kk][0]))
         _note_cache[key] = (now, body)
@@ -3745,8 +3779,11 @@ def _bounded(key, ttl, fn):
                 _item_cache.move_to_end(key)
                 return e[2]
             del _item_cache[key]
+    gen = _cache_gen          # review-9 P2-1: capture before the build
     val = fn()
     with _cache_lock:
+        if _cache_gen != gen:
+            return val        # a refresh landed mid-build — don't cache stale
         _item_cache[key] = (now, ttl, val)
         _item_cache.move_to_end(key)
         while len(_item_cache) > ITEM_CACHE_MAX:
@@ -3757,7 +3794,7 @@ def _bounded(key, ttl, fn):
 def get_suggest(t, q):
     # review-9 P2-25: key off the folded query the builder actually matches on —
     # q.lower() kept accent/case variants as separate cache entries
-    return _bounded('s:%s:%s' % (t, _fold(q[:40])), TTL, lambda: build_suggest(t, q))
+    return _bounded('s:%s:%s' % (t, _fold(q[:40].lower())), TTL, lambda: build_suggest(t, q))
 
 
 def get_perfume(pid):
@@ -3936,9 +3973,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # force DATA points at (DATA.cloudUrl), never this URL
                 m = _pack_manifest()
                 cn = (m or {}).get('cloud') or ('cloud-%s.bin.gz' % m['snapshot'] if m else '')
-                if m and cn in m.get('files', {}):
-                    with open(os.path.join(PACK_DIR, cn), 'rb') as f:
-                        body = f.read()
+                body = None
+                # review-9 P1-4: only the pack cloud whose snapshot matches the
+                # live tag may shadow the live cloud for the ACTIVE endpoint
+                if m and cn in m.get('files', {}) and m.get('snapshot') == _snap_tag():
+                    try:
+                        with open(os.path.join(PACK_DIR, cn), 'rb') as f:
+                            body = f.read()
+                    except OSError as e:
+                        # review-9 P1-5: a missing/unreadable pack blob must fall
+                        # back to the live builder, not 500
+                        print('pack: cloud blob unreadable (%s), live build' % e, flush=True)
+                        body = None
+                if body is not None:
                     self._send(200, body, gzipped=True, ctype='application/octet-stream',
                                headers={'ETag': '"' + m['files'][cn]['sha256'][:20] + '"',
                                         'Cache-Control': 'no-cache'})
@@ -4628,18 +4675,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         _pg_th = threading.Thread(target=_pg_watch, daemon=True)
         t0 = time.time()
         try:
-            # review-9 P2-22: inside the try — a thread-start failure can no
-            # longer leak the concurrency slot (the finally releases it)
-            _pg_th.start()
-            # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
-            # result flags `truncated` instead of erroring with a raw
-            # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
-            # profile allows 2100 rows so the wrap itself never trips the cap
             # review-3 feature 9: explain:true plans without running; params
             # fill {name:Type} placeholders via param_<name> URL args
             explain = bool(req.get('explain'))
             params = req.get('params') if isinstance(req.get('params'), dict) else {}
             capped = False
+            # review-9 P2-2: initialise request state BEFORE the watcher start —
+            # a thread-start failure lands in the except handler, which reads
+            # explain/params (still unbound if assigned after start())
+            # review-9 P2-22: start() stays inside the try — a thread-start
+            # failure can no longer leak the concurrency slot (finally frees it)
+            _pg_th.start()
+            # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
+            # result flags `truncated` instead of erroring with a raw
+            # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
+            # profile allows 2100 rows so the wrap itself never trips the cap
             if explain:
                 run_sql = 'EXPLAIN ' + sql
             else:

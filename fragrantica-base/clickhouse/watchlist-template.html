@@ -221,7 +221,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   /* review-9 P1-1: the imported JSON year was rendered raw — a crafted export
      could carry markup that persists in localStorage and executes on render */
-  function safeYear(v){ var y = parseInt(v, 10); return (y >= 1800 && y <= 2200) ? y : null; }
+  function safeYear(v){ var y = parseInt(v, 10); return (y >= 1700 && y <= 2200) ? y : null; }   // review-9 P2-12: import pipeline floor is 1700 (catalog has e.g. 4711 / 1792)
   function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } }
   // review-9 P2-30: noRev keeps background metadata refreshes from bumping
   // _shelfRev — that revision owns the feed/for-you builds, and invalidating an
