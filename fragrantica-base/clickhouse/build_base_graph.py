@@ -141,7 +141,9 @@ def main():
                       r['votes'], r['descr']])
         urls[str(r['id'])] = r['url']
 
-    # dedupe undirected pairs, keep max total votes with its up/down split
+    # dedupe undirected pairs with the UNIFIED direction rule (Claude review
+    # P2 #5): (up, -down, -id) — must match graph_server._edge_rank and
+    # EDGE_ALL_SQL, or the pack and the live server disagree on direction
     best = {}
     for e in erows:
         a, b = idx.get(e['id']), idx.get(e['similar_id'])
@@ -149,11 +151,12 @@ def main():
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
-            best[key] = (e['up'], e['down'])
+        rank = (e['up'], -e['down'], -e['id'])
+        if cur is None or rank > (cur[0], -cur[1], -cur[2]):
+            best[key] = (e['up'], e['down'], e['id'])
     # top-8 per node by votes
     per_node = {}
-    for (a, b), (up, down) in best.items():
+    for (a, b), (up, down, _i) in best.items():
         for x, y in ((a, b), (b, a)):
             lst = per_node.setdefault(x, [])
             lst.append((up, down, y))

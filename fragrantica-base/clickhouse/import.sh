@@ -9,6 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Claude review P2 #7: pin the interpreter — bare `python3` resolves to the CLT
+# 3.9 under launchd/cron, whose gzip stamps the current time into pack blobs
+# (manifest churn on every rerun). Override with PERFUME_PYTHON if needed.
+PY="${PERFUME_PYTHON:-/opt/homebrew/bin/python3}"
+[ -x "$PY" ] || PY="$(command -v python3)"
+
 # review-7 #10: every exit path records the run — pack/LAST_RUN.json gets the
 # exit code, the failed step and the pack revision; a non-zero exit that did
 # not already write pack/DERIVED_INCOMPLETE gets the marker here (a mid-run
@@ -51,7 +57,7 @@ on_exit() {
   fi
   [ $code -ne 0 ] && failed="${BASH_COMMAND//\"/\\\"}"
   if [ -f pack/manifest.json ]; then
-    rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
+    rev=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
       pack/manifest.json 2>/dev/null || true)
   fi
   printf '{"ts":"%s","exit":%s,"failed_step":"%s","pack_revision":"%s","refreshed":"%s"}\n' \
@@ -152,7 +158,7 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   # yearMin — NULL them after load (idempotent; no-op on clean data)
   clickhouse-local --path ./ch_data -q "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700"
   # review-5 :65 — import-time fold normalisation (search/lookup/suggest keys)
-  python3 backfill_folds.py local
+  "$PY" backfill_folds.py local
   clickhouse-local --path ./ch_data -q "SELECT count() AS fragrances FROM fragrances"
   clickhouse-local --path ./ch_data -q "SELECT count() AS similar_edges FROM fragrance_similar"
   echo "== parquet export (optional) =="
@@ -316,12 +322,12 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE id = similar_id SETTINGS mutations_sync = 1"
   clickhouse client --database fragrantica --query "ALTER TABLE fragrances UPDATE year = NULL WHERE year IS NOT NULL AND year < 1700 SETTINGS mutations_sync = 1"
   # review-5 :65 — import-time fold normalisation (search/lookup/suggest keys)
-  python3 backfill_folds.py
+  "$PY" backfill_folds.py
   echo "== pipeline: normalize family_norm =="
-  python3 normalize_family.py
+  "$PY" normalize_family.py
   echo "== pipeline: import opinions (ai_summary) =="
   if [ -f ../download/perfumes.jsonl ]; then
-    PG_PIPELINE=1 python3 import_opinions.py ../download/perfumes.jsonl
+    PG_PIPELINE=1 "$PY" import_opinions.py ../download/perfumes.jsonl
   else
     echo "  skipped: ../download/perfumes.jsonl not found"
     MISSING_INPUTS="$MISSING_INPUTS ../download/perfumes.jsonl"
@@ -336,7 +342,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
     exit 2
   fi
   echo "== pipeline: build scent families =="
-  python3 build_families.py
+  "$PY" build_families.py
   echo "== pipeline: orphan guard (edges/families must point at live fragrances) =="
   clickhouse client --database fragrantica --query "ALTER TABLE fragrance_similar DELETE WHERE similar_id NOT IN (SELECT id FROM fragrances) OR id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
   clickhouse client --database fragrantica --query "ALTER TABLE scent_families DELETE WHERE perfume_id NOT IN (SELECT id FROM fragrances) SETTINGS mutations_sync = 1"
@@ -347,7 +353,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
   # pack) left a window where caches were new but the pack was stale or absent,
   # and a failed pack write still exited 0.
   echo "== pipeline: write static pack (immutable per-snapshot files) =="
-  if ! python3 write_pack.py; then
+  if ! "$PY" write_pack.py; then
     mkdir -p pack
     printf 'derived imports incomplete — pack publish failed\n' > pack/DERIVED_INCOMPLETE
     echo "== PACK PUBLISH FAILED — last good pack kept; run marked incomplete =="
@@ -367,7 +373,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
   esac
   # review-7 #3: prune AFTER the refresh (publishing stays before it, review-6):
   # cleanup must not race the moment new data goes live
-  if ! python3 write_pack.py --prune-only; then
+  if ! "$PY" write_pack.py --prune-only; then
     echo "  (warning: pack prune failed — non-fatal)" >&2
   fi
   # review-5 :69 — a run with missing inputs is incomplete: say so loudly,

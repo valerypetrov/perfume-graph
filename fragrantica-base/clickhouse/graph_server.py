@@ -242,7 +242,8 @@ _PG_BAD_FUNC = re.compile(
     r'\b(?:url|file|s3|s3Cluster|urlCluster|fileCluster|remote|remoteSecure|mysql|'
     r'mysqlCluster|postgres|postgresCluster|jdbc|odbc|hdfs|input|zip|gzip|redis|'
     r'mongodb|kafka|rabbitmq|nats|executable|executablePool|clusterAllReplicas|'
-    r'azureCluster|elastic|numbers|numbersMutable|generateRandom)\s*\(', re.IGNORECASE)
+    r'azureCluster|elastic|numbers|numbers_mt|numbersMutable|zeros|zeros_mt|'
+    r'generateRandom|generate_series|merge|view|cluster|loop)\s*\(', re.IGNORECASE)
 _PG_CLAUSE_STOP = re.compile(
     r'\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|UNION\s+ALL|UNION|WINDOW|'
     r'SETTINGS|FORMAT|INTO\s+OUTFILE)\b', re.IGNORECASE)
@@ -263,6 +264,9 @@ _PG_ERR_MAP = {
     '457': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
     # this CH build answers UNKNOWN_QUERY_PARAMETER with 456
     '456': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
+    # Claude review P2 #8: ACCESS_DENIED — a table the playground user has no
+    # grant for; without a mapping the raw text (incl. the CH user name) leaks
+    '497': 'table not allowed — the playground user may only read the catalogue tables',
 }
 
 
@@ -302,12 +306,11 @@ def validate_playground_sql(q):
         return 'FORMAT clause is not allowed'
     ok = PG_TABLES | {'fragrantica.' + t for t in PG_TABLES}
     aliases = {m.group(1).lower() for m in re.finditer(r'\b([A-Za-z_]\w*)\s+AS\s*\(', q2)}
-    for m in re.finditer(r'\b(?:FROM|JOIN)\b(.{0,120})', q2, re.IGNORECASE | re.DOTALL):
-        # review-9 P2-21: stop the scan at the next clause keyword — the fixed
-        # 120-char window swallowed GROUP BY/ORDER BY lists whose comma-separated
-        # columns were then misread as table names ("GROUP BY brand, gender"
-        # answered "table not allowed: gender")
-        window = m.group(1)
+    # Claude review P2 #8: each FROM/JOIN gets its OWN 120-char window — the
+    # old pattern consumed the window, so a JOIN or subquery inside it was
+    # never scanned ("FROM fragrances f JOIN numbers_mt(1e9) n ON 1" passed)
+    for m in re.finditer(r'\b(?:FROM|JOIN)\b', q2, re.IGNORECASE | re.DOTALL):
+        window = q2[m.end():m.end() + 120]
         _cs = _PG_CLAUSE_STOP.search(window)
         if _cs:
             window = window[:_cs.start()]
@@ -740,11 +743,15 @@ ORDER BY id
 """
 
 # undirected "smells like" edges across the full 140k base (votes >= 2),
-# deduplicated to the strongest vote count per pair — powers LOD edge drawing.
+# deduplicated per pair with the UNIFIED direction rule — powers LOD edge
+# drawing. Claude review P2 #5: the key (up, -down, -id) mirrors
+# _edge_rank() and build_base_graph.py so cloud and force agree on which
+# direction of a both-ways pair survives (was: max(up) here vs (up+down, up)
+# in Python — 1,100 live pairs disagreed, 129 drew dashed-vs-solid)
 EDGE_ALL_SQL = """
 SELECT least(id, similar_id) AS a, greatest(id, similar_id) AS b,
-       max(up_votes) AS v,
-       argMax(down_votes, (up_votes, -id)) AS down
+       argMax(up_votes, (up_votes, -down_votes, -id)) AS v,
+       argMax(down_votes, (up_votes, -down_votes, -id)) AS down
 FROM fragrance_similar
 WHERE kind = 'reminds' AND up_votes + down_votes >= 2
 GROUP BY a, b
@@ -813,6 +820,14 @@ def note_match_notes(sel):
         % (n.encode('utf-8').hex(), _NOTE_ARR) for n in notes)
 
 
+def _edge_rank(up, down, eid):
+    """Unified edge-direction rule (Claude review P2 #5): of a pair's both-ways
+    rows the winner has most up-votes; ties go to fewer down-votes, then the
+    smaller source id. Mirrored by EDGE_ALL_SQL's argMax key and by
+    build_base_graph.py — keep all three in sync."""
+    return (up, -down, -eid)
+
+
 def _force_payload(ids, total):
     """Shared force payload: node rows + intra-set reminds edges (up+down>=2)."""
     if not ids:
@@ -838,9 +853,9 @@ def _force_payload(ids, total):
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
-            best[key] = (e['up'], e['down'])
-    return {'nodes': nodes, 'edges': [[a, b, up, down] for (a, b), (up, down) in best.items()],
+        if cur is None or _edge_rank(e['up'], e['down'], e['id']) > _edge_rank(*cur):
+            best[key] = (e['up'], e['down'], e['id'])
+    return {'nodes': nodes, 'edges': [[a, b, up, down] for (a, b), (up, down, _i) in best.items()],
             'total': total, 'capped': total > DYN_MAX}
 
 
@@ -916,10 +931,10 @@ def get_neighbors(pid):
         if other == pid:
             continue
         cur = best.get(other)
-        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
-            best[other] = (e['up'], e['down'])
+        if cur is None or _edge_rank(e['up'], e['down'], e['id']) > _edge_rank(*cur):
+            best[other] = (e['up'], e['down'], e['id'])
     total = len(best)
-    items = sorted(best.items(), key=lambda kv: (-_wilson(*kv[1]), kv[0]))[:30]
+    items = sorted(best.items(), key=lambda kv: (-_wilson(kv[1][0], kv[1][1]), kv[0]))[:30]
     if not items:
         return {'nodes': [], 'edges': [], 'total': 0}
     idlist = ','.join(str(i) for i, _ in items)
@@ -927,7 +942,7 @@ def get_neighbors(pid):
     # edges — the IN() query is unordered, so index the rows and walk items
     byid = {r['id']: r for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})")}
     nodes = []
-    for i, (up, down) in items:
+    for i, (up, down, _i) in items:
         r = byid.get(i)
         if r is None:
             continue
@@ -935,7 +950,7 @@ def get_neighbors(pid):
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
                       r['votes']])
-    edges = [[pid, i, up, down] for i, (up, down) in items]
+    edges = [[pid, i, up, down] for i, (up, down, _i) in items]
     return {'nodes': nodes, 'edges': edges, 'total': total}
 
 
@@ -974,16 +989,19 @@ def get_similar_batch(ids):
         a, b = e['id'], e['similar_id']
         if a == b:
             continue
-        pair = (e['up'], e['down'])
-        if a in best and (b not in best[a] or pair > best[a][b]):
+        # unified rule (Claude review P2 #5): (up, -down, -id) — the id rides
+        # along so the tie-break stays deterministic whatever order rows arrive in
+        rank = _edge_rank(e['up'], e['down'], e['id'])
+        pair = (e['up'], e['down'], e['id'])
+        if a in best and (b not in best[a] or rank > _edge_rank(*best[a][b])):
             best[a][b] = pair
-        if b in best and (a not in best[b] or pair > best[b][a]):
+        if b in best and (a not in best[b] or rank > _edge_rank(*best[b][a])):
             best[b][a] = pair
     out, need = {}, set()
     for i, nbrs in best.items():
         # Wilson-ranked (P1); the number shown stays the total vote count
-        top = sorted(nbrs.items(), key=lambda kv: (-_wilson(*kv[1]), kv[0]))[:4]
-        out[str(i)] = [[n, u + d] for n, (u, d) in top]
+        top = sorted(nbrs.items(), key=lambda kv: (-_wilson(kv[1][0], kv[1][1]), kv[0]))[:4]
+        out[str(i)] = [[n, u + d] for n, (u, d, _i) in top]
         need.update(n for n, _ in top)
     names = {}
     if need:
@@ -1107,10 +1125,10 @@ def build_force():
             continue
         key = (min(a, b), max(a, b))
         cur = best.get(key)
-        if cur is None or (e['up'] + e['down'], e['up']) > (cur[0] + cur[1], cur[0]):
-            best[key] = (e['up'], e['down'])
+        if cur is None or _edge_rank(e['up'], e['down'], e['id']) > _edge_rank(*cur):
+            best[key] = (e['up'], e['down'], e['id'])
     per_node = {}
-    for (a, b), (up, down) in best.items():
+    for (a, b), (up, down, _i) in best.items():
         for x, y in ((a, b), (b, a)):
             per_node.setdefault(x, []).append((up, down, y))
     edges, seen = [], set()
@@ -2175,15 +2193,16 @@ def build_perfume(pid):
         # brand, similar rating, and a real price-value margin (>= 0.3).
         rows = ch(f"""
             SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
-                   f.price_value_avg AS pv, s.up AS up, s.down AS down,
-                   s.up + s.down AS v
-            FROM (SELECT oid, max(up_votes) AS up, max(down_votes) AS down
-                  FROM (SELECT similar_id AS oid, up_votes, down_votes
+                   f.price_value_avg AS pv, s.ud.1 AS up, s.ud.2 AS down,
+                   s.ud.1 + s.ud.2 AS v
+            FROM (SELECT oid, max_by((up_votes, down_votes),
+                                    (up_votes, -down_votes, d)) AS ud
+                  FROM (SELECT similar_id AS oid, up_votes, down_votes, 1 AS d
                         FROM fragrance_similar WHERE id = {pid} AND kind = 'reminds'
                         UNION ALL
-                        SELECT id AS oid, up_votes, down_votes
+                        SELECT id AS oid, up_votes, down_votes, 0 AS d
                         FROM fragrance_similar WHERE similar_id = {pid} AND kind = 'reminds')
-                  GROUP BY oid HAVING up > down AND up >= 20) AS s
+                  GROUP BY oid HAVING ud.1 > ud.2 AND ud.1 >= 20) AS s
             INNER JOIN fragrances AS f ON f.id = s.oid
             WHERE {_TROLL_GATE} AND f.id != {pid}
               AND f.brand != (SELECT brand FROM fragrances WHERE id = {pid})
@@ -2256,18 +2275,19 @@ def build_similar_ex(pid, fam, brand, note, limit):
     cands = ch(f"""
         SELECT f.id AS id, f.brand AS brand, f.name AS name, f.year AS year,
                f.family_norm AS family, f.rating_avg AS rating,
-               s.up AS up, s.down AS down, s.up + s.down AS v,
+               s.ud.1 AS up, s.ud.2 AS down, s.ud.1 + s.ud.2 AS v,
                {_NOTE_ARR} AS notes
-        FROM (SELECT oid, max(up_votes) AS up, max(down_votes) AS down
-              FROM (SELECT similar_id AS oid, up_votes, down_votes
+        FROM (SELECT oid, max_by((up_votes, down_votes),
+                                (up_votes, -down_votes, d)) AS ud
+              FROM (SELECT similar_id AS oid, up_votes, down_votes, 1 AS d
                     FROM fragrance_similar WHERE id = {pid} AND kind = 'reminds'
                     UNION ALL
-                    SELECT id AS oid, up_votes, down_votes
+                    SELECT id AS oid, up_votes, down_votes, 0 AS d
                     FROM fragrance_similar WHERE similar_id = {pid} AND kind = 'reminds')
-              GROUP BY oid HAVING up > down AND up >= 20) AS s
+              GROUP BY oid HAVING ud.1 > ud.2 AND ud.1 >= 20) AS s
         INNER JOIN fragrances AS f ON f.id = s.oid
         WHERE {_TROLL_GATE} AND f.id != {pid}
-        ORDER BY s.up + s.down DESC, f.id ASC LIMIT 400""")
+        ORDER BY s.ud.1 + s.ud.2 DESC, f.id ASC LIMIT 400""")
     fam_l, note_l = fam.lower(), note.lower()
     rows, bc, nc = [], {}, {}
     for c in cands:
@@ -3800,14 +3820,19 @@ _blob_hash_ok = {}
 
 
 def _blob_hash_verified(name, body, want):
+    # Claude review (lower priority): `want` is part of the key and an empty
+    # want is never cached — a miss recorded under (name, mtime, size) with
+    # want=None made /static/ keep 404ing a repaired blob until its mtime moved
+    if not want:
+        return False
     try:
         st = os.stat(os.path.join(PACK_DIR, name))
-        key = (name, st.st_mtime_ns, st.st_size)
+        key = (name, st.st_mtime_ns, st.st_size, want)
     except OSError:
-        key = (name, None, None)
+        key = (name, None, None, want)
     ok = _blob_hash_ok.get(key)
     if ok is None:
-        ok = bool(want) and hashlib.sha256(body).hexdigest() == want
+        ok = hashlib.sha256(body).hexdigest() == want
         _blob_hash_ok[key] = ok
     return ok
 
@@ -3875,7 +3900,10 @@ def get_force_html():
 def get_cloud_gz():
     def _build():
         header, body = pack_cloud(build_cloud())
-        raw = gzip.compress(len(header).to_bytes(4, 'little') + header + body, 9)
+        # mtime=0: write_pack.py persists THESE exact bytes as the content-hashed
+        # cloud blob — a timestamped gzip header (CLT 3.9) would rename the blob
+        # on every rerun and churn the manifest (Claude review P2 #7)
+        raw = gzip.compress(len(header).to_bytes(4, 'little') + header + body, 9, mtime=0)
         return '"' + hashlib.md5(raw).hexdigest()[:20] + '"', raw
     return cached('cloud_gz', _build)
 

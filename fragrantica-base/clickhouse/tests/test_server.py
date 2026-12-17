@@ -277,15 +277,17 @@ def test_csv_formula_guard():
 
 # ------------------------------------------------------- edge rule (#5)
 
-def test_force_edge_rule_total_then_up():
-    """_force_payload keeps, per pair, the row with max (up+down, up)."""
+def test_force_edge_rule_unified():
+    """_force_payload keeps, per pair, the row winning (up, -down, -id) —
+    Claude review P2 #5: the same key as EDGE_ALL_SQL's argMax and
+    build_base_graph.py, so cloud and force agree on the surviving direction."""
     fake = FakeCH([
         ('FROM fragrances WHERE', [_node(1), _node(2), _node(3), _node(4)]),
         ('fragrance_similar', [
-            # pair (1,2): tie on total (12 = 12) -> higher up wins -> (10, 2)
+            # pair (1,2): up wins outright -> (10, 2) (totals tie here too)
             {'id': 1, 'similar_id': 2, 'up': 10, 'down': 2},
             {'id': 2, 'similar_id': 1, 'up': 3, 'down': 9},
-            # pair (3,4): total wins over up -> (1, 6)
+            # pair (3,4): up beats the louder-total row -> (5, 1), not (1, 6)
             {'id': 3, 'similar_id': 4, 'up': 5, 'down': 1},
             {'id': 4, 'similar_id': 3, 'up': 1, 'down': 6},
         ]),
@@ -295,17 +297,41 @@ def test_force_edge_rule_total_then_up():
     # edge endpoints are NODE INDICES (nodes order = [1, 2, 3, 4] -> 0..3)
     edges = {(a, b): (up, down) for a, b, up, down in p['edges']}
     assert edges[(0, 1)] == (10, 2)
-    assert edges[(2, 3)] == (1, 6)
+    assert edges[(2, 3)] == (5, 1)
 
 
-def test_cloud_edge_rule_divergence_known():
-    """Part 1 #5 (OPEN): cloud aggregates per pair with max(up_votes) while
-    _force_payload keeps max (up+down, up) — on pairs where the louder-total
-    edge is not the highest-up edge the two views disagree (1,100 live).
-    Pin both rules; when #5 unifies them, update this test."""
-    assert 'max(up_votes) AS v' in gs.EDGE_ALL_SQL
+def test_edge_rule_unified_cloud_and_force():
+    """Part 1 #5 (FIXED): cloud SQL and the Python sites share one key."""
+    assert 'argMax(up_votes, (up_votes, -down_votes, -id))' in gs.EDGE_ALL_SQL
+    assert gs._edge_rank(5, 1, 3) == (5, -1, -3)
     src = inspect.getsource(gs._force_payload)
-    assert "(e['up'] + e['down'], e['up'])" in src
+    assert '_edge_rank(' in src
+    bb = open(os.path.join(os.path.dirname(HERE), 'build_base_graph.py'),
+              encoding='utf-8').read()
+    assert "(e['up'], -e['down'], -e['id'])" in bb
+
+
+def test_similar_batch_and_winner_row_sql():
+    """#5 (Related): get_similar_batch uses the unified rule; dupes() and
+    build_similar_ex take one winner row (maxBy) instead of max(up)/max(down)
+    from opposite directions."""
+    assert '_edge_rank(' in inspect.getsource(gs.get_similar_batch)
+    src = open(gs.__file__, encoding='utf-8').read()
+    assert src.count('max_by((up_votes, down_votes)') == 2
+
+
+def test_fingerprint_hashes_nulls():
+    """Claude review P2 #6: cityHash64(tuple(...)) — the bare multi-arg form
+    returns NULL on any NULL column and sum() skips those rows silently."""
+    src = open(os.path.join(os.path.dirname(HERE), 'write_pack.py'),
+               encoding='utf-8').read()
+    assert 'cityHash64(tuple(' in src
+
+
+def test_cloud_gz_reproducible():
+    """Claude review P2 #7: write_pack persists get_cloud_gz bytes verbatim —
+    a timestamped gzip header (CLT 3.9) renames the blob on every rerun."""
+    assert 'mtime=0' in inspect.getsource(gs.get_cloud_gz)
 
 
 # ------------------------------------------------- playground validator
@@ -332,21 +358,18 @@ def test_validator_allows_good_queries(q):
     assert gs.validate_playground_sql(q) is None
 
 
-@pytest.mark.xfail(strict=True, reason='Part 1 #8: JOIN targets are not table-scanned')
 def test_validator_blocks_join_table_function():
     assert gs.validate_playground_sql(
         'SELECT * FROM fragrances JOIN numbers_mt(1000000) USING (id)') is not None
 
 
-@pytest.mark.xfail(strict=True, reason='Part 1 #8: ARRAY JOIN targets slip through')
 def test_validator_blocks_array_join_table_function():
     assert gs.validate_playground_sql(
         'SELECT * FROM fragrances ARRAY JOIN numbers_mt(3) AS n') is not None
 
 
-@pytest.mark.xfail(strict=True, reason='Part 1 #8: CH 497 unmapped -> raw text leaks to client')
 def test_validator_err_map_covers_497():
-    assert 497 in gs._PG_ERR_MAP
+    assert '497' in gs._PG_ERR_MAP
 
 
 # --------------------------------------------- feature #5 composition fallback

@@ -342,7 +342,10 @@ def main():
     _rev_parts = []
     for _t in ('fragrances', 'fragrance_similar', 'perfume_opinions', 'scent_families'):
         _rev_parts.append("(SELECT count() FROM %s) AS c_%s" % (_t, _t))
-        _rev_parts.append("(SELECT sum(cityHash64(%s)) FROM %s) AS h_%s"
+        # cityHash64(tuple(...)): a bare multi-arg cityHash64 returns NULL for
+        # any row containing a NULL column, and sum() skips NULLs silently —
+        # Claude review P2 #6: 51,819 of 140,228 fragrance rows were invisible
+        _rev_parts.append("(SELECT sum(cityHash64(tuple(%s))) FROM %s) AS h_%s"
                           % (', '.join(_table_cols(_t)), _t, _t))
     _rev_q = "SELECT " + ", ".join(_rev_parts)
     _rev0 = gs.ch(_rev_q)[0]
