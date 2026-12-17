@@ -1284,6 +1284,12 @@ SORT_SQL = {
     'rating': _SHRUNK + " DESC, votes DESC, id ASC",
     'votes': 'votes DESC, id ASC',
     'popularity': 'popularity DESC, id ASC',
+    # feature #2 (Claude review): what's hot NOW — recent community activity
+    # over overall size (corr(recent, popularity) = 0.86, so the ratio
+    # separates risers from incumbents); ≥100-vote floor, below-floor rows
+    # score -1 and sink
+    'trending': ("if(rating_votes >= 100, recent_magnitude / (popularity + 1000), -1)"
+                 " DESC, id ASC"),
     'year': 'ifNull(year,0) DESC, id ASC',
     'name': 'trimBoth(name) ASC, id ASC',  # review-3: leading-space names sorted first
     'longevity': _shrunk_col('longevity_avg', 'longevity_hist') + " DESC, id ASC",
@@ -3444,6 +3450,16 @@ def build_analytics():
                            " ORDER BY (" + _shrunk_col('longevity_avg', 'longevity_hist') +
                            " + " + _shrunk_col('sillage_avg', 'sillage_hist') +
                            ") DESC, rating_votes DESC LIMIT 40"))
+    # feature #2: sort=trending's ratio as a leaderboard — recent activity
+    # over overall size, vote-floored and troll-gated like its siblings
+    trending = _cap_brand(ch("SELECT id, brand, name, ifNull(year,0) AS year,"
+                             " round(rating_avg,2) AS rating, ifNull(rating_votes,0) AS votes,"
+                             " round(recent_magnitude,0) AS recent,"
+                             " round(compound_magnitude,0) AS compound, " + _FIVE +
+                             " FROM fragrances WHERE rating_votes >= 100"
+                             "  AND " + _TROLL_GATE + "  AND " + _NOT_FLAGGED +
+                             " ORDER BY recent_magnitude / (popularity + 1000) DESC, id ASC"
+                             " LIMIT 40"))
     # review-3 ff7/analytics: count EVERY work, weight the average by votes —
     # unweighted rated-only averages put 6-vote entries next to proven ones
     noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
@@ -3465,7 +3481,7 @@ def build_analytics():
                 " countIf(gender = 'unisex') AS u FROM fragrances"
                 " WHERE year >= 1900 AND year <= 2027 GROUP BY d ORDER BY d")
     return {'directions': dirs, 'most_wanted': wanted, 'hidden_gems': gems,
-            'beast_modes': beasts, 'top_perfumers': noses,
+            'beast_modes': beasts, 'trending_now': trending, 'top_perfumers': noses,
             'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends,
             'opinion_records': oprec,
             # review-3: header said "catalog snapshot" with no date

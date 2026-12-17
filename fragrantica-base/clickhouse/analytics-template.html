@@ -129,6 +129,11 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
       <div class="hint">the community's wishlist, ranked by “want” votes — at most two entries per house · click to open in search</div>
       <div id="wantList"></div>
     </div>
+    <div class="card wide" id="trendNowCard">
+      <h2>🔥 Trending now</h2>
+      <div class="hint">recent community activity over overall popularity — what's hot right now, not just big · ≥100 rating votes · at most two entries per house</div>
+      <div id="trendNowList"></div>
+    </div>
     <div class="card" id="beastCard">
       <h2>Beast-mode performers</h2>
       <div class="hint">long-lasting + strong sillage, with real ratings (≥50 votes)</div>
@@ -259,6 +264,23 @@ function renderWanted(){
   $('wantList').innerHTML = s;
 }
 
+// feature #2 (Claude review): the same ratio as sort=trending — recent
+// activity over overall size surfaces what's hot NOW, not the big catalog
+function renderTrendingNow(){
+  const rows = DATA.trending_now, max = Math.max(...rows.map(r => r.recent));
+  let s = '';
+  rows.forEach((r, i) => {
+    const pct = (r.recent / max * 100).toFixed(1);
+    s += `<a class="row" href="${esc(searchUrl(r))}" title="recent activity ${fmt(r.recent)} · all-time ${fmt(r.compound)}">` +
+         `<span class="rk">${i + 1}</span>` +
+         `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
+         `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
+         `<span class="vl">🔥 ${fmt(r.recent)}</span>` +
+         `${fiveFlag(r)}${gb(r.rating)}</a>`;
+  });
+  $('trendNowList').innerHTML = s;
+}
+
 // Review FIX7: a leaderboard entry with >80% five-star votes on fewer than
 // 1000 votes is a thin sample (gamed or niche-cult) — flag it, don't hide it.
 function fiveFlag(r){
@@ -332,7 +354,7 @@ function renderOpinions(){
 }
 
 function render(){
-  renderDirs(); renderTrends(); renderWanted(); renderBeasts();
+  renderDirs(); renderTrends(); renderWanted(); renderTrendingNow(); renderBeasts();
   renderGems(); renderNoses(); renderOpinions();
 }
 
