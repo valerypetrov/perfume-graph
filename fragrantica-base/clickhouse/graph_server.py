@@ -905,8 +905,14 @@ def get_neighbors(pid):
     if not items:
         return {'nodes': [], 'edges': [], 'total': 0}
     idlist = ','.join(str(i) for i, _ in items)
+    # review-9 P1-7: nodes must come back in the same Wilson-ranked order as
+    # edges — the IN() query is unordered, so index the rows and walk items
+    byid = {r['id']: r for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})")}
     nodes = []
-    for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
+    for i, (up, down) in items:
+        r = byid.get(i)
+        if r is None:
+            continue
         nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],

@@ -793,7 +793,11 @@ function draw(){
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
   // review-3 feature 6: radial Wilson lens replaces the normal render while on
-  if(lensOn && lensData && state.view === 'graph'){ drawLens(); ctx.restore(); return; }
+  if(lensOn && lensData && state.view === 'graph'){
+    // review-9 P1-6: a centre filtered out of the subset must not blank the canvas
+    if(!nodeById[lensData.center]){ lensOn = false; lensData = null; updateLensVis(); }
+    else { drawLens(); ctx.restore(); return; }
+  }
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
   const _now = REDUCED_MOTION ? 0 : performance.now();
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
@@ -1538,7 +1542,9 @@ function pickNode(mx, my){
   const wx = (mx - W/2 - transform.x)/transform.k;
   const wy = (my - H/2 - transform.y)/transform.k;
   const pos = lensPos();
-  if(pos){                                   // lens first: its rings draw on top
+  if(pos){
+    // review-9 P1-6: while the lens owns the frame the force layout is not
+    // drawn — picking must not reach through to invisible nodes underneath
     let bl = null, bld = 1e9;
     for(const [id2, p] of pos){
       const n = nodeById[id2];
@@ -1546,7 +1552,7 @@ function pickNode(mx, my){
       const d = Math.hypot(p.x-wx, p.y-wy);
       if(d < (n.r || 4) + 6/transform.k && d < bld){ bl = n; bld = d; }
     }
-    if(bl) return bl;
+    return bl;
   }
   let best = null, bestD = 1e9;
   for(const n of nodes){
@@ -1615,7 +1621,7 @@ window.addEventListener('pointermove', e => {
     return;
   }
   if(e.target !== canvas){                       // listeners fire through panels — ignore
-    if(state.hover != null){ state.hover = null; lensSetFocus(null); draw(); }
+    if(state.hover != null){ state.hover = null; draw(); }   // review-9 P2-20: hover-out clears hover only, not keyboard focus
     if(cloudHover != null){ cloudHover = null; if(state.view === 'cloud') drawCloud(); }
     tooltip.style.display = 'none';
     return;
@@ -1637,9 +1643,8 @@ window.addEventListener('pointermove', e => {
   const n = pickNode(mx, my);
   const hid = n ? n.id : null;
   if(hid !== state.hover){
-    state.hover = hid;
-    lensSetFocus(hid);   // review-8 #103: hover reveals suppressed lens names
-    draw();
+    state.hover = hid;   // review-9 P2-20: pointer hover drives reveal via
+    draw();              // state.hover — keyboard lensFocusId stays separate
   }
   tooltip.style.display = 'none';
 });
@@ -1919,7 +1924,9 @@ function computeHoodHL(id, maxHops){
    neighbour sits at 12 o'clock; rings are guides, not data. */
 function buildLens(){
   const id = state.selected;
-  if(id == null || !state.hoodHl) return null;
+  // review-9 P1-6: an out-of-subset centre has no ring geometry — refuse it
+  // instead of drawing (and blanking the canvas around) a phantom lens
+  if(id == null || !state.hoodHl || !nodeById[id]) return null;
   const adj = srcAdj();
   const ring1 = [];
   (adj[id]||[]).forEach(e => {
@@ -1960,7 +1967,10 @@ function fitLens(){
   wm(L.center); L.ring1.forEach(n => wm(n.id)); L.ring2.forEach((n, i) => { if(i < 24) wm(n.id); });
   ctx.restore();
   const padX = Math.min(210, mw + 30), padY = 40;
-  const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/r2, (H/2 - padY)/r2)));
+  // review-9 P2-19: a one-hop lens has no second ring — fit the outermost
+  // populated radius instead of zooming out to an empty one
+  const rOut = L.ring2.length ? r2 : r1;
+  const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/rOut, (H/2 - padY)/rOut)));
   setCam(-c.x*k + panelOffX(), -c.y*k, k, false);
 }
 function updateLensVis(){
@@ -2169,8 +2179,10 @@ function setPathHL(d){
     nodes.push(sn); nodeById[nd.id] = sn; nodeIds.add(nd.id); satIds.push(nd.id);
   });
   state.hoodHl = null; hoodHops = 0;
+  lensOn = false; lensData = null;   // review-9 P2-20: a path replaces the neighbourhood view
   const hb = document.getElementById('detHops');
   if(hb) hb.textContent = '👁 Show 1–2 hops';
+  updateLensVis();
   state.pathHl = {ids, nodeIds, segs, satIds};
   draw();
   fitViewToIds(ids);
@@ -2285,17 +2297,22 @@ function simsHtml(id){
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
-    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); centerOn(oid); };
+    // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
+    // would yank the camera back to force coordinates and undo fitLens()
+    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
   });
 }
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
    dashed although /api/neighbors answers; fill it + explain the scope */
 function simsFallback(id, secId){
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;
+  // review-9 P1-7: /api/neighbors only answers reminds — the fallback is a
+  // similarity-mode crutch, and a late response must not overwrite a newer panel
+  const sp0 = effSpace(), sec0 = document.getElementById(secId);
   fetch('/api/neighbors?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(d => {
     const ns = (d && d.nodes) || [];
     const sec = document.getElementById(secId);
-    if(!sec || !ns.length || state.selected !== id) return;
+    if(!sec || sec !== sec0 || effSpace() !== sp0 || !ns.length || state.selected !== id) return;
     const h3 = sec.querySelector('h3');
     const scope = !nodeById[id]
       ? `<p style="color:var(--muted);font-size:12px;line-height:1.5">Not in the ${nodes.length.toLocaleString('en-US')}-node focus graph — neighbours come from the full catalogue. <a href="/search#/?p=${id}" style="color:var(--accent)">Explore in Search →</a></p>`
@@ -2506,7 +2523,9 @@ function selectPerfume(id){
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
   // in the DOM and carry no data-id
   bindSimRows();
-  if(!sims) simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
+  // review-9 P1-7: only similarity mode has a neighbours crutch — the shared-notes
+  // and shared-accords sections are empty by design and must stay that way
+  if(!sims && effSpace() === 'sim') simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
   if(!p.descr || !detHref){
     const myId = p.id;
     fetchDesc(p.id, d => {                          // live server: full text + link on open
@@ -3938,7 +3957,9 @@ function applyPendingCam(){
   if(!pop || !btn) return;
   const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
-  const esc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+  // review-9 P2-31: textContent serialization leaves double quotes raw — a
+  // saved-view label with a quote could break out of its title attribute
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function place(){
     const r = btn.getBoundingClientRect();
     pop.style.top = (r.bottom + 6) + 'px';
