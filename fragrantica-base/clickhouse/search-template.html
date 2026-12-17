@@ -721,7 +721,9 @@ function doSearch(reset){
     /* review-9 P1-6: a replacement search disables pagination immediately — the old
        code only reset the button when a "Show more" was already pending, so a visible
        button stayed clickable and its append overrode the reset request */
-    var mbR = $('moreBtn'); if(mbR){ mbR.style.display = 'none'; mbR.disabled = true; }
+    /* cycle-2 P2-5: a reset while "Show more" was in flight left the button on
+       "Loading…" — the next successful search re-enabled it with that stale label */
+    var mbR = $('moreBtn'); if(mbR){ mbR.style.display = 'none'; mbR.disabled = true; mbR.textContent = 'Show more'; }
     if(!F.sortUser && !F.q && F.sort === 'best'){
       F.sort = 'rating'; const sv = $('sort'); if(sv) sv.value = 'rating';
     }
@@ -759,7 +761,19 @@ function doSearch(reset){
          screen as if it were current — clear it so the error stays honest */
       rows = []; total = 0;
       $('grid').innerHTML = '';
-      const mbF = $('moreBtn'); if(mbF){ mbF.style.display = 'none'; mbF.disabled = true; }
+      const mbF = $('moreBtn'); if(mbF){ mbF.style.display = 'none'; mbF.disabled = true; mbF.textContent = 'Show more'; }
+      /* cycle-2 P2-6: the result-dependent chrome goes with it — CSV link, histogram,
+         sidebar count, variant/recovery hints — or a failed reset leaves them pointing
+         at result sets that no longer exist */
+      _hstData = null; hstPaint();
+      const rcF = $('railCount'); if(rcF) rcF.textContent = '';
+      const cbF = $('csvBtn'); if(cbF) cbF.style.display = 'none';
+      const ctF = $('csvTrunc'); if(ctF) ctF.textContent = '';
+      const nvF = $('nvarInfo'); if(nvF) nvF.style.display = 'none';
+      const erF = $('emptyRelax'); if(erF){ erF.style.display = 'none'; erF.innerHTML = ''; }
+      const edF = $('emptyDym'); if(edF) edF.innerHTML = '';
+      const ruF = $('relaxUndo'); if(ruF) ruF.style.display = 'none';
+      $('empty').style.display = 'none';
     } else if(pendingMore){ pendingMore = false; const b = $('moreBtn'); b.textContent = 'Show more'; b.disabled = false; }
     $('resN').textContent = 'error';
     $('resSub').textContent = String(e.message || e).slice(0, 160);

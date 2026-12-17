@@ -1066,8 +1066,16 @@ function ensureCloud(cb){
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
   // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
   // points at (immutable-cached); the bare /api/cloud URL is the fallback
-  fetch(DATA.cloudUrl || '/api/cloud')
+  const _cloudSrc = DATA.cloudUrl || '/api/cloud';
+  fetch(_cloudSrc)
     .then(r => { if(!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.arrayBuffer(); })
+    .catch(e => {
+      // cycle-2 P1-6: the hashed /static cloud can be pruned or superseded (404) —
+      // retry the live /api/cloud builder before surfacing a dead end
+      if(DATA.cloudUrl && _cloudSrc !== '/api/cloud')
+        return fetch('/api/cloud').then(r => { if(!r.ok){ const e2 = new Error('HTTP ' + r.status); e2.status = r.status; throw e2; } return r.arrayBuffer(); });
+      throw e;
+    })
     .then(buf => {
       const c = decodeCloud(buf);
       CLOUD = c;
@@ -2152,7 +2160,7 @@ function clearHL(){
   updateLensVis();
   const bar = document.getElementById('pathBar');
   if(bar) bar.style.display = 'none';
-  draw();
+  renderNow();   // cycle-2 P2-8: view-aware — a bare draw() in cloud view repaints the graph over the cloud canvas
 }
 function panelOffX(){
   // details panel is a 370px overlay: when open, frame content in the visible area
@@ -3156,10 +3164,12 @@ function applyNoteFilter(){
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
+    if(_pendingCam) applyPendingCam();   // cycle-2 P2-7: a camera deferred for the note source applies now (the note view never auto-fits)
     loadDynRows(q, qs, d.total, rescueForceEmpty);
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
+    _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
   });
 }
 // ---------- external focus: lucky button + corpus-wide search fallback ----------
@@ -3512,12 +3522,14 @@ function openFamily(name){
   }).catch(() => {
     if(state.familyQ !== name) return;
     state.familyLoading = false; state.familyQ = ''; state.familyCount = 0; state.dyn = null;
+    _pendingCam = null;   // cycle-2 P2-7: a failed family load must not leave a camera pending forever
     syncFamilyUi(); updateNoteStatus(); applyFilters();
   });
 }
 function clearFamily(){
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
   state.dyn = null; state.dynCapped = false;
+  _pendingCam = null;   // cycle-2 P2-7: cancelling the family view drops its deferred camera
   syncFamilyUi(); updateNoteStatus(); applyFilters();
 }
 function buildFamOv(){
@@ -3954,10 +3966,12 @@ let _pendingCam = null;
 function applyPendingCam(){
   const c = _pendingCam;
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
-  // cycle-1 P2-19: an anchored camera whose node has not loaded yet (family/note
-  // dynamic source still fetching) must NOT fall back to the origin — keep it
-  // pending and let the load completion (openFamily) apply it
-  if(c.length >= 4 && !nodeById[c[1]] && (state.familyLoading || state.noteLoading)) return;
+  // cycle-2 P2-7: defer restoration while ANY dynamic source (family/note) is
+  // still fetching — openFamily auto-fits on completion, which would overwrite a
+  // camera applied now; the completion re-applies it after. (cycle-1 P2-19 only
+  // held when the anchor node was absent, so a camera whose anchor was already in
+  // the base graph got consumed, then auto-fit overwrote it)
+  if(state.familyLoading || state.noteLoading) return;
   _pendingCam = null;
   // review-6 P1-3: through setCam — target must move WITH transform, else the
   // next zoom eases back to the stale target ("Zoom In appears to do nothing")

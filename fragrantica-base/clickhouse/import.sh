@@ -14,8 +14,25 @@ cd "$(dirname "$0")"
 # not already write pack/DERIVED_INCOMPLETE gets the marker here (a mid-run
 # set -e failure used to leave no marker at all)
 mkdir -p pack
+
+# cycle-2 P1-2: serialize imports — concurrent runs share the *_staging tables, so
+# one can TRUNCATE another's validated load before its swap. mkdir is atomic; hold
+# it from staging through publish and reclaim a lock stale (>6h) from a killed run.
+IMPORT_LOCK_DIR=pack/.import.lock.d
+IMPORT_LOCK_HELD=0
+if ! mkdir "$IMPORT_LOCK_DIR" 2>/dev/null; then
+  if [ -n "$(find "$IMPORT_LOCK_DIR" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
+    rmdir "$IMPORT_LOCK_DIR" 2>/dev/null || true
+    mkdir "$IMPORT_LOCK_DIR" 2>/dev/null || { echo "== import aborted: another import holds the lock ==" >&2; exit 3; }
+  else
+    echo "== import aborted: another import is running (lock: $IMPORT_LOCK_DIR) ==" >&2
+    exit 3
+  fi
+fi
+IMPORT_LOCK_HELD=1
 on_exit() {
   local code=$? failed="" rev=""
+  [ "${IMPORT_LOCK_HELD:-0}" = "1" ] && rmdir "$IMPORT_LOCK_DIR" 2>/dev/null || true
   [ $code -ne 0 ] && failed="${BASH_COMMAND//\"/\\\"}"
   if [ -f pack/manifest.json ]; then
     rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
@@ -64,10 +81,16 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   # review-9 P1-1: validate the staged load against the input files + uniqueness
   # before it can replace the live tables (a partial/corrupt load aborts here)
   EXP_F=$(wc -l < fragrances.jsonl | tr -d '[:space:]')
+  EXP_S=$(wc -l < similar.jsonl | tr -d '[:space:]')
   STG_F=$(clickhouse-local --path ./ch_data -q "SELECT count() FROM fragrances_staging")
+  STG_S=$(clickhouse-local --path ./ch_data -q "SELECT count() FROM fragrance_similar_staging")
   STG_DUPF=$(clickhouse-local --path ./ch_data -q "SELECT count() - uniqExact(id) FROM fragrances_staging")
   STG_DUPS=$(clickhouse-local --path ./ch_data -q "SELECT count() - uniqExact(id, similar_id, kind) FROM fragrance_similar_staging")
-  if [ "$STG_F" -lt "$EXP_F" ] || [ "$STG_DUPF" != "0" ] || [ "$STG_DUPS" != "0" ]; then
+  # cycle-2 P1-3: the insert above drops self-loops, so the staged edge count must be
+  # at least the file's edge count minus its self-loops — a partial load falls short
+  SELF_S=$(clickhouse-local --path ./ch_data -q "SELECT count() FROM file('similar.jsonl', JSONEachRow) WHERE id = similar_id")
+  EXP_S_V=$((EXP_S - SELF_S))
+  if [ "$EXP_F" -eq 0 ] || [ "$EXP_S" -eq 0 ] || [ "$STG_F" -lt "$EXP_F" ] || [ "$STG_S" -lt "$EXP_S_V" ] || [ "$STG_DUPF" != "0" ] || [ "$STG_DUPS" != "0" ]; then
     mkdir -p pack
     printf 'refusing: staged local import mismatch — fragrances %s/%s (dup ids %s, dup edges %s)\n' \
       "$STG_F" "$EXP_F" "$STG_DUPF" "$STG_DUPS" > pack/DERIVED_INCOMPLETE
@@ -77,9 +100,17 @@ if command -v clickhouse-local >/dev/null 2>&1 \
     exit 2
   fi
   # atomic swap: the live tables now hold the validated data; drop the staging
-  # shells (after EXCHANGE they reference the superseded previous contents)
+  # shells (after EXCHANGE they reference the superseded previous contents).
+  # cycle-2 P1-1: the two EXCHANGEs are each atomic but not together — roll the
+  # first back if the second fails, so fragrances/edges never end up mismatched
   clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging"
-  clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"
+  if ! clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"; then
+    clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging" || true
+    mkdir -p pack
+    printf 'refusing: local edge EXCHANGE failed after fragrance EXCHANGE — rolled back, ./ch_data tables intact\n' > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: local edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
   clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrances_staging"
   clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrance_similar_staging"
   # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
@@ -101,6 +132,15 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   exit 2
 elif command -v clickhouse >/dev/null 2>&1; then
   echo "== clickhouse server (localhost:9000) =="
+  # cycle-2 P1-1: a previous run killed between the two EXCHANGEs would leave the live
+  # fragrances/fragrance_similar mismatched, and the skip path below would accept it —
+  # refuse to proceed until the interrupted swap is investigated
+  if [ -f pack/SWAP_IN_PROGRESS ]; then
+    mkdir -p pack
+    printf 'refusing: a previous import was interrupted mid-swap — live fragrances/edges may be mismatched; verify the pairing (or TRUNCATE both tables) before retrying\n' > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: interrupted swap from a previous run — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
   clickhouse client --query "CREATE DATABASE IF NOT EXISTS fragrantica"
   # review-9 P1-10: create the tables BEFORE counting so a fresh database is not
   # mistaken for a count error; the counts then fail loudly (set -e) instead of
@@ -108,6 +148,16 @@ elif command -v clickhouse >/dev/null 2>&1; then
   clickhouse client --database fragrantica --multiquery < schema.sql
   CNT_F=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrances")
   CNT_S=$(clickhouse client --database fragrantica --query "SELECT count() FROM fragrance_similar")
+  # cycle-2 P1-3: expected row counts up front — the skip path verifies the existing base
+  # is complete against them, and a zero-row input is never a valid import
+  EXP_F=$(wc -l < fragrances.jsonl | tr -d '[:space:]')
+  EXP_S=$(wc -l < similar.jsonl | tr -d '[:space:]')
+  if [ "$EXP_F" -eq 0 ] || [ "$EXP_S" -eq 0 ]; then
+    mkdir -p pack
+    printf 'refusing: empty input (fragrances.jsonl %s lines, similar.jsonl %s lines) — nothing to import\n' "$EXP_F" "$EXP_S" > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: empty input — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
   # review-8 P1: check each base table separately — the old guard skipped BOTH
   # loads when fragrances alone had rows, stranding a partial load's missing
   # edges forever; an incomplete pair stops the import instead
@@ -137,6 +187,15 @@ elif command -v clickhouse >/dev/null 2>&1; then
       printf 'refusing: existing base data has duplicates — fragrances dup ids %s, similar dup edges %s (partial import?)\n' \
         "$DUP_F" "$DUP_S" > pack/DERIVED_INCOMPLETE
       echo "== import stopped: existing base data has duplicates — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    fi
+    # cycle-2 P1-3: a non-empty, duplicate-free base can still be a PARTIAL load of a
+    # larger input — verify the existing fragrances count against the input before
+    # skipping (edges ride the same swap; the pair guard above already requires both)
+    if [ "$CNT_F" -lt "$EXP_F" ]; then
+      mkdir -p pack
+      printf 'refusing: existing base is smaller than the input (fragrances %s of %s) — a partial previous load; TRUNCATE and rerun\n' "$CNT_F" "$EXP_F" > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: existing base smaller than input (partial load) — marker: pack/DERIVED_INCOMPLETE" >&2
       exit 2
     fi
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
@@ -169,9 +228,21 @@ elif command -v clickhouse >/dev/null 2>&1; then
       clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrance_similar_staging" || true
       exit 2
     fi
-    # atomic swap: live tables now hold the validated data; drop the staging shells
+    # atomic swap: live tables now hold the validated data; drop the staging shells.
+    # cycle-2 P1-1: journal the swap so a kill between the two EXCHANGEs is detected on
+    # the next run, and roll the first back if the second fails — new fragrances must
+    # never end up paired with old or empty edges
+    printf 'server base swap in progress\n' > pack/SWAP_IN_PROGRESS
     clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging"
-    clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"
+    if ! clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"; then
+      clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging" || true
+      rm -f pack/SWAP_IN_PROGRESS
+      mkdir -p pack
+      printf 'refusing: fragrance_similar EXCHANGE failed after fragrances EXCHANGE — rolled back, live tables intact\n' > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    fi
+    rm -f pack/SWAP_IN_PROGRESS
     clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrances_staging"
     clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrance_similar_staging"
     clickhouse client --database fragrantica --query "SELECT count() AS fragrances FROM fragrances"

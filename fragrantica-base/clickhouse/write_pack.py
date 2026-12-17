@@ -20,6 +20,7 @@ import gzip
 import hashlib
 import json
 import os
+import struct
 import sys
 import tempfile
 import time
@@ -142,7 +143,9 @@ def _check_edge_list(edges, nn, label):
         if not (isinstance(_e, (list, tuple)) and len(_e) >= 2):
             return '%s edge is not a [a, b, ...] pair: %r' % (label, _e)
         _a, _b = _e[0], _e[1]
-        if not (isinstance(_a, int) and isinstance(_b, int)
+        # cycle-2 P2-4: type() is int, NOT isinstance — bool is an int subclass,
+        # so [false,1,4] passed isinstance yet crashes the JS graph init
+        if not (type(_a) is int and type(_b) is int
                 and 0 <= _a < nn and 0 <= _b < nn):
             return '%s edge index out of range (nodes=%d): %r' % (label, nn, _e)
     return None
@@ -203,6 +206,10 @@ def _validate_cloud_plain(data):
     hlen = int.from_bytes(data[:4], 'little')
     if hlen <= 0 or 4 + hlen > len(data):
         return 'cloud header length out of range: %d (blob %d bytes)' % (hlen, len(data))
+    # cycle-2 P1-5: the header is padded to a 4-byte multiple, so the body must
+    # start 4-aligned or EVERY TypedArray view lands misaligned (client RangeError)
+    if hlen % 4 != 0:
+        return 'cloud header length %d is not a multiple of 4 (body misaligned)' % hlen
     try:
         header = json.loads(data[4:4 + hlen].decode('utf-8'))
     except Exception as e:
@@ -210,21 +217,24 @@ def _validate_cloud_plain(data):
     if not isinstance(header, dict):
         return 'cloud header is not an object'
     n, m = header.get('n'), header.get('m')
-    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+    if type(n) is not int or n <= 0:
         return 'cloud header has no valid point count (n>0): %r' % (n,)
-    if not isinstance(m, int) or isinstance(m, bool) or m < 0:
+    if type(m) is not int or m < 0:
         return 'cloud header has no valid edge count (m>=0): %r' % (m,)
+    # cycle-2 P1-5: brands is a client lookup table — a missing/non-list brands
+    # crashes the brand filter (TypeError reading '0')
+    if not isinstance(header.get('brands'), list):
+        return 'cloud header has no brands list'
     cols = header.get('cols')
     if not isinstance(cols, dict) or not cols:
         return 'cloud header has no column map'
     body = data[4 + hlen:]
-    # every declared column must sit inside the body, 4-byte columns aligned
     for name, span in cols.items():
         if not (isinstance(span, (list, tuple)) and len(span) == 2):
             return 'cloud column %r is not an [offset, length] pair: %r' % (name, span)
         off, ln = span
-        if not (isinstance(off, int) and isinstance(ln, int) and off >= 0 and ln >= 0
-                and off + ln <= len(body)):
+        if (type(off) is not int or type(ln) is not int or off < 0 or ln < 0
+                or off + ln > len(body)):
             return 'cloud column %r out of range (body %d bytes): %r' % (name, len(body), span)
     # per-column size must match the point/edge counts — catches a truncated body
     # that still fits the framing (ids/ratings/votes are 4 B per point, nameOff
@@ -242,10 +252,29 @@ def _validate_cloud_plain(data):
                     % (name, span[1], want, n, m))
     if 'nameBytes' not in cols:
         return 'cloud is missing column nameBytes'
-    # 4-byte columns lead the body so each TypedArray view lands aligned
+    # cycle-2 P1-5: element alignment — 4-byte columns %4, 2-byte columns %2, so
+    # each client TypedArray view lands on a legal offset (Python tolerates more)
     for name in ('ids', 'ratings', 'votes', 'nameOff', 'ea', 'eb', 'ev', 'ed'):
         if cols[name][0] % 4 != 0:
             return 'cloud column %r at unaligned offset %d' % (name, cols[name][0])
+    for name in ('years', 'brandIdx'):
+        if cols[name][0] % 2 != 0:
+            return 'cloud column %r at odd offset %d (needs 2-byte alignment)' % (name, cols[name][0])
+    # cycle-2 P1-5: column spans must not overlap — a collision corrupts decode
+    spans = sorted((sp[0], sp[0] + sp[1], nm) for nm, sp in cols.items())
+    for i in range(1, len(spans)):
+        if spans[i][0] < spans[i - 1][1]:
+            return ('cloud columns %r and %r overlap at offset %d'
+                    % (spans[i - 1][2], spans[i][2], spans[i][0]))
+    # cycle-2 P1-5: edge endpoints are node indices — an out-of-range ea/eb crashes
+    # the client edge draw, so decode and bound-check them (m can be large, once)
+    if m:
+        for name in ('ea', 'eb'):
+            vals = struct.unpack_from('<%di' % m, body, cols[name][0])
+            for j, v in enumerate(vals):
+                if not (0 <= v < n):
+                    return ('cloud edge column %s has node index %d out of range '
+                            '(n=%d) at edge %d' % (name, v, n, j))
     return None
 
 
@@ -273,6 +302,15 @@ def main():
         print('pack: no snapshot tag — aborting')
         return 1
     os.makedirs(PACK, exist_ok=True)
+    # cycle-2 P1-4: fingerprint EVERY source table BEFORE either build — the old
+    # check ran after the cloud build and only covered fragrances, so a same-day
+    # change between cloud and force (or in edges/families/opinions) slipped through
+    _rev_q = ("SELECT (SELECT count() FROM fragrances) AS f, "
+              "(SELECT toString(max(scraped_at)) FROM fragrances) AS t, "
+              "(SELECT count() FROM fragrance_similar) AS s, "
+              "(SELECT count() FROM perfume_opinions) AS o, "
+              "(SELECT count() FROM scent_families) AS a")
+    _rev0 = gs.ch(_rev_q)[0]
     t0 = time.time()
     try:
         # cloud first: the force payload's cloudUrl must name the content-hashed
@@ -294,12 +332,6 @@ def main():
                                              hashlib.sha256(cloud_raw).hexdigest()[:12])
         # identical recipes to the server's live builders => byte-identical blobs
         # (mtime=0: reproducible gzip header, so same-day reruns skip the rewrite)
-        # review-9 P2-20: the snapshot tag is a DATE — same-day rebuilds keep it,
-        # so also fingerprint the DB (row count + max scraped_at) right before and
-        # after build_force(); a change mid-build is mixed-revision data even when
-        # the date tag never moved
-        _rev_q = "SELECT count() AS n, toString(max(scraped_at)) AS m FROM fragrances"
-        _rev0 = gs.ch(_rev_q)[0]
         force_payload = gs.build_force()
         _rev1 = gs.ch(_rev_q)[0]
         # review-9 P2-32: reject a mixed-revision build — the pack records one
@@ -309,9 +341,12 @@ def main():
             print('pack: MIXED REVISION (manifest %s != force built %s) — keeping the last published pack'
                   % (snap, force_payload.get('built')))
             return 1
-        if (_rev0['n'], _rev0['m']) != (_rev1['n'], _rev1['m']):
-            print('pack: DB CHANGED DURING BUILD (%s/%s -> %s/%s) — keeping the last published pack'
-                  % (_rev0['n'], _rev0['m'], _rev1['n'], _rev1['m']))
+        # cycle-2 P1-4: fingerprint covers fragrances (count + max scraped_at),
+        # edges, opinions and families — any change during the build is mixed-revision
+        if (_rev0['f'], _rev0['t'], _rev0['s'], _rev0['o'], _rev0['a']) != \
+           (_rev1['f'], _rev1['t'], _rev1['s'], _rev1['o'], _rev1['a']):
+            print('pack: DB CHANGED DURING BUILD (%s -> %s) — keeping the last published pack'
+                  % (dict(_rev0), dict(_rev1)))
             return 1
         force_payload['cloudUrl'] = '/static/' + cloud_name
         force_raw = json.dumps(force_payload, ensure_ascii=False,
