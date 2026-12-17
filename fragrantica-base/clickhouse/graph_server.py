@@ -171,6 +171,15 @@ def ch(sql):
             if r.status != 200:
                 raise RuntimeError('CH error: ' + out[:1500])
             return [json.loads(l) for l in out.splitlines() if l.strip()]
+        except socket.timeout:
+            # review-9 P2-23: a query that outlived the socket timeout is slow,
+            # not a stale connection — retrying would just hold the thread again
+            try:
+                conn.close()
+            except OSError:
+                pass
+            _ch_local.conn = None
+            raise RuntimeError('CH query timed out (socket limit)')
         except (http.client.HTTPException, OSError) as e:
             try:
                 conn.close()
@@ -233,6 +242,9 @@ _PG_BAD_FUNC = re.compile(
     r'mysqlCluster|postgres|postgresCluster|jdbc|odbc|hdfs|input|zip|gzip|redis|'
     r'mongodb|kafka|rabbitmq|nats|executable|executablePool|clusterAllReplicas|'
     r'azureCluster|elastic|numbers|numbersMutable|generateRandom)\s*\(', re.IGNORECASE)
+_PG_CLAUSE_STOP = re.compile(
+    r'\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|UNION\s+ALL|UNION|WINDOW|'
+    r'SETTINGS|FORMAT|INTO\s+OUTFILE)\b', re.IGNORECASE)
 _PG_FORMAT = re.compile(
     r'\bFORMAT\s+(?:JSON|TSV|CSV|Tab|Pretty|Null|Row|Values|XML|CapnProto|MsgPack|'
     r'BSON|Arrow|Parquet|ORC|Avro|Protobuf|RegEx|Prometheus|Custom|Markdown|HTML|'
@@ -290,12 +302,20 @@ def validate_playground_sql(q):
     ok = PG_TABLES | {'fragrantica.' + t for t in PG_TABLES}
     aliases = {m.group(1).lower() for m in re.finditer(r'\b([A-Za-z_]\w*)\s+AS\s*\(', q2)}
     for m in re.finditer(r'\b(?:FROM|JOIN)\b(.{0,120})', q2, re.IGNORECASE | re.DOTALL):
+        # review-9 P2-21: stop the scan at the next clause keyword — the fixed
+        # 120-char window swallowed GROUP BY/ORDER BY lists whose comma-separated
+        # columns were then misread as table names ("GROUP BY brand, gender"
+        # answered "table not allowed: gender")
+        window = m.group(1)
+        _cs = _PG_CLAUSE_STOP.search(window)
+        if _cs:
+            window = window[:_cs.start()]
         # review-3: comma joins ("FROM a, b") used to check only the first
         # identifier — every top-level part of the join list is validated now
         # (depth tracking keeps commas inside arrayExists(f(x, y), col) whole;
         # grants remain the real wall for quoted names)
         parts, depth, cur = [], 0, ''
-        for c in m.group(1):
+        for c in window:
             if c == '(':
                 depth += 1
             elif c == ')':
@@ -780,13 +800,16 @@ def _force_payload(ids, total):
     if not ids:
         return {'nodes': [], 'edges': [], 'total': total, 'capped': total > DYN_MAX}
     idlist = ','.join(str(i) for i in ids)
-    pos = {pid: k for k, pid in enumerate(ids)}
     nodes = []
     for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})"):
         nodes.append([r['id'], r['brand'], r['name'], r['year'], r['gender'], r['dir'],
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
                       r['votes']])
+    # review-9 P1-5: index by the COMPLETED nodes order — the old map came from
+    # the vote-ranked `ids` list, but the unordered IN(...) query can return rows
+    # in a different order, silently misattaching every edge to the wrong perfume
+    pos = {row[0]: k for k, row in enumerate(nodes)}
     best = {}
     for e in ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down FROM fragrance_similar"
                 f" WHERE id IN ({idlist}) AND similar_id IN ({idlist})"
@@ -818,7 +841,11 @@ def build_note_perfumes(q, sel=None):
 def build_family_perfumes(name):
     """Force payload for one scent family's members; None when the family is unknown."""
     fam = _hl(name)
-    total = ch(f"SELECT count() AS c FROM scent_families WHERE family = {fam}")[0]['c']
+    # review-9 count-consistency: count against LIVE fragrances like the members
+    # query below — raw scent_families rows include orphans and inflated the total
+    total = ch(f"SELECT count() AS c FROM scent_families sf"
+               f" INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id"
+               f" WHERE sf.family = {fam}")[0]['c']
     if not total:
         return None
     ids = [r['perfume_id'] for r in ch(
@@ -1476,17 +1503,23 @@ def search_clauses(p):
 # (rating/longevity/sillage/price-value); mv cap a guard (max 105693).
 _NUM_RANGES = {'ymin': (1800, 2100), 'ymax': (1800, 2100), 'mv': (0, 10000000),
                'mr': (0, 5), 'ml': (0, 5), 'ms': (0, 4), 'mpv': (0, 5)}
+# review-9 P1-4: years and vote counts are integers — a decimal like ymin=2020.5
+# passed validation but _dig() then dropped the condition, so the filter silently
+# vanished; only the score fields accept decimals
+_NUM_INT_FIELDS = ('ymin', 'ymax', 'mv')
 
 
 def _num_param_errors(qs):
     """review-7: malformed numeric params were silently dropped; review-8:
-    out-of-range values also 400, naming the field and its bounds."""
+    out-of-range values also 400, naming the field and its bounds; review-9:
+    integer fields reject decimals so validation matches what _dig() keeps."""
     bad = []
     for k in ('ymin', 'ymax', 'mv', 'mr', 'ml', 'ms', 'mpv'):
         v = (qs.get(k) or [''])[0]
         if not v:
             continue
-        if not re.fullmatch(r'[0-9]+(\.[0-9]+)?', v):
+        pat = r'[0-9]+' if k in _NUM_INT_FIELDS else r'[0-9]+(\.[0-9]+)?'
+        if not re.fullmatch(pat, v):
             bad.append(k + '=' + v[:16])
             continue
         lo, hi = _NUM_RANGES[k]
@@ -1498,10 +1531,11 @@ def _num_param_errors(qs):
 # review-8 feature: empty-result recovery — for each active filter, how many
 # matches come back with that one filter removed (client shows the top 3)
 _RELAX_LABELS = [
-    ('q', 'query text'), ('genders', 'gender'), ('pyr', 'pyramid position'),
+    ('q', 'query text'), ('genders', 'gender'), ('dirs', 'direction'),
+    ('pyr', 'pyramid position'),
     ('notes', 'notes'), ('accords', 'accords'), ('perfumers', 'perfumers'),
     ('brands', 'brand'), ('season', 'season'), ('daypart', 'daypart'),
-    ('ymin', 'year range'), ('mv', 'wishlist count'), ('say', 'what people say'),
+    ('ymin', 'year range'), ('mv', 'wishlist (have/had/want)'), ('say', 'what people say'),
     ('xnotes', 'excluded notes'), ('xaccords', 'excluded accords'),
     ('xsay', 'excluded opinions'), ('family', 'family'), ('collection', 'collection'),
     ('mr', 'minimum rating'), ('ml', 'minimum longevity'),
@@ -1509,13 +1543,20 @@ _RELAX_LABELS = [
 ]
 
 
+def _search_count(p):
+    """The count /api/search would return for p — the same WHERE plus the
+    sort-specific loved join, so relaxation previews never promise rows the
+    search cannot actually return (review-9 P1-3)."""
+    w, sort_key = _search_where(p)
+    base = (' WHERE ' + ' AND '.join(w)) if w else ''
+    join = _LOVED_JOIN if sort_key == 'loved' else ''
+    return ch(f"SELECT count() AS c FROM fragrances{join}{base}")[0]['c']
+
+
 def build_relax(p):
-    # _search_where carries the troll gate + flag filter, so the preview
-    # counts describe exactly what /api/search would return
-    base, _sk = _search_where(p)
-    if not base:
-        return {'current': 0, 'relax': []}
-    cur = ch("SELECT count() AS n FROM fragrances WHERE " + ' AND '.join(base))[0]['n']
+    # _search_count carries the troll gate + flag filter AND the loved join, so
+    # the preview counts describe exactly what /api/search would return
+    cur = _search_count(p)
     seen, out = set(), []
     for k, lbl in _RELAX_LABELS:
         if k in seen:
@@ -1531,9 +1572,7 @@ def build_relax(p):
                 continue
             drop = (k,)
         p2 = {kk: vv for kk, vv in p.items() if kk not in drop}
-        cl, _ = _search_where(p2)
-        n = ch("SELECT count() AS n FROM fragrances WHERE "
-               + (' AND '.join(cl) if cl else '1'))[0]['n']
+        n = _search_count(p2)
         if n > cur:
             out.append({'key': k, 'label': lbl, 'n': n})
     out.sort(key=lambda x: -x['n'])
@@ -1617,7 +1656,10 @@ def _best_rel(q):
     # treated 'É' as a separator and dropped it ('Ésika' -> 'sika')
     toks = [t for t in re.split(r'\W+', _fold(q.lower())) if t][:6]
     if not toks:
-        toks = [q.lower()]  # CJK and other scripts survive only as one raw token
+        # CJK and other scripts survive only as one raw token; escape regex
+        # metacharacters so a punctuation-heavy query cannot break match()
+        # review-9 P2-23
+        toks = [re.sub(r'([.$*+?()|\[\]{}\\^-])', r'\\\1', q.lower())]
     # precomputed fold columns when populated, regex chain otherwise —
     # both wrapped in the punctuation-strip so every tier compares against
     # the same space-free qn (the fold columns KEEP spaces and apostrophes)
@@ -1643,7 +1685,10 @@ def _best_rel(q):
         # when the query IS a house, its lineup orders by votes: the
         # name-prefix tier below otherwise lets a flanker subline ('hermes'
         # -> 20 Hermessence rows) bury the house's icons
-        if cached('brandq:' + qn, lambda: bool(ch(
+        # review-9 P1-9: bounded LRU, not the snapshot-keyed aggregate cache —
+        # every distinct query text used to add a permanent brandq: entry plus
+        # a _rebuild_locks entry that were never evicted
+        if _bounded('brandq:' + qn, TTL, lambda: bool(ch(
                 "SELECT 1 FROM fragrances WHERE " + bn + " = " + qnh + " LIMIT 1"))):
             parts.append('votes DESC')
         parts.append(f'startsWith({nn}, {qnh}) DESC')
@@ -1911,19 +1956,30 @@ def _concentration(name):
 
 
 _IDS = {}
+_IDS_LOCK = threading.Lock()
 
 
 def _id_exists(pid):
     """review-7: neighbors/recommend answered 200 with an empty result for
-    ids that do not exist — the id set is built once per snapshot."""
+    ids that do not exist — the id set is built once per snapshot.
+    review-9 P1-8: snap and set publish together under a lock; a failed reload
+    keeps the previous set instead of pinning a matching snap with a stale or
+    absent one (which repeated 500s until the next refresh)."""
     try:
         snap = cached('snap', lambda: ch(SNAP_SQL)[0])['d']
     except Exception:
         return True          # CH down: do not 404 on a server problem
-    if _IDS.get('snap') != snap:
-        _IDS['snap'] = snap
-        _IDS['set'] = {int(r['id']) for r in ch('SELECT id FROM fragrances')}
-    return pid in _IDS['set']
+    with _IDS_LOCK:
+        if _IDS.get('snap') != snap:
+            try:
+                new_set = {int(r['id']) for r in ch('SELECT id FROM fragrances')}
+            except Exception:
+                if _IDS.get('set') is None:
+                    return True              # never built: no 404 on server trouble
+                return pid in _IDS['set']    # keep serving the previous set
+            _IDS['snap'] = snap
+            _IDS['set'] = new_set
+        return pid in _IDS.get('set', ())
 
 
 def build_suggest(t, q):
@@ -2364,9 +2420,11 @@ def build_perfumer(name):
                      f" WHERE has(perfumers, {h}) AND brand != '' GROUP BY brand)")[0]['n']
     # review-8 feature: collaborations — other noses sharing credits, ranked
     # by shared works; 4 sample (id, name) pairs let the client link the works
+    # review-9 P2-18: arrayDistinct dedupes a collaborator listed twice on one
+    # perfume (perfumers is a free-form array), so count() no longer double-counts
     collabs = ch(f"SELECT other AS collab, count() AS n,"
                  f" groupArray(4)((id, concat(brand, ' · ', name))) AS works"
-                 f" FROM (SELECT id, brand, name, arrayJoin(arrayFilter(x -> x != {h}, perfumers)) AS other"
+                 f" FROM (SELECT id, brand, name, arrayJoin(arrayDistinct(arrayFilter(x -> x != {h}, perfumers))) AS other"
                  f" FROM fragrances WHERE has(perfumers, {h}))"
                  f" WHERE other != '' GROUP BY other ORDER BY n DESC, collab ASC LIMIT 12")
     return {'name': name, 'stats': stats, 'dirs': dirs, 'genders': genders,
@@ -2397,6 +2455,11 @@ def build_collection_history(brand):
                              'conc': _concentration(r['name']),
                              'pf': pf[0] if pf else '',
                              'top': (r['top_notes'] or [])[:3]})
+    # review-9 P2-17: order each group's members by release year (unknown years
+    # last), then id — the unordered query made the UI's first-twelve change
+    # between rebuilds and could hide a collection's earliest editions
+    for g in groups.values():
+        g['members'].sort(key=lambda m: (not m['year'], m['year'] or 0, m['id']))
     out = sorted(groups.values(), key=lambda g: -g['n'])
     unk = [g for g in out if not g['coll']]
     return {'brand': brand, 'total': len(rows),
@@ -3367,6 +3430,9 @@ def _gzip_cached(body):
 
 # single-flight: concurrent misses on one key rebuild once, not once per thread
 _rebuild_locks = {}
+# review-9 P2-24: bumped by /api/refresh; a builder that started before the
+# bump discards its result instead of writing stale aggregates back post-clear
+_cache_gen = 0
 
 
 def _snap_tag():
@@ -3466,7 +3532,8 @@ def _do_refresh():
     """Clear every server-side cache (audit-2 F6: the _force_cache reset needs
     _force_lock so a refresh landing mid-build cannot be overwritten by the
     building thread's stale write)."""
-    global _force_cache, _fold_cols
+    global _force_cache, _fold_cols, _cache_gen
+    _cache_gen += 1          # review-9 P2-24: invalidate in-flight builds first
     with _cache_lock:
         _agg_cache.clear()
         _item_cache.clear()
@@ -3557,8 +3624,11 @@ def cached(key, fn):
             e = _agg_cache.get(key)
             if e and e[1] == tag and time.time() - e[0] < AGG_MAX_AGE:
                 return e[2]
+        gen = _cache_gen          # review-9 P2-24: capture before the build
         val = fn()
         with _cache_lock:
+            if _cache_gen != gen:
+                return val        # a refresh cleared the cache mid-build — drop it
             _agg_cache[key] = (time.time(), tag, val)
             for k in [k for k, v in _agg_cache.items() if v[1] and v[1] != tag]:
                 _agg_cache.pop(k, None)
@@ -3587,10 +3657,16 @@ def get_force_html():
         # review-4 #1: pack file names carry a content hash; the manifest's
         # 'force' pointer names the current one (fallback: old-style name)
         fn = (m or {}).get('force') or ('force-%s.json.gz' % m['snapshot'] if m else '')
+        payload = None
         if m and fn in m['files']:
-            with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
-                payload = json.loads(f.read().decode('utf-8'))
-        else:
+            try:
+                with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
+                    payload = json.loads(f.read().decode('utf-8'))
+            except (OSError, ValueError, KeyError) as e:
+                # review-9 P2-26: a missing/corrupt pack blob must fall back to
+                # the live builders, not 500 the whole page
+                print('pack: force blob unreadable (%s), live build' % e, flush=True)
+        if payload is None:
             payload = cached('force', build_force)
         # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
         # any literal "</script" in scraped text before it can break out of the tag
@@ -3772,13 +3848,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _drain_body(self):
         """review-7: a GET/HEAD/OPTIONS with a body left the bytes on the
         socket — the next pipelined read parsed them as a request, so the
-        client got two responses"""
+        client got two responses. review-9 P2-27: a malformed or oversized
+        Content-Length cannot be consumed safely — close the socket instead of
+        leaving unread bytes to desync the next request on the connection."""
         try:
             n = int(self.headers.get('Content-Length') or 0)
         except ValueError:
-            n = 0
-        if 0 < n <= (1 << 20):
-            self.rfile.read(n)
+            n = -1
+        if n == 0:
+            return
+        if n < 0 or n > (1 << 20):
+            self.close_connection = True   # cannot consume safely
+            return
+        self.rfile.read(n)
 
     def _method_not_allowed(self):
         # review-7: PUT/DELETE/PATCH fell through to the base 501; 405 with
@@ -3801,7 +3883,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         # review-3 server: HEAD used to fall through to a 501
         self._t0 = time.time()
-        self._drain_body()
+        # review-9 P2-27: do_GET() already drains the request body — draining
+        # again here read Content-Length bytes a second time, consuming the next
+        # pipelined request and desyncing the keep-alive connection
         self._head_only = True
         try:
             self.do_GET()
@@ -4024,6 +4108,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/search_relax':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 _raw_list_params(qs, urllib.parse.urlparse(self.path).query)
+                _bad = _num_param_errors(qs)
+                if _bad:
+                    self._send(400, json.dumps({'error': 'bad numeric parameter: ' + ', '.join(_bad)}))
+                    return
                 self._send(200, json.dumps(build_relax(qs), ensure_ascii=False))
             elif path == '/api/collection_history':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -4418,6 +4506,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == '/api/refresh':
             # review-4 #9: pipeline POSTs with X-Refresh-Token (proxied
             # callers); loopback callers pass without one
+            # review-9 P2-27: consume any request body so leftover bytes cannot
+            # desync a reused keep-alive socket (refresh is normally bodyless)
+            self._drain_body()
             if not _refresh_allowed(self):
                 self._send(403, json.dumps({'error': 'refresh denied'}))
                 return
@@ -4518,9 +4609,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
 
         _pg_th = threading.Thread(target=_pg_watch, daemon=True)
-        _pg_th.start()
         t0 = time.time()
         try:
+            # review-9 P2-22: inside the try — a thread-start failure can no
+            # longer leak the concurrency slot (the finally releases it)
+            _pg_th.start()
             # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
             # result flags `truncated` instead of erroring with a raw
             # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
@@ -4598,6 +4691,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # review-7: aborted client — the KILL QUERY answer has nowhere to go
             pass
         finally:
+            _pg_stop.set()
             _pg_sem.release()
 
     def log_message(self, format, *args):
