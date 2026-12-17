@@ -457,10 +457,12 @@ def pg_schema():
                     for r in ch('DESCRIBE TABLE ' + t)]
             n = ch('SELECT count() AS n FROM ' + t)[0]['n']
             out.append({'name': t, 'rows': n, 'columns': cols})
-        # cycle-2 P2-2: a refresh landing mid-build clears the cache; republishing
-        # the pre-refresh `out` would resurrect stale schema under a same-day tag
-        if _cache_gen == gen:
-            _pg_schema_cache['v'] = out
+        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build clears the
+        # cache; republishing the pre-refresh `out` would resurrect stale schema
+        # under a same-day tag — check AND publish under the refresh's lock
+        with _cache_lock:
+            if _cache_gen == gen:
+                _pg_schema_cache['v'] = out
         return out
     return _pg_schema_cache['v']
 
@@ -623,11 +625,13 @@ def _fold_cols_ready():
                 " FROM fragrances")[0]['ok'])
         except Exception:
             ok = False
-        # cycle-2 P2-2: a refresh landing mid-build resets _fold_cols to None;
-        # republishing (snap, ok) under the unchanged same-day tag would pin the
-        # pre-refresh readiness — answer this request from `ok`, cache only if held
-        if _cache_gen == gen:
-            _fold_cols = (snap, ok, now)
+        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build resets
+        # _fold_cols to None; republishing (snap, ok) under the unchanged
+        # same-day tag would pin the pre-refresh readiness — answer this request
+        # from `ok`, cache only if held, under the refresh's lock
+        with _cache_lock:
+            if _cache_gen == gen:
+                _fold_cols = (snap, ok, now)
         return ok
     return _fold_cols[1]
 
@@ -1144,10 +1148,14 @@ def build_cloud():
         if ai is None or bi is None or ai == bi:
             continue
         ea.append(ai); eb.append(bi); ev.append(e['v']); ed.append(e['down'])
+    # cycle-3 P2-6: ship the accord dictionary WITH the cloud — the client colors
+    # cloud indices from this payload's own list, so a stale page's ACCORD_ORDER
+    # can never mislabel a newer cloud's colors/legend
     return {'n': len(ids), 'ids': ids, 'names': names, 'brands': brands,
             'years': years, 'dirs': dirs, 'genders': genders,
             'ratings': ratings, 'votes': votes, 'acc': accs,
-            'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed}
+            'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed,
+            'accordOrder': _accord_order()}
 
 
 def pack_cloud(c):
@@ -1204,7 +1212,8 @@ def pack_cloud(c):
     body += name_buf
 
     header = json.dumps({'n': n, 'm': len(c['ea']), 'brands': blist,
-                         'cols': cols}, separators=(',', ':')).encode('utf-8')
+                         'cols': cols, 'accordOrder': c.get('accordOrder')},
+                        separators=(',', ':')).encode('utf-8')
     # pad to 4 bytes: [u32 len][header] must land the first column view on a
     # 4-byte boundary (TypedArray views throw RangeError when misaligned)
     header += b' ' * (-len(header) % 4)
@@ -1958,11 +1967,13 @@ def _suggest_vocab(t, q):
         # lowerUTF8-first order) — 'morillas' found nothing against the
         # folded-but-case-kept 'Alberto Morillas' entry
         e = (snap, [(_fold(r['n'].lower()), r['n'], int(r['c'])) for r in rows])
-        # cycle-2 P2-2: a refresh landing mid-build clears _SUG_VOCAB; republishing
-        # the pre-refresh vocab under the unchanged same-day tag is exactly the
-        # stale-vocabulary survival — answer from `e`, cache only if gen held
-        if _cache_gen == gen:
-            _SUG_VOCAB[col] = e
+        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build clears
+        # _SUG_VOCAB; republishing the pre-refresh vocab under the unchanged
+        # same-day tag is exactly the stale-vocabulary survival — answer from
+        # `e`, cache only if gen held, under the refresh's lock
+        with _cache_lock:
+            if _cache_gen == gen:
+                _SUG_VOCAB[col] = e
     h = _fold(q[:40].lower())   # review-8 P1: same folding on entries and input
     hits = [(n, c) for fk, n, c in e[1] if (not h or h in fk)]
     hits.sort(key=lambda nc: -nc[1])
@@ -2681,22 +2692,21 @@ def build_recommend(ids):
         a[1] = sum(v[1] for v in a[2].values())
     if not agg:
         return []
-    # review-9 P2-8: rank candidates by total up-votes BEFORE the 500-id cap —
-    # dict order is first-seen (query order), so an arbitrary 500 of a larger
-    # candidate set survived and reversing input rows changed the top results
-    # cycle-2 P2-3: rank by the meta-independent part of the FINAL score (agreed
-    # edges + Wilson), not raw up-votes — raw up-votes capped in contested /
-    # low-up edges the final criteria reject, capping out future top results
-    def _cap_key(kv):
-        _q = [(u, d) for u, d in kv[1][2].values() if u > d and u >= 10]
-        return (-(100 * len(_q) + 40 * sum(_wilson(u, d) for u, d in _q)), kv[0])
-    ranked = sorted(agg.items(), key=_cap_key)
-    oids = ','.join(str(oid) for oid, _ in ranked[:500])
-    meta = {r['id']: r for r in ch(
-        f"SELECT id, brand, name, ifNull(year,0) AS year, rating_avg AS rating,"
-        f" ifNull(rating_votes,0) AS votes FROM fragrances"
-        f" WHERE id IN ({oids}) AND {_TROLL_GATE} AND rating_avg IS NOT NULL"
-        f"  AND ifNull(rating_votes,0) >= 20")}
+    # cycle-3 P2-4: the old code cut candidates to 500 by a meta-independent
+    # score BEFORE metadata eligibility/popularity/diversification — with seeds
+    # 9828,33519,485,14982,3 that dropped candidate 26059 from the uncapped
+    # top 20. Fetch metadata for ALL candidates in batches, then rank by the
+    # final score (the round-robin below still diversifies across seeds)
+    all_oids = list(agg.keys())
+    meta = {}
+    for i in range(0, len(all_oids), 500):
+        chunk = ','.join(str(o) for o in all_oids[i:i + 500])
+        for r in ch(
+                f"SELECT id, brand, name, ifNull(year,0) AS year, rating_avg AS rating,"
+                f" ifNull(rating_votes,0) AS votes FROM fragrances"
+                f" WHERE id IN ({chunk}) AND {_TROLL_GATE} AND rating_avg IS NOT NULL"
+                f"  AND ifNull(rating_votes,0) >= 20"):
+            meta[r['id']] = r
     out = []
     for oid, (up, down, srcmap) in agg.items():
         m = meta.get(oid)
@@ -3586,17 +3596,20 @@ def _do_refresh():
     _force_lock so a refresh landing mid-build cannot be overwritten by the
     building thread's stale write)."""
     global _force_cache, _fold_cols, _cache_gen
-    _cache_gen += 1          # review-9 P2-24: invalidate in-flight builds first
+    # cycle-3 P2-3: bump the generation AND clear the generation-guarded caches
+    # under the SAME lock the guards publish under, so a build cannot pass its
+    # `gen == _cache_gen` check and then republish after the refresh cleared it
     with _cache_lock:
+        _cache_gen += 1      # review-9 P2-24: invalidate in-flight builds first
         _agg_cache.clear()
         _item_cache.clear()
         _note_cache.clear()
         _gz_cache.clear()
         _pg_schema_cache['v'] = None
-    # review-7: snapshot-keyed caches must reset on refresh too — a False
-    # fold check or a stale vocabulary was remembered forever
-    _fold_cols = None
-    _SUG_VOCAB.clear()
+        # review-7: snapshot-keyed caches must reset on refresh too — a False
+        # fold check or a stale vocabulary was remembered forever
+        _fold_cols = None
+        _SUG_VOCAB.clear()
     with _IDS_LOCK:      # review-9 P1-3: same lock as _id_exists' rebuild — the
         _IDS.clear()     # clear can no longer be overwritten by an in-flight publish
     with _force_lock:
@@ -3696,16 +3709,23 @@ _force_cache = None  # (etag, html, tpl_mtime, ts, snap)
 _force_lock = threading.Lock()  # serializes page builds; refresh resets under it
 
 # cycle-2 P1-6: pack blobs are content-hashed and immutable, so a truncated file
-# still reads fine — verify each name's sha256 against the manifest ONCE instead
-# of re-hashing on every request
+# still reads fine — verify each blob's sha256 against the manifest instead of
+# trusting a clean read. cycle-3 P1-7: key the cache by FILE IDENTITY too — a
+# name-only cache kept serving a blob truncated AFTER it verified (and kept
+# rejecting a repaired one); an mtime+size change forces a re-verify
 _blob_hash_ok = {}
 
 
 def _blob_hash_verified(name, body, want):
-    ok = _blob_hash_ok.get(name)
+    try:
+        st = os.stat(os.path.join(PACK_DIR, name))
+        key = (name, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = (name, None, None)
+    ok = _blob_hash_ok.get(key)
     if ok is None:
         ok = bool(want) and hashlib.sha256(body).hexdigest() == want
-        _blob_hash_ok[name] = ok
+        _blob_hash_ok[key] = ok
     return ok
 
 
@@ -3716,40 +3736,45 @@ def get_force_html():
     # refresh HTML after the reset (staleness, not corruption — GIL-safe)
     with _force_lock:
         mtime = os.path.getmtime(TPL)
-        # cycle-2 P1-7: the snapshot advances on import even without /api/refresh,
-        # so the warm key must carry it — a tpl-mtime+age key served a page whose
-        # DATA.cloudUrl named the old cloud for up to AGG_MAX_AGE
-        try:
-            snap = _snap_tag()
-        except Exception:
+        # cycle-3 P2-2: _snap_tag() returns the 'nosnap' sentinel when ClickHouse
+        # is down — comparing it as a real tag missed the warm page and rebuilt
+        # into a 500; normalise it to None so the warm cache stays servable
+        snap = _snap_tag()
+        if snap == 'nosnap':
             snap = None
-        # review-4 F9: TTL the page too — a tpl-mtime-only key pinned stale
-        # DATA forever after a manual CH surgery (refresh clears it instantly)
-        if (_force_cache and _force_cache[2] == mtime
-                and (snap is None or _force_cache[4] == snap)
-                and time.time() - _force_cache[3] < AGG_MAX_AGE):
-            return _force_cache[0], _force_cache[1]
-        tpl = open(TPL, encoding='utf-8').read()
         # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
         # read replaces the multi-second ClickHouse cold start after a restart
         m = _pack_manifest()
-        # review-4 #1: pack file names carry a content hash; the manifest's
-        # 'force' pointer names the current one (fallback: old-style name)
-        fn = (m or {}).get('force') or ('force-%s.json.gz' % m['snapshot'] if m else '')
+        # cycle-3 P2-1: the warm key must carry the pack REVISION, not just the
+        # snapshot DATE — a same-day republish kept the date and served the old
+        # cloud for up to AGG_MAX_AGE. The content-hashed force blob name changes
+        # whenever the force data does; live builds fall back to the tag
+        fn = (m or {}).get('force') or ''
+        pack_ok = bool(m) and fn in (m.get('files') or {}) and m.get('snapshot') == snap
+        rev = fn if pack_ok else ('tag:%s' % snap if snap else None)
+        # review-4 F9: TTL the page too — a tpl-mtime-only key pinned stale
+        # DATA forever after a manual CH surgery (refresh clears it instantly)
+        # cycle-3 P2-2: with CH down (snap None) a warm page is still servable —
+        # skip the revision check rather than rebuild into a 500
+        if (_force_cache and _force_cache[2] == mtime
+                and (snap is None or _force_cache[4] == rev)
+                and time.time() - _force_cache[3] < AGG_MAX_AGE):
+            return _force_cache[0], _force_cache[1]
+        tpl = open(TPL, encoding='utf-8').read()
         payload = None
-        # review-9 P1-4: trust the pack ONLY when its snapshot matches the live
-        # tag — a stale pack (September data under a December snapshot) must not
-        # shadow the live builders for the ACTIVE page; /static/ keeps serving
-        # historical blobs for tabs opened before the advance.
-        # review-9 P1-5: also catch EOFError/zlib.error — a truncated force gzip
-        # raises those (not OSError/ValueError), which would 500 the whole page
-        if m and fn in m['files'] and m.get('snapshot') == _snap_tag():
+        # review-9 P1-4/P1-5 + cycle-3 P1-8: trust the pack ONLY when its snapshot
+        # matches the live tag AND the blob sha256 matches the manifest — a stale,
+        # truncated or tampered force blob must fall back to the live builders.
+        # (EOFError/zlib.error caught too: a truncated gzip raises those.)
+        if pack_ok:
             try:
-                with gzip.open(os.path.join(PACK_DIR, fn), 'rb') as f:
-                    payload = json.loads(f.read().decode('utf-8'))
+                with open(os.path.join(PACK_DIR, fn), 'rb') as f:
+                    raw = f.read()
+                if _blob_hash_verified(fn, raw, ((m['files'].get(fn) or {}).get('sha256'))):
+                    payload = json.loads(gzip.decompress(raw).decode('utf-8'))
+                else:
+                    print('pack: force blob hash mismatch (%s), live build' % fn, flush=True)
             except (OSError, ValueError, KeyError, EOFError, zlib.error) as e:
-                # review-9 P2-26: a missing/corrupt pack blob must fall back to
-                # the live builders, not 500 the whole page
                 print('pack: force blob unreadable (%s), live build' % e, flush=True)
         if payload is None:
             payload = cached('force', build_force)
@@ -3760,7 +3785,7 @@ def get_force_html():
         # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
         # so a strong validator would lie to one of the two representations.
         etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
-        _force_cache = (etag, html, mtime, time.time(), snap)
+        _force_cache = (etag, html, mtime, time.time(), rev)
         return etag, html
 
 
@@ -4071,21 +4096,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # more publishes ago keep serving until the same grace
                     # window the pruner uses expires (same registry, same clock)
                     sup = False
+                    sup_dg = None
                     if src is None:
                         st = _pack_superseded().get(name)
-                        sup = isinstance(st, (int, float)) and \
-                            time.time() - st < int(os.environ.get('PACK_GRACE_SECONDS', '86400'))
+                        # cycle-3 P1-8: entries are {ts, sha256} now; the legacy
+                        # int form / unknown digest falls back to ts alone
+                        st_ts = st.get('ts') if isinstance(st, dict) else \
+                            (st if isinstance(st, (int, float)) else None)
+                        sup_dg = st.get('sha256') if isinstance(st, dict) else None
+                        sup = st_ts is not None and \
+                            time.time() - st_ts < int(os.environ.get('PACK_GRACE_SECONDS', '86400'))
                     fp = os.path.join(PACK_DIR, name)
                     if (src or sup) and '..' not in name and os.path.exists(fp) \
                             and all(c.isalnum() or c in '.-_' for c in name):
                         with open(fp, 'rb') as f:
                             body = f.read()
-                        # cycle-2 P1-6: a current-manifest blob must match its
-                        # manifest sha256 — a truncated file would serve as 200
-                        if (not src) or _blob_hash_verified(
-                                name, body, (src['files'].get(name) or {}).get('sha256')):
-                            etag = (src['files'][name]['sha256'][:20] if src
-                                    else hashlib.sha256(body).hexdigest()[:20])
+                        # cycle-2 P1-6 + cycle-3 P1-8: verify against the expected
+                        # digest — the current/prev manifest, or the superseded
+                        # registry's copy — so a truncated blob never serves as 200;
+                        # unknown expected digest (legacy) falls back to the body hash
+                        want = ((src['files'].get(name) or {}).get('sha256') if src else sup_dg)
+                        if want is None or _blob_hash_verified(name, body, want):
+                            etag = (want or hashlib.sha256(body).hexdigest())[:20]
                             self._send(200, body, gzipped=name.endswith('.gz'),
                                        ctype='application/json' if name.endswith('.json.gz')
                                              else 'application/octet-stream',

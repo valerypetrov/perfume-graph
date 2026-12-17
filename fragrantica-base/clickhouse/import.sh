@@ -17,22 +17,38 @@ mkdir -p pack
 
 # cycle-2 P1-2: serialize imports — concurrent runs share the *_staging tables, so
 # one can TRUNCATE another's validated load before its swap. mkdir is atomic; hold
-# it from staging through publish and reclaim a lock stale (>6h) from a killed run.
+# it from staging through publish and reclaim a lock whose OWNER PID is dead
+# (cycle-3 P1-2: a fixed age evicted a still-running import).
 IMPORT_LOCK_DIR=pack/.import.lock.d
 IMPORT_LOCK_HELD=0
 if ! mkdir "$IMPORT_LOCK_DIR" 2>/dev/null; then
-  if [ -n "$(find "$IMPORT_LOCK_DIR" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
-    rmdir "$IMPORT_LOCK_DIR" 2>/dev/null || true
-    mkdir "$IMPORT_LOCK_DIR" 2>/dev/null || { echo "== import aborted: another import holds the lock ==" >&2; exit 3; }
+  # cycle-3 P1-2: the lock is stale only when its OWNER PID is dead; mv reclaims
+  # atomically so two reclaimers cannot delete each other's fresh lock (the
+  # loser's mv fails on the vanished dir)
+  OLDPID=$(cat "$IMPORT_LOCK_DIR/pid" 2>/dev/null || true)
+  if [ -n "$OLDPID" ] && ! kill -0 "$OLDPID" 2>/dev/null; then
+    if mv "$IMPORT_LOCK_DIR" "$IMPORT_LOCK_DIR.reclaim.$$" 2>/dev/null; then
+      rm -rf "$IMPORT_LOCK_DIR.reclaim.$$" 2>/dev/null || true
+      mkdir "$IMPORT_LOCK_DIR" 2>/dev/null || { echo "== import aborted: lost the lock race ==" >&2; exit 3; }
+      printf '%s\n' "$$" > "$IMPORT_LOCK_DIR/pid"
+    else
+      echo "== import aborted: another reclaimer took the stale lock ==" >&2
+      exit 3
+    fi
   else
-    echo "== import aborted: another import is running (lock: $IMPORT_LOCK_DIR) ==" >&2
+    echo "== import aborted: another import is running (pid ${OLDPID:-?}, lock: $IMPORT_LOCK_DIR) ==" >&2
     exit 3
   fi
+else
+  printf '%s\n' "$$" > "$IMPORT_LOCK_DIR/pid"
 fi
 IMPORT_LOCK_HELD=1
 on_exit() {
   local code=$? failed="" rev=""
-  [ "${IMPORT_LOCK_HELD:-0}" = "1" ] && rmdir "$IMPORT_LOCK_DIR" 2>/dev/null || true
+  # cycle-3 P1-2: the lock dir carries a pid file — remove it only if we own it
+  if [ "${IMPORT_LOCK_HELD:-0}" = "1" ] && [ "$(cat "$IMPORT_LOCK_DIR/pid" 2>/dev/null)" = "$$" ]; then
+    rm -rf "$IMPORT_LOCK_DIR" 2>/dev/null || true
+  fi
   [ $code -ne 0 ] && failed="${BASH_COMMAND//\"/\\\"}"
   if [ -f pack/manifest.json ]; then
     rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cloud",""))' \
@@ -66,6 +82,14 @@ done
 if command -v clickhouse-local >/dev/null 2>&1 \
    && ! (command -v clickhouse >/dev/null 2>&1 && clickhouse client --query "SELECT 1" >/dev/null 2>&1); then
   echo "== clickhouse-local (data dir: ./ch_data) =="
+  # cycle-3 P1-1: journal the local swap too — a kill between the two EXCHANGEs
+  # would leave ./ch_data mismatched and the next run would build on it
+  if [ -f pack/SWAP_IN_PROGRESS_LOCAL ]; then
+    mkdir -p pack
+    printf 'refusing: a previous local import was interrupted mid-swap — ./ch_data tables may be mismatched; verify or TRUNCATE both before retrying\n' > pack/DERIVED_INCOMPLETE
+    echo "== import stopped: interrupted local swap — marker: pack/DERIVED_INCOMPLETE" >&2
+    exit 2
+  fi
   clickhouse-local --path ./ch_data -q "$(cat schema.sql)"
   # review-9 P1-2: load into staging tables and validate BEFORE swapping — the
   # old code truncated both live tables up front, so a malformed input or a
@@ -90,7 +114,7 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   # at least the file's edge count minus its self-loops — a partial load falls short
   SELF_S=$(clickhouse-local --path ./ch_data -q "SELECT count() FROM file('similar.jsonl', JSONEachRow) WHERE id = similar_id")
   EXP_S_V=$((EXP_S - SELF_S))
-  if [ "$EXP_F" -eq 0 ] || [ "$EXP_S" -eq 0 ] || [ "$STG_F" -lt "$EXP_F" ] || [ "$STG_S" -lt "$EXP_S_V" ] || [ "$STG_DUPF" != "0" ] || [ "$STG_DUPS" != "0" ]; then
+  if [ "$EXP_F" -eq 0 ] || [ "$EXP_S" -eq 0 ] || [ "$STG_F" -lt "$EXP_F" ] || [ "$STG_S" -eq 0 ] || [ "$STG_S" -lt "$EXP_S_V" ] || [ "$STG_DUPF" != "0" ] || [ "$STG_DUPS" != "0" ]; then
     mkdir -p pack
     printf 'refusing: staged local import mismatch — fragrances %s/%s (dup ids %s, dup edges %s)\n' \
       "$STG_F" "$EXP_F" "$STG_DUPF" "$STG_DUPS" > pack/DERIVED_INCOMPLETE
@@ -103,14 +127,25 @@ if command -v clickhouse-local >/dev/null 2>&1 \
   # shells (after EXCHANGE they reference the superseded previous contents).
   # cycle-2 P1-1: the two EXCHANGEs are each atomic but not together — roll the
   # first back if the second fails, so fragrances/edges never end up mismatched
+  printf 'local base swap in progress\n' > pack/SWAP_IN_PROGRESS_LOCAL
   clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging"
   if ! clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"; then
-    clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging" || true
-    mkdir -p pack
-    printf 'refusing: local edge EXCHANGE failed after fragrance EXCHANGE — rolled back, ./ch_data tables intact\n' > pack/DERIVED_INCOMPLETE
-    echo "== import stopped: local edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
-    exit 2
+    # cycle-3 P1-1: the rollback must be VERIFIED — a failed one keeps the journal
+    # so the next run refuses instead of building on mismatched ./ch_data tables
+    if clickhouse-local --path ./ch_data -q "EXCHANGE TABLES fragrances AND fragrances_staging"; then
+      rm -f pack/SWAP_IN_PROGRESS_LOCAL
+      mkdir -p pack
+      printf 'refusing: local edge EXCHANGE failed after fragrance EXCHANGE — rolled back, ./ch_data tables intact\n' > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: local edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    else
+      mkdir -p pack
+      printf 'refusing: local edge EXCHANGE failed AND the fragrance rollback failed — ./ch_data may be MISMATCHED; journal kept\n' > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: local edge swap failed AND rollback failed — journal KEPT — investigate ==" >&2
+      exit 2
+    fi
   fi
+  rm -f pack/SWAP_IN_PROGRESS_LOCAL
   clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrances_staging"
   clickhouse-local --path ./ch_data -q "DROP TABLE IF EXISTS fragrance_similar_staging"
   # review-3 pipeline: bad scrape years (20, 1070, 1533) must not leak into
@@ -198,6 +233,25 @@ elif command -v clickhouse >/dev/null 2>&1; then
       echo "== import stopped: existing base smaller than input (partial load) — marker: pack/DERIVED_INCOMPLETE" >&2
       exit 2
     fi
+    # cycle-3 P1-3: the skip path only checked fragrances — a base with the full
+    # fragrance set but a near-empty edge table (one survived edge vs thousands)
+    # passed. Verify the existing edge count against the input, accounting for the
+    # self-loops and orphan edges the pipeline deletes after the swap
+    clickhouse client --database fragrantica --query "SELECT id FROM fragrances" --format TSV > pack/.fids.tmp
+    EXP_LIVE_S=0
+    if [ -s pack/.fids.tmp ]; then
+      EXP_LIVE_S=$(sed -E 's/^\{"id":([0-9]+),"similar_id":([0-9]+),.*/\1 \2/' similar.jsonl | \
+        awk 'NR==FNR{f[$1]=1;next}{t++; if($1==$2){s++;next} if(!($1 in f)||!($2 in f))o++}END{printf "%d", t-s-o}' pack/.fids.tmp -)
+    else
+      echo "  (warning: could not read fragrance ids — skipping edge-count check)" >&2
+    fi
+    rm -f pack/.fids.tmp
+    if [ "$CNT_S" -lt "$EXP_LIVE_S" ]; then
+      mkdir -p pack
+      printf 'refusing: existing edges smaller than the input explains (similar %s of %s expected after self-loop/orphan removal) — a partial previous load; TRUNCATE and rerun\n' "$CNT_S" "$EXP_LIVE_S" > pack/DERIVED_INCOMPLETE
+      echo "== import stopped: existing edges smaller than input (partial load) — marker: pack/DERIVED_INCOMPLETE" >&2
+      exit 2
+    fi
     echo "To reload: clickhouse client --query 'TRUNCATE TABLE fragrantica.fragrances; TRUNCATE TABLE fragrantica.fragrance_similar' and retry."
   else
     # review-9 P1-10: schema.sql already ran above (idempotent CREATE IF NOT EXISTS)
@@ -235,12 +289,20 @@ elif command -v clickhouse >/dev/null 2>&1; then
     printf 'server base swap in progress\n' > pack/SWAP_IN_PROGRESS
     clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging"
     if ! clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrance_similar AND fragrance_similar_staging"; then
-      clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging" || true
-      rm -f pack/SWAP_IN_PROGRESS
-      mkdir -p pack
-      printf 'refusing: fragrance_similar EXCHANGE failed after fragrances EXCHANGE — rolled back, live tables intact\n' > pack/DERIVED_INCOMPLETE
-      echo "== import stopped: edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
-      exit 2
+      # cycle-3 P1-1: the rollback must be VERIFIED — a failed one keeps the journal
+      # so the next run refuses instead of trusting mismatched tables
+      if clickhouse client --database fragrantica --query "EXCHANGE TABLES fragrances AND fragrances_staging"; then
+        rm -f pack/SWAP_IN_PROGRESS
+        mkdir -p pack
+        printf 'refusing: fragrance_similar EXCHANGE failed after fragrances EXCHANGE — rolled back, live tables intact\n' > pack/DERIVED_INCOMPLETE
+        echo "== import stopped: edge swap failed — rolled back fragrance swap — marker: pack/DERIVED_INCOMPLETE" >&2
+        exit 2
+      else
+        mkdir -p pack
+        printf 'refusing: edge EXCHANGE failed AND the fragrance rollback failed — live tables may be MISMATCHED; journal kept\n' > pack/DERIVED_INCOMPLETE
+        echo "== import stopped: edge swap failed AND rollback failed — journal KEPT (pack/SWAP_IN_PROGRESS) — investigate ==" >&2
+        exit 2
+      fi
     fi
     rm -f pack/SWAP_IN_PROGRESS
     clickhouse client --database fragrantica --query "DROP TABLE IF EXISTS fragrances_staging"

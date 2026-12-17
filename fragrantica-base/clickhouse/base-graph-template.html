@@ -345,6 +345,11 @@ function srcAdj(){ return state.dyn ? state.dyn.adj : baseAdj(); }
 const ACCORD_ORDER = DATA.accordOrder || [];
 const ACCORD_COLOR = {};
 ACCORD_ORDER.forEach((a, i) => { ACCORD_COLOR[a] = `hsl(${(i*137.508)%360},58%,62%)`; });
+// cycle-3 P2-6: the cloud ships its own accord dictionary (CLOUD.accordOrder) —
+// colour/name cloud indices from the PAYLOAD's list, never the page's (possibly
+// stale) ACCORD_ORDER, so a newer cloud can't be mislabelled by an older page
+const cloudAccordColor = x => (x >= 0 && x < 255) ? `hsl(${(x*137.508)%360},58%,62%)` : C_NA;
+const cloudAccordName = x => { const ao = (CLOUD && CLOUD.accordOrder) || ACCORD_ORDER; return ao[x] || ''; };
 const domAccord = p => (p.acc ? String(p.acc).split(',')[0].trim() : '');
 const eraOf = p => !p.year ? '—' : (p.year < 1900 ? 'pre-1900' : (Math.floor(p.year/10)*10)+'s');
 const ERAS = [...new Set(PERF.map(eraOf))].sort();
@@ -570,7 +575,7 @@ function buildLegendCloud(){
     const ac = {};
     for(let i = 0; i < CLOUD.n; i++){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) ac[x] = (ac[x]||0)+1; }
     Object.entries(ac).sort((a,b) => b[1]-a[1]).slice(0,14).forEach(([x,c]) => {
-      html.push(`<div class="lrow"><span class="sw" style="background:${ACCORD_COLOR[ACCORD_ORDER[x]]||C_NA}"></span>${cEsc(ACCORD_ORDER[x])} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
+      html.push(`<div class="lrow"><span class="sw" style="background:${cloudAccordColor(x)}"></span>${cEsc(cloudAccordName(x))} <span style="color:var(--muted)">(${Number(c).toLocaleString('en-US')})</span></div>`);
     });
     html.push(`<div class="lrow"><span class="sw" style="background:${C_NA}"></span>rare / no data</div>`);
   } else {
@@ -1056,7 +1061,8 @@ function decodeCloud(buf){
            genders: view('genders', Uint8Array), ratings: view('ratings', Float32Array),
            votes: view('votes', Uint32Array), acc: view('acc', Uint8Array),
            ea: view('ea', Int32Array), eb: view('eb', Int32Array),
-           ev: view('ev', Uint32Array), ed: view('ed', Uint32Array) };
+           ev: view('ev', Uint32Array), ed: view('ed', Uint32Array),
+           accordOrder: h.accordOrder || null };
 }
 function ensureCloud(cb){
   cb = cb || function(){};   // review-7 #3: Retry used to call with no callback → TypeError in runLayout
@@ -1067,17 +1073,21 @@ function ensureCloud(cb){
   // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
   // points at (immutable-cached); the bare /api/cloud URL is the fallback
   const _cloudSrc = DATA.cloudUrl || '/api/cloud';
-  fetch(_cloudSrc)
+  // cycle-3 P2-5: fetch AND decode are one retryable unit — a malformed HTTP-200
+  // payload used to fail decodeCloud() AFTER the retry .catch, so /api/cloud was
+  // never tried; a decode failure on the static blob now also falls back
+  const _fetchCloud = src => fetch(src)
     .then(r => { if(!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.arrayBuffer(); })
+    .then(buf => decodeCloud(buf));
+  _fetchCloud(_cloudSrc)
     .catch(e => {
       // cycle-2 P1-6: the hashed /static cloud can be pruned or superseded (404) —
       // retry the live /api/cloud builder before surfacing a dead end
       if(DATA.cloudUrl && _cloudSrc !== '/api/cloud')
-        return fetch('/api/cloud').then(r => { if(!r.ok){ const e2 = new Error('HTTP ' + r.status); e2.status = r.status; throw e2; } return r.arrayBuffer(); });
+        return _fetchCloud('/api/cloud');
       throw e;
     })
-    .then(buf => {
-      const c = decodeCloud(buf);
+    .then(c => {
       CLOUD = c;
       /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
          compete with the 12 MB decode + first-paint frame: defer it to an
@@ -1211,7 +1221,7 @@ function cloudColorVal(key){
   const m = state.colorMode;
   if(m === 'gender') return GENDER_COLOR[GENDER_LIST[key]] || '#5a6472';
   if(m === 'brand' || m === 'rating' || m === 'year' || m === 'votes') return key;
-  if(m === 'accord'){ const x = +key; return isNaN(x) ? key : (ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
+  if(m === 'accord'){ const x = +key; return isNaN(x) ? key : cloudAccordColor(x); }
   return dirColor(DIR_ORDER[key]);
 }
 let _blobCache = null, _blobMode = null;
@@ -1227,7 +1237,7 @@ function clusterColor(c){
       else if(m==='brand') sample.push(brandColorOf(CLOUD.brands[i]));
       else if(m==='rating'){ if(CLOUD.ratings[i]>0) sample.push(scaleColor(RATING_STOPS, CLOUD.ratings[i])); }
       else if(m==='year'){ if(CLOUD.years[i]>0) sample.push(scaleColor(YEAR_STOPS, CLOUD.years[i])); }
-      else if(m==='accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) sample.push(ACCORD_COLOR[ACCORD_ORDER[x]] || C_NA); }
+      else if(m==='accord'){ const x = CLOUD.acc ? CLOUD.acc[i] : 255; if(x !== 255) sample.push(cloudAccordColor(x)); }
       else sample.push(scaleColor(VOTE_STOPS, Math.max(1, CLOUD.votes[i]), true));
     }
     if(sample.length){ sample.sort(); col = sample[sample.length>>1]; }
@@ -3146,10 +3156,11 @@ function updateNoteStatus(){
 function applyNoteFilter(){
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
-  state.familyQ = ''; state.familyCount = 0; syncFamilyUi();  // one dynamic source at a time
+  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // one dynamic source at a time — cycle-3 P2-8: clear an in-flight family's loading state so it can't stick
   const sel = state.noteSel;
   if(!q && !sel.length){
     state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+    _pendingCam = null;   // cycle-3 P2-8: clearing the notes must not leave a camera pending forever
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
   }
@@ -3164,8 +3175,10 @@ function applyNoteFilter(){
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
-    if(_pendingCam) applyPendingCam();   // cycle-2 P2-7: a camera deferred for the note source applies now (the note view never auto-fits)
-    loadDynRows(q, qs, d.total, rescueForceEmpty);
+    // cycle-3 P2-7: apply the deferred camera AFTER loadDynRows rebuilds the graph
+    // with the dyn rows — a dyn-only anchor isn't in nodeById until then, so
+    // applying now (pre-dyn) fell back to the origin permanently
+    loadDynRows(q, qs, d.total, () => { rescueForceEmpty(); if(_pendingCam) applyPendingCam(); });
   }).catch(() => {
     if(state.noteQ !== q) return;
     state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
@@ -3670,6 +3683,7 @@ document.getElementById('resetAll').onclick = () => {
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  _pendingCam = null;   // cycle-3 P2-8: Reset all discards a pending saved-view camera too
   state.trail = [];   // review-3 feature 6: Reset all clears the visited trail too
   // review-7: Reset all also restores the colour mode and the graph space
   state.colorMode = 'dir';

@@ -827,6 +827,7 @@ function renderHead(){
   }
   const cp = new URLSearchParams(params()); cp.delete('limit'); cp.delete('offset');
   $('csvBtn').href = '/api/export.csv?' + cp.toString();
+  $('csvBtn').style.display = '';   // cycle-3 P2-9: a failed reset hides it — a successful search must restore it
   /* review-5 :33 — the CSV export caps at 10,000 rows: say so when the
      result set is larger instead of silently truncating the download */
   const csvTr = $('csvTrunc');

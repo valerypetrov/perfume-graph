@@ -92,9 +92,12 @@ def _stamp_superseded(old_manifest, new_files):
     if not isinstance(sup, dict):
         sup = {}
     now = int(time.time())
-    for name in ((old_manifest or {}).get('files') or {}):
+    old_files = (old_manifest or {}).get('files') or {}
+    for name in old_files:
         if name not in new_files:
-            sup[name] = now
+            # cycle-3 P1-8: keep the expected digest so /static/ can still verify
+            # a superseded blob during its grace window (None = legacy/unknown)
+            sup[name] = {'ts': now, 'sha256': (old_files.get(name) or {}).get('sha256')}
     for name in new_files:
         sup.pop(name, None)
     _write_json(sup_path, sup)
@@ -119,11 +122,13 @@ def prune(current):
         if name in current:
             continue
         stamp = sup.get(name)
-        if not isinstance(stamp, (int, float)):
-            sup[name] = now          # first sight — start the window
+        # cycle-3 P1-8: entries are {ts, sha256} now; tolerate the legacy int form
+        ts = stamp.get('ts') if isinstance(stamp, dict) else stamp
+        if not isinstance(ts, (int, float)):
+            sup[name] = {'ts': now, 'sha256': None}   # first sight — start the window
             changed = True
             continue
-        if now - stamp >= GRACE:
+        if now - ts >= GRACE:
             try:
                 os.remove(p)
                 sup.pop(name, None)
@@ -275,6 +280,27 @@ def _validate_cloud_plain(data):
                 if not (0 <= v < n):
                     return ('cloud edge column %s has node index %d out of range '
                             '(n=%d) at edge %d' % (name, v, n, j))
+    # cycle-3 P1-6: brandIdx indexes the header brands list — an out-of-range
+    # value makes the client's brand lookup undefined (TypeError on the brand
+    # color/filter); bound-check it, and require string brand entries
+    brands = header['brands']
+    if not all(isinstance(b, str) for b in brands):
+        return 'cloud header brands has a non-string entry'
+    bvals = struct.unpack_from('<%dH' % n, body, cols['brandIdx'][0])
+    if bvals and max(bvals) >= len(brands):
+        return ('cloud brandIdx %d out of range (brands=%d)'
+                % (max(bvals), len(brands)))
+    # nameOff carries n+1 cumulative UTF-8 offsets into nameBytes — they must be
+    # non-decreasing and end within nameBytes, or the client's name slices throw
+    noff = struct.unpack_from('<%dI' % (n + 1), body, cols['nameOff'][0])
+    nb_len = cols['nameBytes'][1]
+    for j in range(1, n + 1):
+        if noff[j] < noff[j - 1]:
+            return ('cloud nameOff decreases at node %d (%d < %d)'
+                    % (j, noff[j], noff[j - 1]))
+    if noff[n] > nb_len:
+        return ('cloud nameOff end %d exceeds nameBytes length %d'
+                % (noff[n], nb_len))
     return None
 
 
@@ -305,11 +331,20 @@ def main():
     # cycle-2 P1-4: fingerprint EVERY source table BEFORE either build — the old
     # check ran after the cloud build and only covered fragrances, so a same-day
     # change between cloud and force (or in edges/families/opinions) slipped through
-    _rev_q = ("SELECT (SELECT count() FROM fragrances) AS f, "
-              "(SELECT toString(max(scraped_at)) FROM fragrances) AS t, "
-              "(SELECT count() FROM fragrance_similar) AS s, "
-              "(SELECT count() FROM perfume_opinions) AS o, "
-              "(SELECT count() FROM scent_families) AS a")
+    # cycle-3 P1-5: counts miss same-size replacements and in-place vote/family
+    # edits — fingerprint each table with a content hash over ALL its columns
+    # (cityHash64 handles arrays; the sum is deterministic), so any source change
+    # during the build shows up as a different hash
+    def _table_cols(t):
+        return [r['name'] for r in gs.ch(
+            "SELECT name FROM system.columns WHERE database = 'fragrantica' "
+            "AND table = '%s' ORDER BY position" % t)]
+    _rev_parts = []
+    for _t in ('fragrances', 'fragrance_similar', 'perfume_opinions', 'scent_families'):
+        _rev_parts.append("(SELECT count() FROM %s) AS c_%s" % (_t, _t))
+        _rev_parts.append("(SELECT sum(cityHash64(%s)) FROM %s) AS h_%s"
+                          % (', '.join(_table_cols(_t)), _t, _t))
+    _rev_q = "SELECT " + ", ".join(_rev_parts)
     _rev0 = gs.ch(_rev_q)[0]
     t0 = time.time()
     try:
@@ -341,10 +376,10 @@ def main():
             print('pack: MIXED REVISION (manifest %s != force built %s) — keeping the last published pack'
                   % (snap, force_payload.get('built')))
             return 1
-        # cycle-2 P1-4: fingerprint covers fragrances (count + max scraped_at),
-        # edges, opinions and families — any change during the build is mixed-revision
-        if (_rev0['f'], _rev0['t'], _rev0['s'], _rev0['o'], _rev0['a']) != \
-           (_rev1['f'], _rev1['t'], _rev1['s'], _rev1['o'], _rev1['a']):
+        # cycle-2 P1-4 + cycle-3 P1-5: the fingerprint now carries per-table
+        # counts AND content hashes — compare the whole row, any difference is
+        # a mixed-revision build
+        if _rev0 != _rev1:
             print('pack: DB CHANGED DURING BUILD (%s -> %s) — keeping the last published pack'
                   % (dict(_rev0), dict(_rev1)))
             return 1
