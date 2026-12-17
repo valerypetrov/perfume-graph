@@ -1315,7 +1315,9 @@ function buildCloudAdj(){
   for(let i = 0; i < n; i++) CLOUD_ADJ[i] = [];
   for(let e = 0; e < ea.length; e++){
     const a = ea[e], b = eb[e], v = ev[e], d = ed[e] || 0;
-    const dis = d > v - d ? 1 : 0;
+    // review-9 P2-29: v is up-votes ONLY — compare down against up directly;
+    // the old `v - d` subtracted downvotes from an already-up-only value
+    const dis = d > v ? 1 : 0;
     CLOUD_ADJ[a].push(b, v, dis);
     CLOUD_ADJ[b].push(a, v, dis);
   }
@@ -1589,20 +1591,23 @@ window.addEventListener('pointermove', e => {
   pokeDrift();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
+  // review-9 P2-28: pinch BEFORE the single-pointer guard — the second finger's
+  // pointerdown sets dragNode=null and panning=false, so the old placement of
+  // this block inside `if(dragNode || panning)` made pinch unreachable
+  if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
+    const pts = [...activePtrs.values()];
+    const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
+    const midX = (pts[0].x+pts[1].x)/2 - r.left, midY = (pts[0].y+pts[1].y)/2 - r.top;
+    const maxK = state.view === 'cloud' ? CLOUD_KMAX : 6;
+    const nk = Math.min(maxK, Math.max(0.08, pinchK0 * d / pinchD0));
+    setCam(midX-W/2 - (midX-W/2-target.x)*(nk/target.k),
+           midY-H/2 - (midY-H/2-target.y)*(nk/target.k), nk, true);
+    lastM = {mx, my};
+    renderNow();
+    return;
+  }
   if(dragNode || panning){
     if(originM && (Math.abs(mx-originM.mx) > 8 || Math.abs(my-originM.my) > 8)) moved = true;  // cumulative from press point: jittery clicks still select, slow drags still drag
-    if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
-      const pts = [...activePtrs.values()];
-      const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y) || 1;
-      const midX = (pts[0].x+pts[1].x)/2 - r.left, midY = (pts[0].y+pts[1].y)/2 - r.top;
-      const maxK = state.view === 'cloud' ? CLOUD_KMAX : 6;
-      const nk = Math.min(maxK, Math.max(0.08, pinchK0 * d / pinchD0));
-      setCam(midX-W/2 - (midX-W/2-target.x)*(nk/target.k),
-             midY-H/2 - (midY-H/2-target.y)*(nk/target.k), nk, true);
-      lastM = {mx, my};
-      renderNow();
-      return;
-    }
     if(dragNode){
       if(moved){   // sub-threshold hand jitter is a click: don't teleport the node or reheat the sim (click-clunk fix); the pointerup selection gate uses the same flag
         dragNode.x = (mx - W/2 - transform.x)/transform.k;
@@ -2564,10 +2569,11 @@ function selectPerfume(id){
 document.getElementById('detClose').onclick = () => {
   document.getElementById('details').classList.remove('open');
   state.selected = null;
+  cloudSelected = null; cloudHover = null;   // review-9 P2-29: closing left the cloud ring stuck on a stale point
   tooltip.style.display = 'none';
   clearHL();            // review-3: closing the panel left the hop highlight on
   writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
-  draw(); markTableSel();
+  renderNow(); markTableSel();   // review-9 P2-29: shared action — renderNow() dispatches cloud vs graph; draw() is force-only
 };
 
 // ---------- compare two perfumes side-by-side ----------
@@ -3939,16 +3945,16 @@ function applyPendingCam(){
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
   // review-6 P1-3: through setCam — target must move WITH transform, else the
   // next zoom eases back to the stale target ("Zoom In appears to do nothing")
-  if(typeof c[1] === 'number'){          // legacy [k, x, y] world camera
-    setCam(c[1], c[2], c[0], true);
+  // review-9 P2-28: distinguish the two camera shapes BY LENGTH — the old
+  // `typeof c[1] === 'number'` test is true for BOTH, so the review-7 anchor
+  // format [k, anchorId, ox, oy] (length 4) was always read as legacy [k, x, y]
+  if(c.length >= 4){                    // [k, anchorId, worldOffsetX, worldOffsetY]
+    const n = nodeById[c[1]];
+    if(n) setCam(-(n.x + c[2]) * c[0], -(n.y + c[3]) * c[0], c[0], true);
+    else setCam(0, 0, c[0], true);
     return;
   }
-  // review-7: [k, anchorId, worldOffsetX, worldOffsetY] — re-centre on the
-  // anchor node so the saved view shows the same area after a reload
-  // (force positions shift between sessions)
-  const n = nodeById[c[1]];
-  if(n) setCam(-(n.x + c[2]) * c[0], -(n.y + c[3]) * c[0], c[0], true);
-  else setCam(0, 0, c[0], true);
+  setCam(c[1], c[2], c[0], true);       // legacy [k, x, y] world camera
 }
 (function(){
   const KEY = 'pgSavedViews';
