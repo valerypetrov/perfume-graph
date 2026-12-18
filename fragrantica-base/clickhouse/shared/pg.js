@@ -338,3 +338,110 @@ document.addEventListener('click', function(e){
   if(parts.length !== 2) return;
   pgPairToggle(el, +parts[0], +parts[1]);
 });
+
+/* ---------- feature #10: profile export/import ----------
+   The per-browser stores (watchlist, saved searches, query history,
+   saved graph views) collected into one JSON file and merged back.
+   Merge = dedupe union (by id for watchlist, by content otherwise),
+   current items first, per-key caps. */
+var PG_PROFILE_KEYS= [ 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews'];
+function pgProfileRead(key){
+  try{ var v = JSON.parse(localStorage.getItem(key)); return (v === undefined) ? null : v; }
+  catch(e){ return null; }
+}
+function pgProfileCollect(){
+  var data = {};
+  PG_PROFILE_KEYS.forEach(function(k){
+    var v = pgProfileRead(k);
+    if(v != null) data[k] = v;
+  });
+  return {app:'perfume-graph', version:1, exported:new Date().toISOString(), data:data};
+}
+function pgProfileMerge(key, incoming){
+  var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
+  if(!Array.isArray(incoming)) return false;
+  var cur = pgProfileRead(key);
+  if(!Array.isArray(cur)){
+    try{ localStorage.setItem(key, JSON.stringify(incoming.slice(0, cap))); }catch(e){ return false; }
+    return true;
+  }
+  var seen = {}, out = [];
+  cur.concat(incoming).forEach(function(it){
+    var k = (it && typeof it === 'object') ? (it.id != null ? 'id:' + it.id : JSON.stringify(it)) : String(it);
+    if(seen[k]) return;
+    seen[k] = 1; out.push(it);
+  });
+  try{ localStorage.setItem(key, JSON.stringify(out.slice(0, cap))); }catch(e){ return false; }
+  return true;
+}
+function pgProfileImport(obj){
+  if(!obj || obj.app !== 'perfume-graph' || !obj.data) return 0;
+  var n = 0;
+  Object.keys(obj.data).forEach(function(k){
+    if(PG_PROFILE_KEYS.indexOf(k) < 0) return;
+    if(pgProfileMerge(k, obj.data[k])) n++;
+  });
+  return n;
+}
+(function(){
+  function pgEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function pgProfileModal(){
+    var ov = document.createElement('div');
+    ov.className = 'pgprof-ov';
+    var c = pgProfileCollect();
+    var counts = PG_PROFILE_KEYS.map(function(k){
+      var v = c.data[k];
+      return Array.isArray(v) && v.length ? k.replace(/^pg/, '') + ': ' + v.length : null;
+    }).filter(Boolean).join(' · ') || 'nothing saved in this browser yet';
+    ov.innerHTML = '<div class="pgprof-card" role="dialog" aria-label="Profile export / import">' +
+      '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
+      '<div class="pgrow">' + pgEsc(counts) + '</div>' +
+      '<div class="pgrow">' +
+        '<button class="pgbtn" id="pgProfDl">⬇ Download .json</button>' +
+        '<label class="pgbtn">⬆ Import .json<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none"></label>' +
+      '</div>' +
+      '<div class="pgrow pgmut" id="pgProfMsg"></div>' +
+      '<div class="pgrow"><button class="pgbtn" id="pgProfClose">Close</button></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
+    ov.querySelector('#pgProfClose').onclick = function(){ ov.remove(); };
+    ov.querySelector('#pgProfDl').onclick = function(){
+      var blob = new Blob([JSON.stringify(pgProfileCollect(), null, 1)], {type:'application/json'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'perfume-graph-profile.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+    };
+    ov.querySelector('#pgProfFile').onchange = function(e){
+      var f = e.target.files && e.target.files[0];
+      if(!f) return;
+      var msg = ov.querySelector('#pgProfMsg');
+      var rd = new FileReader();
+      rd.onload = function(){
+        try{
+          var n = pgProfileImport(JSON.parse(String(rd.result)));
+          msg.textContent = n ? ('merged ' + n + ' store(s) — reload the pages to see them')
+                              : 'not a perfume-graph profile file';
+        }catch(err){ msg.textContent = 'import failed: ' + err.message; }
+      };
+      rd.readAsText(f);
+    };
+  }
+  function inject(){
+    if(!document.body || document.getElementById('pgProfileBtn')) return;
+    var btn = document.createElement('button');
+    btn.id = 'pgProfileBtn';
+    btn.type = 'button';
+    btn.textContent = '👤';
+    btn.title = 'Profile export / import (watchlist, saved searches, history, views)';
+    btn.setAttribute('aria-label', 'Profile export / import');
+    btn.onclick = pgProfileModal;
+    document.body.appendChild(btn);
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
+  else inject();
+})();
