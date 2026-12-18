@@ -367,6 +367,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail">☰ Filters</button>
   <button class="tbtn" id="savedBtn" title="Saved searches">🔖 Saved</button>
 </div>
+<div id="nlChips" class="chips" style="margin:8px 0 0;display:none" aria-label="Parsed query filters"></div>
 <div id="savedPop" hidden aria-label="Saved searches">
   <div class="sp-row"><input id="savedLabel" type="text" placeholder="Name this search…" maxlength="60" aria-label="Saved search name"><button class="tbtn" id="savedSave">Save</button></div>
   <div id="savedList"></div>
@@ -459,7 +460,9 @@ let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVari
 let lastRelax = null, relaxKeep = false, relaxSeq = 0, lastRelaxOpts = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-  xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false}); }
+  xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false, _nl:[]});
+  const _nb = document.getElementById('nlChips');
+  if(_nb){ _nb.style.display = 'none'; _nb.innerHTML = ''; } }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1220,7 +1223,121 @@ $('q').addEventListener('input', () => {
     : 'Sort by';
   syncHash(); scheduleSearch();
 });
-$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); doSearch(true); } });
+/* ---------- feature #11: plain-language query -> removable chips ----------
+   On an explicit search (Enter, or boot with ?q=) facet words are pulled
+   out of q into the F filters and shown as removable chips; removing a
+   chip puts the token back. Programmatic q paths (did-you-mean, rail
+   chips) skip parsing, so brand names like "Fresh" are never eaten. */
+const NL_SEASON = {winter:'winter', spring:'spring', summer:'summer', autumn:'autumn', fall:'autumn'};
+const NL_DAYPART = {day:'day', daytime:'day', night:'night', evening:'night', nighttime:'night'};
+const NL_GENDER = {men:'male', male:'male', him:'male', masculine:'male', women:'female', female:'female', her:'female', feminine:'female', unisex:'unisex'};
+const NL_DIR = {fresh:'свежий', oriental:'восточный', floral:'цветочный', woody:'древесный', fougere:'фужерный', 'fougère':'фужерный', gourmand:'гурманский', leather:'кожаный', chypre:'шипр'};
+function nlParse(q){
+  const found = [];
+  let low = ' ' + q.toLowerCase() + ' ';
+  let m;
+  if((m = low.match(/\bbefore (\d{4})\b/))){
+    found.push({facet:'ymax', val:String(+m[1] - 1), label:'before ' + m[1], token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\bafter (\d{4})\b/))){
+    found.push({facet:'ymin', val:m[1], label:'after ' + m[1], token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\b((?:19|20)?\d{2})s\b/))){
+    const yy = +m[1];
+    const full = m[1].length === 2 ? (yy < 50 ? 2000 + yy : 1900 + yy) : yy;
+    found.push({facet:'ymin', val:String(full), label:m[1] + 's', token:m[0].trim()});
+    found.push({facet:'ymax', val:String(full + 9), label:m[1] + 's', token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\b(winter|spring|summer|autumn|fall)\b/))){
+    found.push({facet:'season', val:NL_SEASON[m[1]], label:m[1], token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\b(day|daytime|night|evening|nighttime)\b/))){
+    found.push({facet:'daypart', val:NL_DAYPART[m[1]], label:m[1], token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\bfor (men|women|him|her)\b/) || low.match(/\b(men|women|male|female|unisex|him|her|masculine|feminine)\b/))){
+    found.push({facet:'genders', val:NL_GENDER[m[1]], label:m[0].trim(), token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  if((m = low.match(/\b(fresh|oriental|floral|woody|fougere|fougère|gourmand|leather|chypre)\b/))){
+    found.push({facet:'dirs', val:NL_DIR[m[1]], label:m[1], token:m[0].trim()});
+    low = low.replace(m[0], ' ');
+  }
+  const concSorted = CONC_VOCAB.slice().sort((a, b) => b.length - a.length);
+  for(const cv of concSorted){
+    const cm = low.match(new RegExp('\\b' + cv.toLowerCase().replace(/ /g, '\\s+') + '\\b'));
+    if(cm){
+      found.push({facet:'conc', val:cv, label:cm[0].trim(), token:cm[0].trim()});
+      low = low.replace(cm[0], ' ');
+      break;
+    }
+  }
+  if(!found.length) return null;
+  let rest = q;
+  found.forEach(c => {
+    rest = rest.replace(new RegExp('\\b' + c.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'), ' ');
+  });
+  return {found: found, rest: rest.replace(/\s+/g, ' ').trim()};
+}
+function nlApply(c){
+  if(c.facet === 'season') F.season = c.val;
+  else if(c.facet === 'daypart') F.daypart = c.val;
+  else if(c.facet === 'genders'){ if(!F.genders.includes(c.val)) F.genders.push(c.val); }
+  else if(c.facet === 'dirs'){ if(!F.dirs.includes(c.val)) F.dirs.push(c.val); }
+  else if(c.facet === 'conc') F.conc = c.val;
+  else if(c.facet === 'ymin') F.ymin = c.val;
+  else if(c.facet === 'ymax') F.ymax = c.val;
+}
+function nlClear(c){
+  if(c.facet === 'season'){ if(F.season === c.val) F.season = ''; }
+  else if(c.facet === 'daypart'){ if(F.daypart === c.val) F.daypart = ''; }
+  else if(c.facet === 'genders') F.genders = F.genders.filter(g => g !== c.val);
+  else if(c.facet === 'dirs') F.dirs = F.dirs.filter(d => d !== c.val);
+  else if(c.facet === 'conc'){ if(F.conc === c.val) F.conc = ''; }
+  else if(c.facet === 'ymin'){ if(F.ymin === c.val) F.ymin = ''; }
+  else if(c.facet === 'ymax'){ if(F.ymax === c.val) F.ymax = ''; }
+}
+function nlRenderChips(){
+  const box = $('nlChips');
+  if(!box) return;
+  const list = F._nl || [];
+  box.style.display = list.length ? '' : 'none';
+  box.innerHTML = list.map((c, i) =>
+    '<button class="chip on" data-nl="' + i + '" title="Remove — the text goes back into the query">' +
+    esc(c.label) + ' ✕</button>').join('');
+  box.querySelectorAll('[data-nl]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.nl;
+    const c = (F._nl || [])[i];
+    if(!c) return;
+    F._nl.splice(i, 1);
+    nlClear(c);
+    F.q = (F.q + ' ' + c.token).trim();
+    $('q').value = F.q;
+    nlRenderChips();
+    syncHash();
+    doSearch(true);
+  });
+}
+function nlMaybeParse(){
+  (F._nl || []).forEach(nlClear);
+  F._nl = [];
+  const q = $('q').value.trim();
+  if(q){
+    const r = nlParse(q);
+    if(r){
+      F._nl = r.found;
+      r.found.forEach(nlApply);
+      F.q = r.rest;
+      $('q').value = F.q;
+    }
+  }
+  nlRenderChips();
+}
+$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); nlMaybeParse(); if((F._nl || []).length) syncHash(); doSearch(true); } });
 $('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUser = true; syncHash(); doSearch(true); });
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => {
@@ -2335,6 +2452,7 @@ const _pHash = readHash();
    the hash state once, then strip it so the hash is the single source */
 if(location.search){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
 applyStateToUI();
+nlMaybeParse();   /* feature #11: a plain-language ?q= becomes chips before the first search */
 fetch('/api/facets').then(r => r.json()).then(f => {
   facets = f;
   $('baseLine').textContent = fmt(f.total) + ' perfumes · Fragrantica snapshot';
