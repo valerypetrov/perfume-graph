@@ -238,6 +238,9 @@ tr.sel td{background:var(--row-sel)}
       <button id="zOut" title="Zoom out">−</button>
       <button id="zFit" title="Fit graph to screen">⤢</button>
       <button id="zReset" title="Rebuild layout">⟲</button>
+      <button id="zPng" title="Export the canvas as PNG" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">PNG</button>
+      <button id="zCsv" title="Export the visible set as CSV" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">CSV</button>
+      <button id="zJson" title="Export the visible set as JSON" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">JSON</button>
     </div>
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
@@ -1756,6 +1759,60 @@ document.getElementById('zReset').onclick = () => {
   const _rfI = setInterval(() => { if(alpha > 0.02 && _rf++ < 40) fitView(); else clearInterval(_rfI); }, 250);
   setTimeout(() => { clearInterval(_rfI); fitView(); }, 4200);
 };
+
+/* feature #13: export — canvas PNG + visible-set CSV/JSON. CSV column
+   order mirrors the server's SEARCH_COLS as far as the embedded fields
+   allow (url/slug/collection/longevity/sillage/value/popularity are
+   server-side only). */
+const EXP_COLS = [
+  ['id', p => p.id], ['brand', p => p.brand], ['name', p => p.name],
+  ['year', p => p.year], ['gender', p => p.gender], ['dir', p => p.dir],
+  ['family', p => p.family], ['rating', p => p.rating], ['rating_votes', p => p.rvotes],
+  ['have', p => p.have], ['had', p => p.had], ['want', p => p.want], ['votes', p => p.votes],
+  ['top', p => p.top], ['mid', p => p.mid], ['base', p => p.base], ['flat', p => p.flat],
+  ['acc', p => p.acc], ['perfumers', p => p.perfumers]
+];
+function expCell(v){
+  if(v == null) return '';
+  const s = Array.isArray(v) ? v.join(', ') : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function expDownload(name, text, mime){
+  const b = new Blob([text], {type: mime});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+document.getElementById('zPng').onclick = () => {
+  try{
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'perfume-graph.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }catch(e){ /* a tainted canvas would throw here — nothing external is drawn */ }
+};
+document.getElementById('zCsv').onclick = () => {
+  const vis = visiblePerfumes();
+  const lines = [EXP_COLS.map(c => c[0]).join(',')];
+  vis.forEach(p => lines.push(EXP_COLS.map(c => expCell(c[1](p))).join(',')));
+  expDownload('perfume-graph.csv', lines.join('\n'), 'text/csv;charset=utf-8');
+};
+document.getElementById('zJson').onclick = () => {
+  const vis = visiblePerfumes();
+  const out = vis.map(p => {
+    const o = {};
+    EXP_COLS.forEach(c => { o[c[0]] = c[1](p); });
+    return o;
+  });
+  expDownload('perfume-graph.json', JSON.stringify(out, null, 1), 'application/json');
+};
+
 canvas.addEventListener('dblclick', e => {
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
