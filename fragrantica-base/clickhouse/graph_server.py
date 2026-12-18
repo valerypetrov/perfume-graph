@@ -4069,6 +4069,13 @@ def get_perfume(pid):
     return _bounded('d:%d' % pid, 600, lambda: build_perfume(pid))
 
 
+# feature #14: bounded concurrency — ThreadingTCPServer spawns a thread per
+# connection and each thread holds its own ClickHouse connection, so shed
+# load past the cap with a 503 instead of queueing unboundedly.
+MAX_CONCURRENT = int(os.environ.get('PG_MAX_CONCURRENT', '32'))
+_SEM = threading.Semaphore(MAX_CONCURRENT)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = 'perfume-graph'
     sys_version = ''
@@ -4216,6 +4223,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             'Allow': 'GET, HEAD, POST, OPTIONS', 'Cache-Control': 'no-store'})
 
     def do_GET(self):
+        # feature #14: bounded concurrency — 503 + Retry-After past the cap
+        if not _SEM.acquire(timeout=2):
+            _metric('503')
+            self._send(503, json.dumps({'error': 'server busy, retry shortly'}),
+                       headers={'Retry-After': '2'})
+            return
+        try:
+            self._route_GET()
+        finally:
+            _SEM.release()
+
+    def _route_GET(self):
         self._t0 = time.time()
         self._drain_body()
         path = urllib.parse.urlparse(self.path).path
@@ -4909,6 +4928,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
 
     def do_POST(self):
+        # feature #14: bounded concurrency — playground runs are the heavy
+        # POSTs; shed them past the cap like GETs
+        if not _SEM.acquire(timeout=2):
+            _metric('503')
+            self._send(503, json.dumps({'error': 'server busy, retry shortly'}),
+                       headers={'Retry-After': '2'})
+            return
+        try:
+            self._route_POST()
+        finally:
+            _SEM.release()
+
+    def _route_POST(self):
         self._t0 = time.time()
         path = urllib.parse.urlparse(self.path).path
         if path == '/api/refresh':
