@@ -1493,6 +1493,17 @@ def search_clauses(p):
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
     if bvals:
         w.append("brand IN (" + ','.join(_hl(v) for v in bvals) + ")")
+    # feature #9: exclusion filters + concentration (vocabulary-validated,
+    # word-boundary match on the raw name — same extraction as _concentration)
+    xbs = [v.strip()[:200] for v in p.get('xbrand', []) if v.strip()][:8]
+    if xbs:
+        w.append("brand NOT IN (" + ','.join(_hl(v) for v in xbs) + ")")
+    xps = [v.strip()[:40] for v in p.get('xperfumer', []) if v.strip()][:8]
+    if xps:
+        w.append("NOT hasAny(fragrances.perfumers, [" + ','.join(_hl(v) for v in xps) + "])")
+    conc = (p.get('conc') or [''])[0].strip()
+    if conc in _CONC_VOCAB:
+        w.append("match(name, '\\\\b" + conc + "\\\\b')")
     season = (p.get('season') or [''])[0]
     if season in SEASON_KEYS:
         op = '=' if (p.get('season_not') or ['0'])[0] == '1' else '>'
@@ -1609,7 +1620,8 @@ _RELAX_LABELS = [
     ('q', 'query text'), ('genders', 'gender'), ('dirs', 'direction'),
     ('pyr', 'pyramid position'),
     ('notes', 'notes'), ('accords', 'accords'), ('perfumers', 'perfumers'),
-    ('brands', 'brand'), ('season', 'season'), ('daypart', 'daypart'),
+    ('brands', 'brand'), ('xbrand', 'excluded brands'), ('xperfumer', 'excluded perfumers'),
+    ('conc', 'concentration'), ('season', 'season'), ('daypart', 'daypart'),
     ('ymin', 'year range'), ('mv', 'wishlist (have/had/want)'), ('say', 'what people say'),
     ('xnotes', 'excluded notes'), ('xaccords', 'excluded accords'),
     ('xsay', 'excluded opinions'), ('family', 'family'), ('collection', 'collection'),
@@ -2035,6 +2047,15 @@ _CONC_RE = re.compile(
 def _concentration(name):
     m = _CONC_RE.search(name or '')
     return m.group(1) if m else ''
+
+
+# feature #9: fixed vocabulary for the concentration filter — keep in sync
+# with the alternatives in _CONC_RE above (client mirrors it in CONC_VOCAB)
+_CONC_VOCAB = ('EDT', 'EDP', 'EDC', 'EDS', 'Extrait', 'Parfum',
+               'Eau de Toilette', 'Eau de Parfum', 'Eau de Cologne',
+               'Eau Fraîche', 'Eau Fraiche', 'Eau Claire', 'Eau Suave',
+               'Cologne', 'Mist', 'Splash', 'Hair Milk', 'Talc',
+               'Concentrate', 'Oil', 'Balm')
 
 
 _IDS = {}

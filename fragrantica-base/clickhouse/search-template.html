@@ -378,10 +378,15 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div class="fsec" id="secGender"><div class="fhead">Gender</div><div class="chips" id="chGender"></div></div>
     <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
+    <div class="fsec" id="secConc"><div class="fhead">Concentration</div><div class="chips" id="chConc"></div></div>
     <div class="fsec" id="secDay"><div class="fhead">Occasion</div><div class="chips" id="chDay"></div></div>
     <div class="fsec" id="secSay"><div class="fhead">People say</div><div class="chips" id="chSay"></div></div>
     <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
     <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
+    <div class="fsec" id="secExcl"><div class="fhead">Exclude</div>
+      <input id="xbrandIn" type="text" placeholder="brands, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+      <input id="xperfumerIn" type="text" placeholder="perfumers, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+    </div>
     <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
     <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
@@ -448,13 +453,13 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-           xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false};
+           xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false};
 let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [], lastDidYouMean = [];
 /* review-8 feature: empty-result recovery — last applied relaxation + undo */
 let lastRelax = null, relaxKeep = false, relaxSeq = 0, lastRelaxOpts = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
   season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
-  xnotes:[], xaccords:[], xsay:'', nvar:'', sortUser:false}); }
+  xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false}); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -545,9 +550,11 @@ function fixLoadedImgs(root){
 const HASH_KEYS = {q:'q', genders:'genders', dirs:'dirs', notes:'notes', accords:'accords',
   brands:'brands', perfumers:'perfumers', season:'season', daypart:'daypart',
   ymin:'ymin', ymax:'ymax', mv:'mv', mr:'mr', ml:'ml', ms:'ms', mpv:'mpv', sort:'sort', say:'say',
-  xnotes:'xnotes', xaccords:'xaccords', xsay:'xsay', nvar:'nvar',
+  xnotes:'xnotes', xaccords:'xaccords', xbrand:'xbrand', xperfumer:'xperfumer', conc:'conc', xsay:'xsay', nvar:'nvar',
   family:'family', collection:'collection', pyr:'pyr'};
 const DEFAULTS = {mv:'100', sort:'rating'};
+/* feature #9: concentration vocabulary — mirrors the server's _CONC_VOCAB */
+const CONC_VOCAB = ['EDT','EDP','EDC','EDS','Extrait','Parfum','Eau de Toilette','Eau de Parfum','Eau de Cologne','Eau Fraîche','Eau Claire','Eau Suave','Cologne','Mist','Splash','Hair Milk','Talc','Concentrate','Oil','Balm'];
 /* review-3: the hash the current search state reflects — var (hoisted) so
    syncHash can update it; the close-detail history walk compares against it */
 var _appliedHash = '';
@@ -593,7 +600,7 @@ function syncHash(){
   }
 }
 const NUM_KEYS = ['ymin','ymax','mv','mr','ml','ms','mpv'];
-const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords'];
+const LIST_KEYS = ['genders','dirs','notes','accords','brands','perfumers','xnotes','xaccords','xbrand','xperfumer'];
 /* review-7: numeric filters validate on change; review-8: ranges mirror the
    server's _NUM_RANGES — an out-of-range value 400s naming the field */
 const NUM_RANGE = {ymin:[1800,2100], ymax:[1800,2100], mv:[0,10000000],
@@ -686,6 +693,9 @@ function applyStateToUI(){
   const nl = $('nvarLab'); if(nl) nl.style.display = F.notes.length ? 'flex' : 'none';
   renderStaticChips();
   $('xsayIn').value = F.xsay.indexOf(':') >= 0 ? F.xsay.slice(F.xsay.indexOf(':') + 1) : F.xsay;
+  /* feature #9: exclusion inputs restore from state */
+  $('xbrandIn').value = F.xbrand.join(', ');
+  $('xperfumerIn').value = F.xperfumer.join(', ');
   $('xsayKind').value = F.xsay.indexOf('pros:') === 0 ? 'pros' : 'cons';
   renderXsay();
   for(const k in facetApis) facetApis[k].refresh();
@@ -700,6 +710,7 @@ function params(){
   for(const k of LIST_KEYS) if(F[k].length) F[k].forEach(x => p.append(k, x));
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
+  if(F.conc) p.set('conc', F.conc);
   if(F.say) p.set('say', F.say);
   if(F.xsay) p.set('xsay', F.xsay);
   if(F.family) p.set('family', F.family);
@@ -845,7 +856,8 @@ function renderHead(){
   /* review-7 #6: zero results still teach — ngramDistance suggestions */
   const edym = $('emptyDym');
   if(edym) edym.innerHTML = (total === 0 && lastDidYouMean.length)
-    ? '<br>Did you mean: ' + lastDidYouMean.map(x => esc(x.brand + ' ' + x.name)).join(' · ')
+    ? '<br>Did you mean: ' + lastDidYouMean.map((x, i) =>
+        '<a href="#" data-dym="' + i + '">' + esc(x.brand + ' ' + x.name) + '</a>').join(' · ')
     : '';
   /* review-8 feature: empty results teach recovery — the three filters whose
      removal would restore the most matches, with preview counts */
@@ -985,6 +997,11 @@ function chipRow(el, items, isOn, onToggle){
   };
 }
 function renderStaticChips(){
+  /* feature #9: concentration chips — static vocabulary, no facets needed */
+  chipRow($('chConc'), CONC_VOCAB.map(v => ({v: v, l: v})),
+    v => F.conc === v,
+    v => { F.conc = F.conc === v ? '' : v;
+           renderStaticChips(); syncHash(); doSearch(true); });
   if(!facets) return;
   chipRow($('chGender'), facets.genders.map(g => ({v:g.g, l:GENDER_EN[g.g] || g.g, c:g.c})),
     v => F.genders.includes(v),
@@ -1214,6 +1231,22 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
 }
 /* review-3 feature 3: "include variants" — Vanilla also matches Vanille/Vanila */
 $('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1' : ''; syncHash(); doSearch(true); });
+/* feature #9: exclusion inputs + clickable did-you-mean (one-time wiring) */
+$('xbrandIn').addEventListener('input', () => {
+  F.xbrand = $('xbrandIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+  syncHash(); scheduleSearch();
+});
+$('xperfumerIn').addEventListener('input', () => {
+  F.xperfumer = $('xperfumerIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+  syncHash(); scheduleSearch();
+});
+$('emptyDym').addEventListener('click', e => {
+  const a = e.target.closest('[data-dym]');
+  if(!a) return;
+  e.preventDefault();
+  const x = lastDidYouMean[+a.dataset.dym];
+  if(x){ F.q = (x.brand + ' ' + x.name).trim(); $('q').value = F.q; syncHash(); doSearch(true); }
+});
 /* ---------- exclude-phrase input (review #3) ---------- */
 function renderXsay(){
   const box = $('chXsay');
