@@ -1515,9 +1515,24 @@ function openDetail(id, isBack){
     if(d.error) throw new Error(d.error);
     if(curDetailId !== id) return;
     renderDetail(d);
+    fillDetailHistory(id);
   }).catch(e => {
     closeDetail();
     toast('Could not load perfume: ' + (e.message || e));
+  });
+}
+/* feature #12: snapshot-history sparklines in the detail panel — async so a
+   slow history fetch never blocks the perfume itself; the id guard keeps a
+   late answer from landing on a different perfume's panel. */
+function fillDetailHistory(id){
+  fetch('/api/history?id=' + id).then(r => r.ok ? r.json() : null).then(h => {
+    const box = document.getElementById('detHist');
+    if(!box || curDetailId !== id) return;
+    const hist = (h && (h[id] || h[String(id)])) || [];
+    box.innerHTML = pgSparkBlock(hist);
+  }).catch(() => {
+    const box = document.getElementById('detHist');
+    if(box && curDetailId === id) box.innerHTML = '<span style="color:var(--muted)">history unavailable</span>';
   });
 }
 function renderDetail(d){
@@ -1582,6 +1597,7 @@ function renderDetail(d){
       histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
       histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
     '</div></div>' +
+    '<div class="dsec"><h3>📈 History</h3><div id="detHist" style="font-size:12.5px">loading…</div></div>' +
     ((p.risk ? '<div class="dsec"><h3>🎲 Blind-buy risk</h3>' +
       '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;flex-wrap:wrap">' +
       (p.risk.safe

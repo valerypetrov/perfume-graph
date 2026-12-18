@@ -140,7 +140,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     </h2>
     <div style="overflow-x:auto"><table id="wlTable" style="display:none">
       <thead><tr><th>Perfume</th><th class="num">Year</th><th class="num">Rating</th>
-      <th>My stars</th><th>Status</th><th></th></tr></thead>
+      <th>Trend</th><th>My stars</th><th>Status</th><th></th></tr></thead>
       <tbody></tbody>
     </table></div>
     <div class="empty" id="wlEmpty">nothing here yet — add your first perfume above</div>
@@ -307,6 +307,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         (it.rating != null ? ' · ' + Number(it.rating).toFixed(2) : '') + '</span></td>' +
         '<td class="num">' + (safeYear(it.year) || '–') + '</td>' +
         '<td class="num">' + (it.rating != null ? Number(it.rating).toFixed(2) : '–') + '</td>' +
+        '<td data-spark="' + it.id + '" style="font-size:11px">–</td>' +
         '<td>' + starsHtml(it) + '</td>' +
         '<td>' + statusHtml(it) + '</td>' +
         '<td><button class="rm" data-id="' + it.id + '" title="Remove from your shelf">Remove</button></td></tr>';
@@ -316,6 +317,22 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     renderBlind();
     // feed: cross-brand smells-like of the first 10 items
     buildFeed(list.slice(0, 10));
+    fillSparks(list);
+  }
+
+  /* feature #12: snapshot-history sparklines per row — one batched fetch for
+     the whole shelf; the compact renderer (pgSparkMini) shows the rating
+     trend only, a single snapshot degrades to a dot, no history to a dash. */
+  function fillSparks(list){
+    if(!list.length) return;
+    var ids = list.map(function(it){ return it.id; }).join(',');
+    fetch('/api/history?ids=' + ids).then(function(r){ return r.ok ? r.json() : null; }).then(function(h){
+      if(!h) return;
+      document.querySelectorAll('[data-spark]').forEach(function(td){
+        var hist = h[td.getAttribute('data-spark')] || [];
+        td.innerHTML = pgSparkMini(hist);
+      });
+    }).catch(function(){ /* leave the dashes — trends are decorative */ });
   }
 
   function renderWants(list){

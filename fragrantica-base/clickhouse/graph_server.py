@@ -3068,6 +3068,23 @@ def build_pair(a, b):
             'accords': su(na.get('accords'), nb.get('accords'))}
 
 
+def build_history(ids):
+    """feature #12: per-perfume snapshot history — rating/votes/want over time.
+    fragrance_snapshots is append-only (one row per perfume per snapshot
+    date), so the series grows with each weekly refresh."""
+    if not ids:
+        return {}
+    rows = ch(f"SELECT id, toString(snapshot_date) AS d, rating_avg, rating_votes, want, have"
+              f" FROM fragrance_snapshots WHERE id IN ({','.join(map(str, ids))})"
+              f" ORDER BY id, snapshot_date")
+    out = {}
+    for r in rows:
+        out.setdefault(str(r['id']), []).append(
+            {'d': r['d'], 'rating': r['rating_avg'], 'votes': r['rating_votes'],
+             'want': r['want'], 'have': r['have']})
+    return out
+
+
 def build_path(a, b, depth=4, kinds=None):
     if a == b:
         return {'found': True, 'depth': 0, 'path': _path_nodes([a])}
@@ -4806,6 +4823,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             self._send(404, json.dumps({'error': 'not found'}))
                         else:
                             self._send(200, json.dumps(d))
+            elif path == '/api/history':
+                # feature #12: snapshot-history sparklines (search detail, watchlist)
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                raw = (qs.get('ids') or qs.get('id') or [''])[0]
+                ids = sorted({int(v) for v in re.findall(r'\d+', raw)})[:50]
+                if not ids:
+                    self._send(400, json.dumps({'error': 'ids required'}))
+                else:
+                    # cache key from a JSON list of the normalised ids — order-independent
+                    d = _bounded('hist:' + json.dumps(ids), TTL, lambda: build_history(ids))
+                    self._send(200, json.dumps(d))
             elif path == '/api/health':
                 t0 = time.time()
                 # review-4 #10: count each table separately — one missing table

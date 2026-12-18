@@ -445,3 +445,69 @@ function pgProfileImport(obj){
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
   else inject();
 })();
+
+/* feature #12: snapshot-history sparklines — shared by the search detail
+   panel (full block) and the watchlist rows (compact mini). Data comes
+   from /api/history (fragrance_snapshots, append-only). */
+function pgSparkSvg(vals, w, h){
+  var pts0 = [];
+  vals.forEach(function(v, i){ if(v != null && isFinite(v)) pts0.push([i, v]); });
+  if(!pts0.length) return '';
+  if(pts0.length < 2){
+    return '<svg width="' + w + '" height="' + h + '" style="vertical-align:middle">' +
+      '<circle cx="' + (w - 3) + '" cy="' + (h / 2) + '" r="2.5" fill="currentColor"/></svg>';
+  }
+  var nums = pts0.map(function(t){ return t[1]; });
+  var mn = Math.min.apply(null, nums), mx = Math.max.apply(null, nums);
+  var span = (mx - mn) || 1, pts = [];
+  pts0.forEach(function(t){
+    var x = 2 + (t[0] / Math.max(1, vals.length - 1)) * (w - 4);
+    var y = h - 3 - ((t[1] - mn) / span) * (h - 6);
+    pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+  });
+  var last = pts[pts.length - 1].split(',');
+  return '<svg width="' + w + '" height="' + h + '" style="vertical-align:middle">' +
+    '<polyline points="' + pts.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+    '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2" fill="currentColor"/></svg>';
+}
+function pgSparkDelta(last, prev, isFloat){
+  var d = last - prev;
+  var col = d > 0 ? 'var(--up,#4a9d6e)' : (d < 0 ? 'var(--down,#c0564a)' : 'var(--muted)');
+  var arrow = d > 0 ? '▲' : (d < 0 ? '▼' : '—');
+  var dv = isFloat ? Math.abs(d).toFixed(2) : String(Math.round(Math.abs(d)));
+  return '<span style="color:' + col + ';white-space:nowrap">' + arrow + ' ' + dv + '</span>';
+}
+/* full block for the search detail: rating / votes / want rows */
+function pgSparkBlock(hist){
+  if(!hist || !hist.length) return '<span style="color:var(--muted)">no snapshot history yet</span>';
+  var d0 = String(hist[0].d || '').replace(/[^0-9-]/g, '');
+  if(hist.length === 1)
+    return '<span style="color:var(--muted)">1 snapshot (' + d0 +
+      ') — trends appear as the weekly refresh accumulates</span>';
+  function row(label, pick, isFloat){
+    var ser = [];
+    hist.forEach(function(h){ var v = pick(h); if(v != null && isFinite(v)) ser.push(v); });
+    if(ser.length < 2) return '';
+    var last = ser[ser.length - 1];
+    var fv = isFloat ? last.toFixed(2) : String(Math.round(last));
+    return '<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12.5px">' +
+      '<span style="width:48px;color:var(--muted)">' + label + '</span>' +
+      '<span>' + pgSparkSvg(ser, 90, 18) + '</span>' +
+      '<span style="min-width:56px">' + fv + '</span>' +
+      pgSparkDelta(last, ser[ser.length - 2], isFloat) + '</div>';
+  }
+  return row('rating', function(h){ return h.rating; }, true) +
+         row('votes', function(h){ return h.votes; }, false) +
+         row('want', function(h){ return h.want; }, false);
+}
+/* compact one-liner for watchlist table cells: rating trend only */
+function pgSparkMini(hist){
+  var ser = [];
+  (hist || []).forEach(function(h){ if(h.rating != null && isFinite(h.rating)) ser.push(h.rating); });
+  if(!ser.length) return '–';
+  if(ser.length === 1)
+    return '<span style="color:var(--muted)" title="single snapshot — trends appear as the weekly refresh accumulates">•</span>';
+  var last = ser[ser.length - 1];
+  return '<span style="white-space:nowrap">' + pgSparkSvg(ser, 56, 16) + ' ' +
+    pgSparkDelta(last, ser[ser.length - 2], true) + '</span>';
+}
