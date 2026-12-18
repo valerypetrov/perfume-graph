@@ -213,7 +213,25 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
    row scrolls, so its floor drops on the smallest phones */
 @media(max-width:360px){
   .tn-links{min-width:64px}
-}</style>
+}
+/* feature #7: "why similar" pair explainer card */
+.pgpair{margin:6px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);font-size:12.5px;line-height:1.55;color:var(--text)}
+.pgpair .pgh{margin-bottom:4px}
+.pgpair .pgrow{margin:2px 0}
+.pgpair .pgmut{color:var(--muted)}
+.pgpair.pgfloat{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:85;max-width:min(680px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+
+/* feature #10: profile button + export/import modal */
+#pgProfileBtn{position:fixed;right:14px;bottom:14px;z-index:300;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:17px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.85}
+#pgProfileBtn:hover{opacity:1}
+.pgprof-ov{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.pgprof-card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;max-width:440px;width:calc(100% - 32px);color:var(--text);font-size:13.5px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.pgprof-card .pgh{margin-bottom:6px;font-size:14.5px}
+.pgprof-card .pgrow{margin:6px 0}
+.pgprof-card .pgmut{color:var(--muted);font-size:12.5px}
+.pgprof-card .pgbtn{background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;margin:2px 4px 2px 0}
+.pgprof-card .pgbtn:hover{border-color:var(--accent)}
+</style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
    Served at /shared/pg.js to the three live pages; inlined into the
    self-contained graph artifact by build_base_graph.py. */
@@ -497,7 +515,237 @@ document.addEventListener('DOMContentLoaded', function(){
     }).catch(function(){});
     }
   }catch(e){}
-});</script>
+});
+/* ---------- feature #7: "why similar" pair explainer ----------
+   Shared by the search detail cards and the graph dossier/path bar:
+   any element with data-pair="a,b" toggles the explainer card. */
+function pgPairHtml(d){
+  var A = d.a, B = d.b;
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+  var h = '<div class="pgh"><b>Why similar</b> · ' + esc(A.brand) + ' — ' + esc(A.name) +
+    ' ↔ ' + esc(B.brand) + ' — ' + esc(B.name) + '</div>';
+  var vs = d.votes || [];
+  if(!vs.length) h += '<div class="pgrow pgmut">No direct community votes link these two.</div>';
+  vs.forEach(function(v){
+    var tot = v.up + v.down;
+    var ag = tot > 0 ? ' · ' + Math.round(100 * v.up / tot) + '% agree' : '';
+    var from = v.from === A.id ? esc(A.name) + ' → ' + esc(B.name)
+                               : esc(B.name) + ' → ' + esc(A.name);
+    h += '<div class="pgrow">⤳ ' + from + ' <span class="pgmut">[' + esc(v.kind) + ']</span>' +
+      ' ▲' + v.up + ' ▼' + v.down + '<span class="pgmut">' + ag + '</span></div>';
+  });
+  [['top','Top notes'],['heart','Heart notes'],['base','Base notes']].forEach(function(t){
+    var n = d.notes && d.notes[t[0]];
+    if(!n) return;
+    if(n.shared.length) h += '<div class="pgrow">' + t[1] + ': <b>' + n.shared.map(esc).join(', ') + '</b></div>';
+    if(n.aOnly.length || n.bOnly.length)
+      h += '<div class="pgrow pgmut">only ' + esc(A.name) + ': ' + (n.aOnly.join(', ') || '—') +
+        ' · only ' + esc(B.name) + ': ' + (n.bOnly.join(', ') || '—') + '</div>';
+  });
+  var ac = d.accords || {};
+  if(ac.shared && ac.shared.length)
+    h += '<div class="pgrow">Shared accords: <b>' + ac.shared.map(esc).join(', ') + '</b></div>';
+  return h;
+}
+function pgPairToggle(el, a, b){
+  var host = el.closest('.simrow') || el.closest('.sc') || el;
+  var inBar = !!el.closest('#pathBar');
+  var prev = inBar ? document.querySelector('.pgpair.pgfloat')
+                   : host.parentNode.querySelector(':scope > .pgpair[data-for="' + a + ',' + b + '"]');
+  if(prev){ prev.remove(); return; }
+  var box = document.createElement('div');
+  box.className = 'pgpair' + (inBar ? ' pgfloat' : '');
+  box.setAttribute('data-for', a + ',' + b);
+  box.innerHTML = '<span class="pgmut">loading…</span>';
+  if(inBar) document.body.appendChild(box);
+  else host.parentNode.insertBefore(box, host.nextSibling);
+  fetch('/api/pair?a=' + a + '&b=' + b).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){ box.innerHTML = d ? pgPairHtml(d) : '<span class="pgmut">pair data unavailable</span>'; })
+    .catch(function(){ box.innerHTML = '<span class="pgmut">pair fetch failed</span>'; });
+}
+document.addEventListener('click', function(e){
+  var el = e.target.closest('[data-pair]');
+  if(!el) return;
+  e.preventDefault();
+  var parts = String(el.getAttribute('data-pair')).split(',');
+  if(parts.length !== 2) return;
+  pgPairToggle(el, +parts[0], +parts[1]);
+});
+
+/* ---------- feature #10: profile export/import ----------
+   The per-browser stores (watchlist, saved searches, query history,
+   saved graph views) collected into one JSON file and merged back.
+   Merge = dedupe union (by id for watchlist, by content otherwise),
+   current items first, per-key caps. */
+var PG_PROFILE_KEYS= [ 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews'];
+function pgProfileRead(key){
+  try{ var v = JSON.parse(localStorage.getItem(key)); return (v === undefined) ? null : v; }
+  catch(e){ return null; }
+}
+function pgProfileCollect(){
+  var data = {};
+  PG_PROFILE_KEYS.forEach(function(k){
+    var v = pgProfileRead(k);
+    if(v != null) data[k] = v;
+  });
+  return {app:'perfume-graph', version:1, exported:new Date().toISOString(), data:data};
+}
+function pgProfileMerge(key, incoming){
+  var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
+  if(!Array.isArray(incoming)) return false;
+  var cur = pgProfileRead(key);
+  if(!Array.isArray(cur)){
+    try{ localStorage.setItem(key, JSON.stringify(incoming.slice(0, cap))); }catch(e){ return false; }
+    return true;
+  }
+  var seen = {}, out = [];
+  cur.concat(incoming).forEach(function(it){
+    var k = (it && typeof it === 'object') ? (it.id != null ? 'id:' + it.id : JSON.stringify(it)) : String(it);
+    if(seen[k]) return;
+    seen[k] = 1; out.push(it);
+  });
+  try{ localStorage.setItem(key, JSON.stringify(out.slice(0, cap))); }catch(e){ return false; }
+  return true;
+}
+function pgProfileImport(obj){
+  if(!obj || obj.app !== 'perfume-graph' || !obj.data) return 0;
+  var n = 0;
+  Object.keys(obj.data).forEach(function(k){
+    if(PG_PROFILE_KEYS.indexOf(k) < 0) return;
+    if(pgProfileMerge(k, obj.data[k])) n++;
+  });
+  return n;
+}
+(function(){
+  function pgEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function pgProfileModal(){
+    var ov = document.createElement('div');
+    ov.className = 'pgprof-ov';
+    var c = pgProfileCollect();
+    var counts = PG_PROFILE_KEYS.map(function(k){
+      var v = c.data[k];
+      return Array.isArray(v) && v.length ? k.replace(/^pg/, '') + ': ' + v.length : null;
+    }).filter(Boolean).join(' · ') || 'nothing saved in this browser yet';
+    ov.innerHTML = '<div class="pgprof-card" role="dialog" aria-label="Profile export / import">' +
+      '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
+      '<div class="pgrow">' + pgEsc(counts) + '</div>' +
+      '<div class="pgrow">' +
+        '<button class="pgbtn" id="pgProfDl">⬇ Download .json</button>' +
+        '<label class="pgbtn">⬆ Import .json<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none"></label>' +
+      '</div>' +
+      '<div class="pgrow pgmut" id="pgProfMsg"></div>' +
+      '<div class="pgrow"><button class="pgbtn" id="pgProfClose">Close</button></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
+    ov.querySelector('#pgProfClose').onclick = function(){ ov.remove(); };
+    ov.querySelector('#pgProfDl').onclick = function(){
+      var blob = new Blob([JSON.stringify(pgProfileCollect(), null, 1)], {type:'application/json'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'perfume-graph-profile.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+    };
+    ov.querySelector('#pgProfFile').onchange = function(e){
+      var f = e.target.files && e.target.files[0];
+      if(!f) return;
+      var msg = ov.querySelector('#pgProfMsg');
+      var rd = new FileReader();
+      rd.onload = function(){
+        try{
+          var n = pgProfileImport(JSON.parse(String(rd.result)));
+          msg.textContent = n ? ('merged ' + n + ' store(s) — reload the pages to see them')
+                              : 'not a perfume-graph profile file';
+        }catch(err){ msg.textContent = 'import failed: ' + err.message; }
+      };
+      rd.readAsText(f);
+    };
+  }
+  function inject(){
+    if(!document.body || document.getElementById('pgProfileBtn')) return;
+    var btn = document.createElement('button');
+    btn.id = 'pgProfileBtn';
+    btn.type = 'button';
+    btn.textContent = '👤';
+    btn.title = 'Profile export / import (watchlist, saved searches, history, views)';
+    btn.setAttribute('aria-label', 'Profile export / import');
+    btn.onclick = pgProfileModal;
+    document.body.appendChild(btn);
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
+  else inject();
+})();
+
+/* feature #12: snapshot-history sparklines — shared by the search detail
+   panel (full block) and the watchlist rows (compact mini). Data comes
+   from /api/history (fragrance_snapshots, append-only). */
+function pgSparkSvg(vals, w, h){
+  var pts0 = [];
+  vals.forEach(function(v, i){ if(v != null && isFinite(v)) pts0.push([i, v]); });
+  if(!pts0.length) return '';
+  if(pts0.length < 2){
+    return '<svg width="' + w + '" height="' + h + '" style="vertical-align:middle">' +
+      '<circle cx="' + (w - 3) + '" cy="' + (h / 2) + '" r="2.5" fill="currentColor"/></svg>';
+  }
+  var nums = pts0.map(function(t){ return t[1]; });
+  var mn = Math.min.apply(null, nums), mx = Math.max.apply(null, nums);
+  var span = (mx - mn) || 1, pts = [];
+  pts0.forEach(function(t){
+    var x = 2 + (t[0] / Math.max(1, vals.length - 1)) * (w - 4);
+    var y = h - 3 - ((t[1] - mn) / span) * (h - 6);
+    pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+  });
+  var last = pts[pts.length - 1].split(',');
+  return '<svg width="' + w + '" height="' + h + '" style="vertical-align:middle">' +
+    '<polyline points="' + pts.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+    '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2" fill="currentColor"/></svg>';
+}
+function pgSparkDelta(last, prev, isFloat){
+  var d = last - prev;
+  var col = d > 0 ? 'var(--up,#4a9d6e)' : (d < 0 ? 'var(--down,#c0564a)' : 'var(--muted)');
+  var arrow = d > 0 ? '▲' : (d < 0 ? '▼' : '—');
+  var dv = isFloat ? Math.abs(d).toFixed(2) : String(Math.round(Math.abs(d)));
+  return '<span style="color:' + col + ';white-space:nowrap">' + arrow + ' ' + dv + '</span>';
+}
+/* full block for the search detail: rating / votes / want rows */
+function pgSparkBlock(hist){
+  if(!hist || !hist.length) return '<span style="color:var(--muted)">no snapshot history yet</span>';
+  var d0 = String(hist[0].d || '').replace(/[^0-9-]/g, '');
+  if(hist.length === 1)
+    return '<span style="color:var(--muted)">1 snapshot (' + d0 +
+      ') — trends appear as the weekly refresh accumulates</span>';
+  function row(label, pick, isFloat){
+    var ser = [];
+    hist.forEach(function(h){ var v = pick(h); if(v != null && isFinite(v)) ser.push(v); });
+    if(ser.length < 2) return '';
+    var last = ser[ser.length - 1];
+    var fv = isFloat ? last.toFixed(2) : String(Math.round(last));
+    return '<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12.5px">' +
+      '<span style="width:48px;color:var(--muted)">' + label + '</span>' +
+      '<span>' + pgSparkSvg(ser, 90, 18) + '</span>' +
+      '<span style="min-width:56px">' + fv + '</span>' +
+      pgSparkDelta(last, ser[ser.length - 2], isFloat) + '</div>';
+  }
+  return row('rating', function(h){ return h.rating; }, true) +
+         row('votes', function(h){ return h.votes; }, false) +
+         row('want', function(h){ return h.want; }, false);
+}
+/* compact one-liner for watchlist table cells: rating trend only */
+function pgSparkMini(hist){
+  var ser = [];
+  (hist || []).forEach(function(h){ if(h.rating != null && isFinite(h.rating)) ser.push(h.rating); });
+  if(!ser.length) return '–';
+  if(ser.length === 1)
+    return '<span style="color:var(--muted)" title="single snapshot — trends appear as the weekly refresh accumulates">•</span>';
+  var last = ser[ser.length - 1];
+  return '<span style="white-space:nowrap">' + pgSparkSvg(ser, 56, 16) + ' ' +
+    pgSparkDelta(last, ser[ser.length - 2], true) + '</span>';
+}
+</script>
 </head>
 <body>
 <nav class="topnav">
@@ -567,6 +815,10 @@ document.addEventListener('DOMContentLoaded', function(){
         <button id="tabCloud" style="display:none">Cloud</button>
         <button id="tabTable">Table</button>
       </div>
+      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
+        <option value="dg">Layout: direction × gender</option>
+        <option value="comp" disabled>Layout: composition</option>
+      </select>
       <button id="resetAll" style="margin-top:10px;width:100%">Reset all</button>
       <div class="lbl">Legend</div>
       <div id="legend"></div>
@@ -580,6 +832,9 @@ document.addEventListener('DOMContentLoaded', function(){
       <button id="zOut" title="Zoom out">−</button>
       <button id="zFit" title="Fit graph to screen">⤢</button>
       <button id="zReset" title="Rebuild layout">⟲</button>
+      <button id="zPng" title="Export the canvas as PNG" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">PNG</button>
+      <button id="zCsv" title="Export the visible set as CSV" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">CSV</button>
+      <button id="zJson" title="Export the visible set as JSON" style="width:auto;padding:0 7px;font-size:10.5px;font-weight:600">JSON</button>
     </div>
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
@@ -711,6 +966,7 @@ const state = {
 // ---------- point-cloud (all 140k) ----------
 let CLOUD = null;          // columnar payload from /api/cloud
 let cloudStatus = 'idle';  // idle | loading | laying out | ready | error
+let cloudLayoutMode = 'dg';  // feature #15: 'dg' = direction×gender, 'comp' = composition embedding
 let CX = null, CY = null;  // Float32Array world positions
 let CGRID = null;          // Map<"gx:gy", number[]> spatial index
 let cloudHover = null;     // hovered cloud point index
@@ -730,6 +986,7 @@ let labelBuf = [];             // [px,py,nodeIdx] label candidates for the curre
 const C_SUB_R = 880;        // gender sub-hub offset from its direction hub (world units)
 const C_EXP_SPACING = 6.0;  // phyllotaxis spacing of members inside an expanded cluster
 const C_RAD_MAX = 680;      // cap on a cluster's world radius (keeps big clusters from overlapping)
+const C_COMP_SPAN = 2 * (C_HUB_R + C_SUB_R + C_RAD_MAX);  // feature #15: composition-embedding world span
 const C_EXPAND_PX = 70;     // cluster on-screen radius (px) past which it expands to nodes
 const C_EXPAND_K = 0.16;    // min zoom before clusters expand (overview stays all-blobs)
 const C_LABEL_K = 2.4;      // zoom past which expanded members get name labels
@@ -1404,6 +1661,9 @@ function decodeCloud(buf){
            years: view('years', Int16Array), dirs: view('dirs', Uint8Array),
            genders: view('genders', Uint8Array), ratings: view('ratings', Float32Array),
            votes: view('votes', Uint32Array), acc: view('acc', Uint8Array),
+           // feature #15: composition embedding — absent on older blobs
+           cx: h.cols.cx ? view('cx', Uint16Array) : null,
+           cy: h.cols.cy ? view('cy', Uint16Array) : null,
            ea: view('ea', Int32Array), eb: view('eb', Int32Array),
            ev: view('ev', Uint32Array), ed: view('ed', Uint32Array),
            accordOrder: h.accordOrder || null };
@@ -1433,6 +1693,17 @@ function ensureCloud(cb){
     })
     .then(c => {
       CLOUD = c;
+      /* feature #15: composition layout needs the server's cx/cy columns —
+         older blobs keep direction×gender only (option stays disabled) */
+      {
+        const sel = document.getElementById('cloudLayoutSel');
+        if(sel){
+          const o = sel.querySelector('option[value="comp"]');
+          const has = !!(c.cx && c.cx.length === c.n);
+          if(o) o.disabled = !has;
+          if(!has && cloudLayoutMode === 'comp'){ cloudLayoutMode = 'dg'; sel.value = 'dg'; }
+        }
+      }
       /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
          compete with the 12 MB decode + first-paint frame: defer it to an
          idle slice and hold the 'ready' gate (and the draw callbacks) until
@@ -1507,10 +1778,54 @@ function buildCloudClusters(){
     }
   }
 }
+/* feature #15: composition layout — positions come from the server's accord
+   embedding (cx/cy u16 columns); clusters are top-accord groups whose label
+   names the accord. dir/gen stay -1 so the direction/gender chip gates skip
+   them (node-level vcount keeps the counts honest); NODE_CLUST is written
+   for symmetry but has no readers. */
+function buildCloudClustersComp(){
+  const n = CLOUD.n;
+  const groups = {};
+  for(let i = 0; i < n; i++){
+    const a = CLOUD.acc[i];
+    if(a === 255) continue;                 // no top accord — unclustered
+    (groups[a] = groups[a] || []).push(i);
+  }
+  const list = [];
+  const order = CLOUD.accordOrder || [];
+  for(const key of Object.keys(groups).sort((a, b) => a - b)){
+    const members = groups[key];
+    let sx = 0, sy = 0, rad2 = 0;
+    for(const i of members){ sx += CX[i]; sy += CY[i]; }
+    const cx = sx / members.length, cy = sy / members.length;
+    for(const i of members){
+      const dx = CX[i] - cx, dy = CY[i] - cy, d2 = dx * dx + dy * dy;
+      if(d2 > rad2) rad2 = d2;
+    }
+    const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
+    list.push({ idx: list.length, dir: -1, gen: -1, label: order[+key] || ('accord ' + key),
+      members, sorted, cx, cy, count: members.length, fcount: members.length,
+      vcount: members.length, rad: Math.min(Math.sqrt(rad2) * 1.05, C_RAD_MAX * 4) });
+  }
+  CLUSTERS = list;
+  NODE_CLUST = new Int32Array(n).fill(-1);
+  for(const c of list){ for(const i of c.members) NODE_CLUST[i] = c.idx; }
+}
 function computeCloudLayout(){
   const n = CLOUD.n;
   CX = new Float32Array(n); CY = new Float32Array(n);
-  buildCloudClusters();
+  if(cloudLayoutMode === 'comp' && CLOUD.cx && CLOUD.cx.length === n){
+    // the server normalises onto the middle half of u16 (±16384 around
+    // 32768), so this maps the observed spread onto the full dg extent
+    const half = C_COMP_SPAN;
+    for(let i = 0; i < n; i++){
+      CX[i] = (CLOUD.cx[i] / 32767.5 - 1) * half;
+      CY[i] = (CLOUD.cy[i] / 32767.5 - 1) * half;
+    }
+    buildCloudClustersComp();
+  } else {
+    buildCloudClusters();
+  }
   CGRID = new Map();
   for(let i = 0; i < n; i++){
     const key = Math.floor(CX[i] / C_CELL) + ':' + Math.floor(CY[i] / C_CELL);
@@ -1572,7 +1887,7 @@ let _blobCache = null, _blobMode = null;
 function clusterColor(c){
   if(_blobMode !== state.colorMode || !_blobCache){ _blobCache = new Map(); _blobMode = state.colorMode; }
   if(_blobCache.has(c)) return _blobCache.get(c);
-  const m = state.colorMode; let col = dirColor(DIR_ORDER[c.dir]);
+  const m = state.colorMode; let col = c.dir >= 0 ? dirColor(DIR_ORDER[c.dir]) : '#8a93a3';
   if(m !== 'dir'){
     const sample = []; const step = Math.max(1, Math.floor(c.members.length/150));
     for(let j=0;j<c.members.length;j+=step){
@@ -1598,8 +1913,8 @@ function drawCloud(){
   let vis = 0;
   const M = 90;                                    // viewport margin (px)
   for(const c of CLUSTERS){
-    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
-    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(c.dir >= 0 && !state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(c.gen >= 0 && !state.genders.has(GENDER_LIST[c.gen])) continue;
     if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
     if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
@@ -1782,8 +2097,8 @@ function clusterAt(mx, my){
   const k = transform.k, tx = transform.x, ty = transform.y;
   let best = null, bestD = 1e9;
   for(const c of CLUSTERS){
-    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
-    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(c.dir >= 0 && !state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(c.gen >= 0 && !state.genders.has(GENDER_LIST[c.gen])) continue;
     if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W / 2, sy = c.cy * k + ty + H / 2;
     const sr = Math.max(c.rad * k, 12);
@@ -1805,7 +2120,9 @@ function showClusterTooltip(mx, my, c){
   tooltip.style.display = 'block';
   tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
   tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
-  tooltip.innerHTML = `<b>${DIR_EN[d] || d} × ${GENDER_EN[g] || g}</b>
+  // feature #15: composition clusters name their accord instead of dir×gender
+  const title = c.dir >= 0 ? `${DIR_EN[d] || d} × ${GENDER_EN[g] || g}` : (c.label || 'composition');
+  tooltip.innerHTML = `<b>${title}</b>
     <div class="tm">${(c.vcount != null ? c.vcount : c.count).toLocaleString('en-US')} perfumes · click to expand</div>`;
 }
 function cloudUrl(i){
@@ -2098,6 +2415,60 @@ document.getElementById('zReset').onclick = () => {
   const _rfI = setInterval(() => { if(alpha > 0.02 && _rf++ < 40) fitView(); else clearInterval(_rfI); }, 250);
   setTimeout(() => { clearInterval(_rfI); fitView(); }, 4200);
 };
+
+/* feature #13: export — canvas PNG + visible-set CSV/JSON. CSV column
+   order mirrors the server's SEARCH_COLS as far as the embedded fields
+   allow (url/slug/collection/longevity/sillage/value/popularity are
+   server-side only). */
+const EXP_COLS = [
+  ['id', p => p.id], ['brand', p => p.brand], ['name', p => p.name],
+  ['year', p => p.year], ['gender', p => p.gender], ['dir', p => p.dir],
+  ['family', p => p.family], ['rating', p => p.rating], ['rating_votes', p => p.rvotes],
+  ['have', p => p.have], ['had', p => p.had], ['want', p => p.want], ['votes', p => p.votes],
+  ['top', p => p.top], ['mid', p => p.mid], ['base', p => p.base], ['flat', p => p.flat],
+  ['acc', p => p.acc], ['perfumers', p => p.perfumers]
+];
+function expCell(v){
+  if(v == null) return '';
+  const s = Array.isArray(v) ? v.join(', ') : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function expDownload(name, text, mime){
+  const b = new Blob([text], {type: mime});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+document.getElementById('zPng').onclick = () => {
+  try{
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'perfume-graph.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }catch(e){ /* a tainted canvas would throw here — nothing external is drawn */ }
+};
+document.getElementById('zCsv').onclick = () => {
+  const vis = visiblePerfumes();
+  const lines = [EXP_COLS.map(c => c[0]).join(',')];
+  vis.forEach(p => lines.push(EXP_COLS.map(c => expCell(c[1](p))).join(',')));
+  expDownload('perfume-graph.csv', lines.join('\n'), 'text/csv;charset=utf-8');
+};
+document.getElementById('zJson').onclick = () => {
+  const vis = visiblePerfumes();
+  const out = vis.map(p => {
+    const o = {};
+    EXP_COLS.forEach(c => { o[c[0]] = c[1](p); });
+    return o;
+  });
+  expDownload('perfume-graph.json', JSON.stringify(out, null, 1), 'application/json');
+};
+
 canvas.addEventListener('dblclick', e => {
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
@@ -2595,7 +2966,8 @@ function renderPathBar(d){
   d.path.forEach((nd, i) => {
     if(i > 0){
       html += '<span style="color:var(--muted);margin:0 6px">⤳ ' +
-        (nd.via === 'reminds' ? 'smells like' : 'also liked') + '</span>';
+        (nd.via === 'reminds' ? 'smells like' : 'also liked') +
+        ' <button data-pair="' + d.path[i-1].id + ',' + nd.id + '" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11.5px;padding:0">why</button></span>';
     }
     /* review-7 #7: compute BEFORE setPathHL seats satellites into nodeById —
        otherwise every out-of-base stop looks in-base and the /search route
@@ -2687,14 +3059,14 @@ function simsHtml(id){
       if(sp !== 'sim')
         return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><button data-pair="${id},${o.id}" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0 2px">why</button><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
     // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
     // would yank the camera back to force coordinates and undo fitLens()
-    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
+    el.onclick = e => { if(e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
   });
 }
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
@@ -4160,6 +4532,15 @@ document.querySelector('.tn-brand').addEventListener('click', function(e){
   }
 });
 document.getElementById('tabCloud').onclick = () => setView('cloud');
+/* feature #15: layout toggle — recompute is ~70 ms on 140k nodes, so it runs
+   synchronously and refits the camera like the cloud reset does */
+document.getElementById('cloudLayoutSel').onchange = function(){
+  cloudLayoutMode = this.value;
+  if(!CLOUD || cloudStatus !== 'ready') return;   // applied when the cloud lands
+  computeCloudLayout();
+  drawCloud();
+  fitCloud();
+};
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   const _prevView = state.view;
@@ -4171,6 +4552,8 @@ function setView(v){
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
   document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
   document.getElementById('tabTable').classList.toggle('on', v==='table');
+  // feature #15: the layout selector only makes sense in cloud view
+  { const cls = document.getElementById('cloudLayoutSel'); if(cls) cls.style.display = v==='cloud' ? '' : 'none'; }
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
   document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
   // review-4 #3: the zoom buttons and hint floated over table rows in table view
