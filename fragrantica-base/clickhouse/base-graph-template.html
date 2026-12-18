@@ -225,6 +225,10 @@ tr.sel td{background:var(--row-sel)}
         <button id="tabCloud" style="display:none">Cloud</button>
         <button id="tabTable">Table</button>
       </div>
+      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
+        <option value="dg">Layout: direction × gender</option>
+        <option value="comp" disabled>Layout: composition</option>
+      </select>
       <button id="resetAll" style="margin-top:10px;width:100%">Reset all</button>
       <div class="lbl">Legend</div>
       <div id="legend"></div>
@@ -372,6 +376,7 @@ const state = {
 // ---------- point-cloud (all 140k) ----------
 let CLOUD = null;          // columnar payload from /api/cloud
 let cloudStatus = 'idle';  // idle | loading | laying out | ready | error
+let cloudLayoutMode = 'dg';  // feature #15: 'dg' = direction×gender, 'comp' = composition embedding
 let CX = null, CY = null;  // Float32Array world positions
 let CGRID = null;          // Map<"gx:gy", number[]> spatial index
 let cloudHover = null;     // hovered cloud point index
@@ -391,6 +396,7 @@ let labelBuf = [];             // [px,py,nodeIdx] label candidates for the curre
 const C_SUB_R = 880;        // gender sub-hub offset from its direction hub (world units)
 const C_EXP_SPACING = 6.0;  // phyllotaxis spacing of members inside an expanded cluster
 const C_RAD_MAX = 680;      // cap on a cluster's world radius (keeps big clusters from overlapping)
+const C_COMP_SPAN = 2 * (C_HUB_R + C_SUB_R + C_RAD_MAX);  // feature #15: composition-embedding world span
 const C_EXPAND_PX = 70;     // cluster on-screen radius (px) past which it expands to nodes
 const C_EXPAND_K = 0.16;    // min zoom before clusters expand (overview stays all-blobs)
 const C_LABEL_K = 2.4;      // zoom past which expanded members get name labels
@@ -1065,6 +1071,9 @@ function decodeCloud(buf){
            years: view('years', Int16Array), dirs: view('dirs', Uint8Array),
            genders: view('genders', Uint8Array), ratings: view('ratings', Float32Array),
            votes: view('votes', Uint32Array), acc: view('acc', Uint8Array),
+           // feature #15: composition embedding — absent on older blobs
+           cx: h.cols.cx ? view('cx', Uint16Array) : null,
+           cy: h.cols.cy ? view('cy', Uint16Array) : null,
            ea: view('ea', Int32Array), eb: view('eb', Int32Array),
            ev: view('ev', Uint32Array), ed: view('ed', Uint32Array),
            accordOrder: h.accordOrder || null };
@@ -1094,6 +1103,17 @@ function ensureCloud(cb){
     })
     .then(c => {
       CLOUD = c;
+      /* feature #15: composition layout needs the server's cx/cy columns —
+         older blobs keep direction×gender only (option stays disabled) */
+      {
+        const sel = document.getElementById('cloudLayoutSel');
+        if(sel){
+          const o = sel.querySelector('option[value="comp"]');
+          const has = !!(c.cx && c.cx.length === c.n);
+          if(o) o.disabled = !has;
+          if(!has && cloudLayoutMode === 'comp'){ cloudLayoutMode = 'dg'; sel.value = 'dg'; }
+        }
+      }
       /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
          compete with the 12 MB decode + first-paint frame: defer it to an
          idle slice and hold the 'ready' gate (and the draw callbacks) until
@@ -1168,10 +1188,54 @@ function buildCloudClusters(){
     }
   }
 }
+/* feature #15: composition layout — positions come from the server's accord
+   embedding (cx/cy u16 columns); clusters are top-accord groups whose label
+   names the accord. dir/gen stay -1 so the direction/gender chip gates skip
+   them (node-level vcount keeps the counts honest); NODE_CLUST is written
+   for symmetry but has no readers. */
+function buildCloudClustersComp(){
+  const n = CLOUD.n;
+  const groups = {};
+  for(let i = 0; i < n; i++){
+    const a = CLOUD.acc[i];
+    if(a === 255) continue;                 // no top accord — unclustered
+    (groups[a] = groups[a] || []).push(i);
+  }
+  const list = [];
+  const order = CLOUD.accordOrder || [];
+  for(const key of Object.keys(groups).sort((a, b) => a - b)){
+    const members = groups[key];
+    let sx = 0, sy = 0, rad2 = 0;
+    for(const i of members){ sx += CX[i]; sy += CY[i]; }
+    const cx = sx / members.length, cy = sy / members.length;
+    for(const i of members){
+      const dx = CX[i] - cx, dy = CY[i] - cy, d2 = dx * dx + dy * dy;
+      if(d2 > rad2) rad2 = d2;
+    }
+    const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
+    list.push({ idx: list.length, dir: -1, gen: -1, label: order[+key] || ('accord ' + key),
+      members, sorted, cx, cy, count: members.length, fcount: members.length,
+      vcount: members.length, rad: Math.min(Math.sqrt(rad2) * 1.05, C_RAD_MAX * 4) });
+  }
+  CLUSTERS = list;
+  NODE_CLUST = new Int32Array(n).fill(-1);
+  for(const c of list){ for(const i of c.members) NODE_CLUST[i] = c.idx; }
+}
 function computeCloudLayout(){
   const n = CLOUD.n;
   CX = new Float32Array(n); CY = new Float32Array(n);
-  buildCloudClusters();
+  if(cloudLayoutMode === 'comp' && CLOUD.cx && CLOUD.cx.length === n){
+    // the server normalises onto the middle half of u16 (±16384 around
+    // 32768), so this maps the observed spread onto the full dg extent
+    const half = C_COMP_SPAN;
+    for(let i = 0; i < n; i++){
+      CX[i] = (CLOUD.cx[i] / 32767.5 - 1) * half;
+      CY[i] = (CLOUD.cy[i] / 32767.5 - 1) * half;
+    }
+    buildCloudClustersComp();
+  } else {
+    buildCloudClusters();
+  }
   CGRID = new Map();
   for(let i = 0; i < n; i++){
     const key = Math.floor(CX[i] / C_CELL) + ':' + Math.floor(CY[i] / C_CELL);
@@ -1233,7 +1297,7 @@ let _blobCache = null, _blobMode = null;
 function clusterColor(c){
   if(_blobMode !== state.colorMode || !_blobCache){ _blobCache = new Map(); _blobMode = state.colorMode; }
   if(_blobCache.has(c)) return _blobCache.get(c);
-  const m = state.colorMode; let col = dirColor(DIR_ORDER[c.dir]);
+  const m = state.colorMode; let col = c.dir >= 0 ? dirColor(DIR_ORDER[c.dir]) : '#8a93a3';
   if(m !== 'dir'){
     const sample = []; const step = Math.max(1, Math.floor(c.members.length/150));
     for(let j=0;j<c.members.length;j+=step){
@@ -1259,8 +1323,8 @@ function drawCloud(){
   let vis = 0;
   const M = 90;                                    // viewport margin (px)
   for(const c of CLUSTERS){
-    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
-    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(c.dir >= 0 && !state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(c.gen >= 0 && !state.genders.has(GENDER_LIST[c.gen])) continue;
     if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
     if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
@@ -1443,8 +1507,8 @@ function clusterAt(mx, my){
   const k = transform.k, tx = transform.x, ty = transform.y;
   let best = null, bestD = 1e9;
   for(const c of CLUSTERS){
-    if(!state.dirs.has(DIR_ORDER[c.dir])) continue;
-    if(!state.genders.has(GENDER_LIST[c.gen])) continue;
+    if(c.dir >= 0 && !state.dirs.has(DIR_ORDER[c.dir])) continue;
+    if(c.gen >= 0 && !state.genders.has(GENDER_LIST[c.gen])) continue;
     if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W / 2, sy = c.cy * k + ty + H / 2;
     const sr = Math.max(c.rad * k, 12);
@@ -1466,7 +1530,9 @@ function showClusterTooltip(mx, my, c){
   tooltip.style.display = 'block';
   tooltip.style.left = Math.min(mx + 14, W - 310) + 'px';
   tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
-  tooltip.innerHTML = `<b>${DIR_EN[d] || d} × ${GENDER_EN[g] || g}</b>
+  // feature #15: composition clusters name their accord instead of dir×gender
+  const title = c.dir >= 0 ? `${DIR_EN[d] || d} × ${GENDER_EN[g] || g}` : (c.label || 'composition');
+  tooltip.innerHTML = `<b>${title}</b>
     <div class="tm">${(c.vcount != null ? c.vcount : c.count).toLocaleString('en-US')} perfumes · click to expand</div>`;
 }
 function cloudUrl(i){
@@ -3876,6 +3942,15 @@ document.querySelector('.tn-brand').addEventListener('click', function(e){
   }
 });
 document.getElementById('tabCloud').onclick = () => setView('cloud');
+/* feature #15: layout toggle — recompute is ~70 ms on 140k nodes, so it runs
+   synchronously and refits the camera like the cloud reset does */
+document.getElementById('cloudLayoutSel').onchange = function(){
+  cloudLayoutMode = this.value;
+  if(!CLOUD || cloudStatus !== 'ready') return;   // applied when the cloud lands
+  computeCloudLayout();
+  drawCloud();
+  fitCloud();
+};
 document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   const _prevView = state.view;
@@ -3887,6 +3962,8 @@ function setView(v){
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
   document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
   document.getElementById('tabTable').classList.toggle('on', v==='table');
+  // feature #15: the layout selector only makes sense in cloud view
+  { const cls = document.getElementById('cloudLayoutSel'); if(cls) cls.style.display = v==='cloud' ? '' : 'none'; }
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
   document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
   // review-4 #3: the zoom buttons and hint floated over table rows in table view

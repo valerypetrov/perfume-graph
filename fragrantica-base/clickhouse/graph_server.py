@@ -71,6 +71,7 @@ import gzip
 import csv
 import hashlib
 import math
+import random
 import struct
 import zlib
 import io
@@ -1165,6 +1166,37 @@ def build_force():
             'accordOrder': _accord_order(), 'fams': fams}
 
 
+def _cloud_coords(ids):
+    """feature #15: 2-D composition embedding — each perfume's top-accord
+    vocabulary vector projected onto a fixed deterministic basis (random
+    projection keeps similar compositions near each other), quantised to u16
+    around the observed centroid. The client rescales to world units; the
+    basis is seeded, so every server/process computes identical coordinates."""
+    order = _accord_order()
+    vidx = {a: i for i, a in enumerate(order)}
+    rng = random.Random(20260919)
+    basis = [(rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0)) for _ in order]
+    acc_by_id = {r['id']: r['accords'] for r in ch("SELECT id, accords FROM fragrances ORDER BY id")}
+    xs, ys = [], []
+    for pid in ids:
+        x = y = 0.0
+        for a in acc_by_id.get(pid, ()):
+            j = vidx.get(a)
+            if j is not None:
+                x += basis[j][0]
+                y += basis[j][1]
+        xs.append(x)
+        ys.append(y)
+    if not xs:
+        return [], []
+    cx0 = (min(xs) + max(xs)) / 2.0
+    cy0 = (min(ys) + max(ys)) / 2.0
+    s = max(max(xs) - min(xs), max(ys) - min(ys)) or 1.0
+    xq = [int(round((x - cx0) / s * 32767.0 + 32768.0)) for x in xs]
+    yq = [int(round((y - cy0) / s * 32767.0 + 32768.0)) for y in ys]
+    return xq, yq
+
+
 def build_cloud():
     """Return the 140k cloud as compact columnar JSON (dict)."""
     rows = ch(CLOUD_SEL)
@@ -1190,9 +1222,11 @@ def build_cloud():
     # cycle-3 P2-6: ship the accord dictionary WITH the cloud — the client colors
     # cloud indices from this payload's own list, so a stale page's ACCORD_ORDER
     # can never mislabel a newer cloud's colors/legend
+    cx, cy = _cloud_coords(ids)   # feature #15: composition-embedding columns
     return {'n': len(ids), 'ids': ids, 'names': names, 'brands': brands,
             'years': years, 'dirs': dirs, 'genders': genders,
             'ratings': ratings, 'votes': votes, 'acc': accs,
+            'cx': cx, 'cy': cy,
             'ea': ea, 'eb': eb, 'ev': ev, 'ed': ed,
             'accordOrder': _accord_order()}
 
@@ -1244,6 +1278,10 @@ def pack_cloud(c):
     _col('ed', 'I', c['ed'])
     _col('years', 'h', c['years'])
     _col('brandIdx', 'H', bidx)
+    # feature #15: composition embedding — u16 columns sit with the other
+    # 2-byte columns so every TypedArray view stays 4-byte aligned
+    _col('cx', 'H', c.get('cx') or [])
+    _col('cy', 'H', c.get('cy') or [])
     _col('dirs', 'B', c['dirs'])
     _col('genders', 'B', c['genders'])
     _col('acc', 'B', c['acc'])
