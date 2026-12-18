@@ -1331,7 +1331,7 @@ window.toggleDupes = function(n){
   var b = document.getElementById('dupeMore');
   if(b) b.textContent = open ? ('show all ' + n + ' ▾') : 'show less ▴';
 };
-function simCard(s, base, basePv){
+function simCard(s, base, basePv, baseId){
   const hasR = s.rating != null;
   const dlt = (hasR && base != null) ? (s.rating - base) : null;
   const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
@@ -1356,7 +1356,10 @@ function simCard(s, base, basePv){
       (basePv != null && pvTier(s.pv) && pvTier(basePv) && pvTier(s.pv) !== pvTier(basePv)
         ? '<b style="color:var(--accent)">' + pvTier(basePv) + ' → ' + pvTier(s.pv) + '</b>'
         : pvTier(s.pv)) + '</span>' : '') + '</div>' +
-    (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') + '</div>';
+    (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') +
+    (baseId != null && s.id != null && String(s.id) !== String(baseId) ?
+      '<div class="scWhy"><a href="#" data-pair="' + baseId + ',' + s.id +
+      '" style="color:var(--accent);font-size:11.5px;text-decoration:none">why similar</a></div>' : '') + '</div>';
 }
 let curDetailId = null;
 const detailStack = [];
@@ -1484,21 +1487,21 @@ function renderDetail(d){
     ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
     '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
-    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
-    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating)).join('') + '</div></div>' : '') +
+    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
+    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
     /* feature #5 (Claude review): no vote-based similarity at all -> fall
        back to composition similarity with its own label (also-liked edges
        carry no votes, so they don't block the fallback) */
     ((d.reminds || []).length || !(d.contentLike || []).length ? '' :
-      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by shared accords (idf-weighted composition similarity over the full catalogue), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating)).join('') + '</div></div>') +
+      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by shared accords (idf-weighted composition similarity over the full catalogue), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>') +
     '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
     ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
       (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
       ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0; the arrow shows the tier shift.' +
-      '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg)).join('') + '</div>' +
+      '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
       /* review-3 feature 4: full grid — the server returns up to 24 gated
          dupes; the rest collapse behind "show all" */
-      (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg)).join('') + '</div>' +
+      (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
         '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
       '</div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
@@ -1552,7 +1555,7 @@ function renderDetail(d){
     paint();
   })();
   $('detail').querySelectorAll('.dsim .sc').forEach(el =>
-    el.addEventListener('click', () => openDetail(+el.dataset.id)));
+    el.addEventListener('click', e => { if(e.target.closest('[data-pair]')) return; openDetail(+el.dataset.id); }));
   $('detail').querySelectorAll('[data-pf]').forEach(el =>
     el.addEventListener('click', () => openPerfumer(el.dataset.pf)));
   $('detail').querySelectorAll('[data-brand]').forEach(el =>
@@ -1606,12 +1609,12 @@ function initSimilarEx(p){
     const rb = $('simExReset');
     if(rb) rb.onclick = () => { sF.value = sB.value = sN.value = ''; st.family = st.brand = st.note = ''; go(); };
     list.innerHTML = rows.length
-      ? '<div class="dsim">' + rows.map(s => simCard(s, p.rating)).join('') + '</div>'
+      ? '<div class="dsim">' + rows.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div>'
       : '<div style="color:var(--muted);font-size:12.5px">' + (parts.length
           ? 'No similar perfumes survive these exclusions and the agreement floor — try loosening one.'
           : 'No community-similar perfumes for this one yet.') + '</div>';
     list.querySelectorAll('.sc').forEach(el =>
-      el.addEventListener('click', () => openDetail(+el.dataset.id)));
+      el.addEventListener('click', e => { if(e.target.closest('[data-pair]')) return; openDetail(+el.dataset.id); }));
   };
   const go = () => {
     st.family = sF.value; st.brand = sB.value; st.note = sN.value;

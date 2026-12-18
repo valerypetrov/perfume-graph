@@ -36,6 +36,8 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/path?a=&b=
                     shortest connection chain between two perfumes through the
                     community graph (reminds + also_liked edges, both directions).
+  GET /api/pair?a=&b=   "why similar" explainer for one pair (votes in both
+                    directions, notes per pyramid tier, shared accords).
   GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/metrics  Prometheus text counters (cache hit rates, status classes).
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
@@ -3039,6 +3041,33 @@ def _path_nodes(ids):
     return [by[i] for i in ids if i in by]
 
 
+def build_pair(a, b):
+    """feature #7: "why similar" explainer data for one pair — vote edges in
+    both directions (both kinds) + shared/unique notes per pyramid tier and
+    accords, computed from the cached dossiers."""
+    pa, pb = get_perfume(a), get_perfume(b)
+    if pa is None or pb is None:
+        return None
+    rows = ch(f"SELECT id, similar_id, kind, up_votes, down_votes FROM fragrance_similar"
+              f" WHERE (id = {a} AND similar_id = {b}) OR (id = {b} AND similar_id = {a})")
+    votes = [{'from': r['id'], 'to': r['similar_id'], 'kind': r['kind'],
+              'up': r['up_votes'], 'down': r['down_votes']} for r in rows]
+    na, nb = pa['p'], pb['p']
+
+    def su(ka, kb, cap=12):
+        sa, sb = set(ka or []), set(kb or [])
+        return {'shared': sorted(sa & sb),
+                'aOnly': sorted(sa - sb)[:cap], 'bOnly': sorted(sb - sa)[:cap]}
+
+    return {'a': {'id': a, 'brand': na.get('brand'), 'name': na.get('name')},
+            'b': {'id': b, 'brand': nb.get('brand'), 'name': nb.get('name')},
+            'votes': votes,
+            'notes': {'top': su(na.get('top_notes'), nb.get('top_notes')),
+                      'heart': su(na.get('middle_notes'), nb.get('middle_notes')),
+                      'base': su(na.get('base_notes'), nb.get('base_notes'))},
+            'accords': su(na.get('accords'), nb.get('accords'))}
+
+
 def build_path(a, b, depth=4, kinds=None):
     if a == b:
         return {'found': True, 'depth': 0, 'path': _path_nodes([a])}
@@ -4739,6 +4768,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/metrics':
                 # feature #8: Prometheus text format from the cache counters
                 self._send(200, _metrics_text(), ctype='text/plain; version=0.0.4')
+            elif path == '/api/pair':
+                # feature #7: "why similar" explainer for one pair
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                a, b = (qs.get('a') or [''])[0], (qs.get('b') or [''])[0]
+                if not (_dig(a) and _dig(b)):
+                    self._send(400, json.dumps({'error': 'bad ids'}))
+                else:
+                    ia, ib = int(a), int(b)
+                    if not (0 < ia < 10**7 and 0 < ib < 10**7):
+                        self._send(404, json.dumps({'error': 'not found'}))
+                    else:
+                        # canonical (min,max) key — a↔b requests share the entry;
+                        # the response carries its own a/b ids, so order is safe
+                        d = _bounded('pair:%d:%d' % (min(ia, ib), max(ia, ib)), TTL,
+                                     lambda: build_pair(ia, ib))
+                        if d is None:
+                            self._send(404, json.dumps({'error': 'not found'}))
+                        else:
+                            self._send(200, json.dumps(d))
             elif path == '/api/health':
                 t0 = time.time()
                 # review-4 #10: count each table separately — one missing table

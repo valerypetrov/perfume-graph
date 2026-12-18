@@ -282,3 +282,59 @@ document.addEventListener('DOMContentLoaded', function(){
     }
   }catch(e){}
 });
+/* ---------- feature #7: "why similar" pair explainer ----------
+   Shared by the search detail cards and the graph dossier/path bar:
+   any element with data-pair="a,b" toggles the explainer card. */
+function pgPairHtml(d){
+  var A = d.a, B = d.b;
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+  var h = '<div class="pgh"><b>Why similar</b> · ' + esc(A.brand) + ' — ' + esc(A.name) +
+    ' ↔ ' + esc(B.brand) + ' — ' + esc(B.name) + '</div>';
+  var vs = d.votes || [];
+  if(!vs.length) h += '<div class="pgrow pgmut">No direct community votes link these two.</div>';
+  vs.forEach(function(v){
+    var tot = v.up + v.down;
+    var ag = tot > 0 ? ' · ' + Math.round(100 * v.up / tot) + '% agree' : '';
+    var from = v.from === A.id ? esc(A.name) + ' → ' + esc(B.name)
+                               : esc(B.name) + ' → ' + esc(A.name);
+    h += '<div class="pgrow">⤳ ' + from + ' <span class="pgmut">[' + esc(v.kind) + ']</span>' +
+      ' ▲' + v.up + ' ▼' + v.down + '<span class="pgmut">' + ag + '</span></div>';
+  });
+  [['top','Top notes'],['heart','Heart notes'],['base','Base notes']].forEach(function(t){
+    var n = d.notes && d.notes[t[0]];
+    if(!n) return;
+    if(n.shared.length) h += '<div class="pgrow">' + t[1] + ': <b>' + n.shared.map(esc).join(', ') + '</b></div>';
+    if(n.aOnly.length || n.bOnly.length)
+      h += '<div class="pgrow pgmut">only ' + esc(A.name) + ': ' + (n.aOnly.join(', ') || '—') +
+        ' · only ' + esc(B.name) + ': ' + (n.bOnly.join(', ') || '—') + '</div>';
+  });
+  var ac = d.accords || {};
+  if(ac.shared && ac.shared.length)
+    h += '<div class="pgrow">Shared accords: <b>' + ac.shared.map(esc).join(', ') + '</b></div>';
+  return h;
+}
+function pgPairToggle(el, a, b){
+  var host = el.closest('.simrow') || el.closest('.sc') || el;
+  var inBar = !!el.closest('#pathBar');
+  var prev = inBar ? document.querySelector('.pgpair.pgfloat')
+                   : host.parentNode.querySelector(':scope > .pgpair[data-for="' + a + ',' + b + '"]');
+  if(prev){ prev.remove(); return; }
+  var box = document.createElement('div');
+  box.className = 'pgpair' + (inBar ? ' pgfloat' : '');
+  box.setAttribute('data-for', a + ',' + b);
+  box.innerHTML = '<span class="pgmut">loading…</span>';
+  if(inBar) document.body.appendChild(box);
+  else host.parentNode.insertBefore(box, host.nextSibling);
+  fetch('/api/pair?a=' + a + '&b=' + b).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){ box.innerHTML = d ? pgPairHtml(d) : '<span class="pgmut">pair data unavailable</span>'; })
+    .catch(function(){ box.innerHTML = '<span class="pgmut">pair fetch failed</span>'; });
+}
+document.addEventListener('click', function(e){
+  var el = e.target.closest('[data-pair]');
+  if(!el) return;
+  e.preventDefault();
+  var parts = String(el.getAttribute('data-pair')).split(',');
+  if(parts.length !== 2) return;
+  pgPairToggle(el, +parts[0], +parts[1]);
+});

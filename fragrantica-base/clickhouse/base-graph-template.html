@@ -2253,7 +2253,8 @@ function renderPathBar(d){
   d.path.forEach((nd, i) => {
     if(i > 0){
       html += '<span style="color:var(--muted);margin:0 6px">⤳ ' +
-        (nd.via === 'reminds' ? 'smells like' : 'also liked') + '</span>';
+        (nd.via === 'reminds' ? 'smells like' : 'also liked') +
+        ' <button data-pair="' + d.path[i-1].id + ',' + nd.id + '" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11.5px;padding:0">why</button></span>';
     }
     /* review-7 #7: compute BEFORE setPathHL seats satellites into nodeById —
        otherwise every out-of-base stop looks in-base and the /search route
@@ -2345,14 +2346,14 @@ function simsHtml(id){
       if(sp !== 'sim')
         return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><button data-pair="${id},${o.id}" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0 2px">why</button><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
     // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
     // would yank the camera back to force coordinates and undo fitLens()
-    el.onclick = () => { const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
+    el.onclick = e => { if(e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
   });
 }
 /* review-8: out-of-subset ids carry no embedded edges — the sims section

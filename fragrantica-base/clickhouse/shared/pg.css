@@ -58,3 +58,9 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
 @media(max-width:360px){
   .tn-links{min-width:64px}
 }
+/* feature #7: "why similar" pair explainer card */
+.pgpair{margin:6px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);font-size:12.5px;line-height:1.55;color:var(--text)}
+.pgpair .pgh{margin-bottom:4px}
+.pgpair .pgrow{margin:2px 0}
+.pgpair .pgmut{color:var(--muted)}
+.pgpair.pgfloat{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:85;max-width:min(680px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.35)}
