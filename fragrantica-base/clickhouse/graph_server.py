@@ -37,6 +37,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
                     shortest connection chain between two perfumes through the
                     community graph (reminds + also_liked edges, both directions).
   GET /api/health   liveness + ClickHouse reachability + row count.
+  GET /api/metrics  Prometheus text counters (cache hit rates, status classes).
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
   GET /api/refresh   (POST since review-7 #9) clears the in-memory cache.
   GET /api/playground/schema
@@ -3583,13 +3584,33 @@ def _wants_gzip(ae):
     return True
 
 
+# --- Prometheus-style counters (feature #8) --------------------------------
+# Approximate by design: plain dict increments can race under concurrent
+# writes and lose a count or two; these are trend numbers, not billing.
+_metrics = {}
+
+
+def _metric(name, n=1):
+    _metrics[name] = _metrics.get(name, 0) + n
+
+
+def _metrics_text():
+    lines = []
+    for k in sorted(_metrics):
+        lines.append('# TYPE pg_%s counter' % k)
+        lines.append('pg_%s %d' % (k, _metrics[k]))
+    return '\n'.join(lines) + '\n'
+
+
 def _gzip_cached(body):
     k = hashlib.sha1(body).digest()[:16]
     with _cache_lock:
         e = _gz_cache.get(k)
         if e is not None:
             _gz_cache.move_to_end(k)
+            _metric('gz_hit')
             return e
+    _metric('gz_miss')
     g = gzip.compress(body, 6)
     with _cache_lock:
         _gz_cache[k] = g
@@ -3780,7 +3801,9 @@ def cached(key, fn):
         with _cache_lock:
             e = _agg_cache.get(key)
             if e and time.time() - e[0] < 60:
+                _metric('agg_hit')
                 return e[2]
+        _metric('agg_miss')
         gen = _cache_gen          # review-9 P2-1: capture before the build
         val = fn()
         with _cache_lock:
@@ -3792,6 +3815,7 @@ def cached(key, fn):
     with _cache_lock:
         e = _agg_cache.get(key)
         if e and e[1] == tag and time.time() - e[0] < AGG_MAX_AGE:
+            _metric('agg_hit')
             return e[2]
         lk = _rebuild_locks.get(key)
         if lk is None:
@@ -3800,7 +3824,9 @@ def cached(key, fn):
         with _cache_lock:  # another thread may have rebuilt while we waited
             e = _agg_cache.get(key)
             if e and e[1] == tag and time.time() - e[0] < AGG_MAX_AGE:
+                _metric('agg_hit')
                 return e[2]
+        _metric('agg_miss')
         gen = _cache_gen          # review-9 P2-24: capture before the build
         val = fn()
         with _cache_lock:
@@ -3828,6 +3854,7 @@ def _blob_hash_verified(name, body, want):
     # want is never cached — a miss recorded under (name, mtime, size) with
     # want=None made /static/ keep 404ing a repaired blob until its mtime moved
     if not want:
+        _metric('blob_nowant')
         return False
     try:
         st = os.stat(os.path.join(PACK_DIR, name))
@@ -3838,6 +3865,7 @@ def _blob_hash_verified(name, body, want):
     if ok is None:
         ok = hashlib.sha256(body).hexdigest() == want
         _blob_hash_ok[key] = ok
+    _metric('blob_ok' if ok else 'blob_fail')
     return ok
 
 
@@ -3965,8 +3993,10 @@ def _bounded(key, ttl, fn):
         if e:
             if now - e[0] < e[1]:
                 _item_cache.move_to_end(key)
+                _metric('item_hit')
                 return e[2]
             del _item_cache[key]
+    _metric('item_miss')
     gen = _cache_gen          # review-9 P2-1: capture before the build
     val = fn()
     with _cache_lock:
@@ -4000,6 +4030,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     timeout = 30
 
     def _send(self, code, body, ctype='application/json', gzipped=False, headers=None):
+        _metric('http_%dxx' % (code // 100))
         if isinstance(body, str):
             body = body.encode('utf-8')
         ae = self.headers.get('Accept-Encoding') or ''
@@ -4684,6 +4715,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/favicon.ico':
                 self._send(200, FAVICON_PNG, 'image/png',
                            headers={'Cache-Control': 'public, max-age=86400'})
+            elif path == '/api/metrics':
+                # feature #8: Prometheus text format from the cache counters
+                self._send(200, _metrics_text(), ctype='text/plain; version=0.0.4')
             elif path == '/api/health':
                 t0 = time.time()
                 # review-4 #10: count each table separately — one missing table
@@ -4889,11 +4923,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         deny = _pg_allow(ip)
         if deny:
+            _metric('pg_429')
             _pg_audit(ip, sql, 429, None, 0)
             self._send(429, json.dumps({'error': deny}),
                        headers={'Cache-Control': 'no-store'})
             return
         if not _pg_sem.acquire(blocking=False):
+            _metric('pg_429')
             self._send(429, json.dumps({'error': 'too many concurrent queries — try again'}),
                        headers={'Cache-Control': 'no-store'})
             return
@@ -4992,6 +5028,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except TimeoutError:
             # review-3: this branch was dead (subprocess.TimeoutExpired never
             # fires — ch_playground is urllib now); real timeouts land here
+            _metric('pg_408')
             _pg_audit(ip, sql, 408, None, 25000)
             self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
                        headers={'Cache-Control': 'no-store'})
