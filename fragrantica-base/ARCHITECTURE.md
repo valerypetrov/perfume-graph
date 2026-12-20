@@ -11,7 +11,7 @@ Private project: a Fragrantica-derived perfume similarity graph with a web UI, l
   - `fragrance_snapshots` — append-only, PARTITION BY snapshot_date, for time comparisons
   - `perfume_opinions` — ~216k community opinions
   - `scent_families` — ~81k family assignments
-- **Comments**: Separate DB `fragrantica_comments`, table `comments` (ReplacingMergeTree), ~343k scraped reviews.
+- **Comments**: Separate DB `fragrantica_comments`, table `comments` (ReplacingMergeTree), ~351k scraped reviews.
 - **Import pipeline**: `import.sh` — validates inputs, EXCHANGE TABLES for atomic swap, runs `capture_snapshot.sql`, `write_pack.py`, then POSTs `/api/refresh`.
 
 ## Server
@@ -31,8 +31,9 @@ Private project: a Fragrantica-derived perfume similarity graph with a web UI, l
 
 ## Deployment
 
-- **Server**: launchd `com.perfume.graph` (auto-restarts on crash).
+- **Server**: launchd `com.perfume.graph` (auto-restarts on crash, pid 2111, :8090).
 - **Refresh**: launchd `com.perfume.refresh` — weekly (Monday 04:00) POST to `/api/refresh`.
+- **Deck server**: launchd `com.perfume.deckdist` on 127.0.0.1:8091 (presentation copy; tailscale :8448).
 - **Access**: LAN `http://10.0.0.93:8090`; tailscale serve `https://mac-studio-2.taila6b7ac.ts.net:8447` (tailnet only).
 
 ## Key invariants
