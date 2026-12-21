@@ -230,6 +230,16 @@ svg text{fill:var(--muted);font-size:10px}
     <div class="card scroll" style="padding:0;margin-top:16px"><table>
       <thead><tr><th>original PR</th><th>backports</th><th>branches reached</th><th>pending</th></tr></thead>
       <tbody id="bpOrigRows"></tbody></table></div>
+    <div class="cards" id="fixCards" style="margin-top:16px"></div>
+    <div class="grid2">
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>issue label · fix latency</th><th>median</th><th>p90</th><th>n</th></tr></thead>
+        <tbody id="fixRows"></tbody></table></div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>issue month · fix latency</th><th>median</th><th>p90</th><th>n</th></tr></thead>
+        <tbody id="fixMonthRows"></tbody></table></div>
+    </div>
+    <div class="status" id="bpLagNote" style="margin-top:8px"></div>
     <div class="cards" id="orphanCards" style="margin-top:16px"></div>
     <div class="status" id="orphanNote" style="margin-bottom:8px"></div>
     <div class="grid2">
@@ -291,6 +301,12 @@ svg text{fill:var(--muted);font-size:10px}
           <thead><tr><th>actor</th><th>runs</th><th>re-runs</th><th>bot</th></tr></thead>
           <tbody id="actUserRows"></tbody></table></div>
       </div>
+    </div>
+    <div class="card" style="margin:16px 0">
+      <div style="color:var(--muted);font-size:12px;margin-bottom:6px">Flaky workflow leaderboard · re-run rate and attempt-1 failure rate per workflow (Actions)</div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>workflow</th><th>runs</th><th>re-runs</th><th>re-run %</th><th>attempt-1 fail %</th><th>max attempt</th></tr></thead>
+        <tbody id="wfRows"></tbody></table></div>
     </div>
   </div>
 </div>
@@ -369,6 +385,11 @@ function updateModeUI(){const c=state.mode==="closes",r=state.mode==="retrigger"
   $("#depthSel").title=depthOk?"how many edges around the focused item":"pick ⌖ neighborhood on an item first";
   $("#mindegSel").disabled=!c;
   $("#typeSel").style.display=r?"":"none";
+  // kind/state/label/q do nothing in retrigger mode - disable, don't send (F29)
+  $("#labelSel").disabled=r; $("#qIn").disabled=r;
+  for(const id of ["#kindChips","#stateChips"]){
+    $(id).style.pointerEvents=r?"none":"";
+    $(id).style.opacity=r?"0.45":"";}
   $("#clearFocusBtn").style.display=(c&&state.focus)?"":"none";
   $("#closesHint").style.display=c?"":"none";
   $("#retriggerHint").style.display=r?"":"none";
@@ -503,7 +524,9 @@ async function loadCloses(){
   startSim();}
 
 async function loadRetrigger(){
+  // retrigger_graph only honours author/from/to/type - drop the rest (F29)
   const p=Object.assign(filt(),{limit:800,type:$("#typeSel").value||"all"});
+  delete p.kind; delete p.state; delete p.label; delete p.q;
   const my=seqOf("retrigger");
   const d=await api("/api/retrigger_graph",p);
   if(my!==_seq.retrigger)return;
@@ -723,6 +746,22 @@ function showDetail(n){
   }else return;
   d.style.display="block";
   d.innerHTML="<span id='detailClose' title='close'>✕</span>"+html;
+  if(n.number && (n.item_kind||n.kind)==="pr"){  // N1: per-PR CI drill-down
+    const pd=document.createElement("div");
+    pd.style.cssText="margin-top:8px;color:var(--muted);font-size:12px";
+    pd.textContent="loading CI history…";
+    d.appendChild(pd);
+    api("/api/pr",{number:n.number}).then(dd=>{
+      if(!dd||dd.error){pd.textContent="no CI history";return;}
+      pd.innerHTML="<b style='color:var(--text)'>CI history</b><br>"
+        +"commits: "+dd.commits.count+" · force pushes: "+dd.force_pushes.count
+        +" · Actions runs: "+dd.actions.runs+" (re-runs "+dd.actions.reruns
+        +", max attempt "+dd.actions.max_attempt+")"
+        +(dd.actions.recent.length?"<br>recent: "+dd.actions.recent.slice(0,5).map(r=>
+          "#"+r.run_number+" attempt "+r.attempt+" "+esc(r.conclusion||r.status)+" ("+esc(r.actor)+")").join(" · "):"")
+        +(dd.closes.length?"<br>closes: "+dd.closes.map(x=>"#"+x).join(", "):"");
+    }).catch(()=>{pd.textContent="CI history unavailable";});
+  }
   $("#detailClose").onclick=()=>{selNode=null;d.style.display="none";if(!sim)draw();};
   const hb=$("#hoodBtn");
   if(hb)hb.onclick=ev=>{ev.preventDefault();state.focus=n.id;state.offset=0;updateModeUI();refresh();};
@@ -916,6 +955,18 @@ async function loadInsights(){
       "<tr><td><a target='_blank' rel='noopener' href='https://github.com/ClickHouse/ClickHouse/pull/"+r.pr+"' title='"+esc(r.title)+"'>#"+r.pr+"</a></td>"
       +"<td class='num'>"+r.n+"</td><td style='max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.branches.join(", "))+"'>"+esc(r.branches.join(", "))+"</td>"
       +"<td class='num'>"+(r.pending||"")+"</td></tr>").join("");
+    const fl=d.fix_latency||{med_days:0,p90_days:0,n:0};
+    $("#fixCards").innerHTML=[["issue → fix median",Math.round(fl.med_days)+" d"],
+      ["issue → fix p90",Math.round(fl.p90_days)+" d"],["fixes in window",fl.n.toLocaleString()]].map(([k,v])=>
+      "<div class='kv'><div class='v'>"+v+"</div><div class='k'>"+k+"</div></div>").join("");
+    $("#fixRows").innerHTML=(d.fix_latency_by_label||[]).map(r=>
+      "<tr><td><span class='lab'>"+esc(r.label)+"</span></td><td class='num'>"+Math.round(r.med_days)+" d</td><td class='num'>"+Math.round(r.p90_days)+" d</td><td class='num'>"+r.n.toLocaleString()+"</td></tr>").join("")
+      ||"<tr><td colspan='4' style='color:var(--muted)'>no data</td></tr>";
+    $("#fixMonthRows").innerHTML=(d.fix_latency_by_month||[]).map(r=>
+      "<tr><td>"+esc(r.month)+"</td><td class='num'>"+Math.round(r.med_days)+" d</td><td class='num'>"+Math.round(r.p90_days)+" d</td><td class='num'>"+r.n.toLocaleString()+"</td></tr>").join("")
+      ||"<tr><td colspan='4' style='color:var(--muted)'>no data</td></tr>";
+    const bl=d.backport_lag||{med_days:0,p90_days:0,n:0};
+    $("#bpLagNote").textContent="backport lag: median "+Math.round(bl.med_days)+" d, p90 "+Math.round(bl.p90_days)+" d (n="+bl.n.toLocaleString()+") · backports open 30d+ after original merge: "+(d.backport_pending_old||0).toLocaleString();
     const o=d.orphans;
     $("#orphanCards").innerHTML=[["bugs closed without a PR",o.closed_no_pr],
       ["bugs open 1y+ with no PR",o.open_year_no_pr]].map(([k,v])=>
@@ -925,7 +976,7 @@ async function loadInsights(){
       +"<td style='max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.title)+"'>"+esc(r.title)+"</td>";
     $("#orphRows").innerHTML=o.closed_list.map(r=>orow(r)+"<td class='num'>"+esc(r.closed)+"</td></tr>").join("");
     $("#orphOpenRows").innerHTML=o.open_list.map(r=>orow(r)+"<td class='num'>"+esc(r.created)+"</td></tr>").join("");
-  }catch(e){$("#cmpStatus").textContent="";}}
+  }catch(e){$("#cmpStatus").textContent="insights error: "+e.message;}}
 
 /* ---------- CI analytics (CI triggers per day per user) ---------- */
 function ciDefaults(){const t=new Date();const f=new Date(t.getTime()-89*864e5);
@@ -958,6 +1009,18 @@ async function loadCIAnalytics(){
   await loadCommitCI(p);
   loadActions(p).catch(e=>{const el=$("#actStatus");
     if(el)el.textContent="Actions data: "+e;});
+  loadWorkflows(p).catch(e=>{const el=$("#wfRows");
+    if(el)el.innerHTML="<tr><td colspan='6' style='color:var(--muted)'>"+esc("workflows: "+e)+"</td></tr>";});
+}
+async function loadWorkflows(p){
+  const my=seqOf("wf");
+  const d=await api("/api/workflows",{from:p.from,to:p.to,top:Math.min(+p.top||15,50)});
+  if(my!==_seq.wf)return;
+  $("#wfRows").innerHTML=d.workflows.map(w=>
+    "<tr><td>"+esc(w.workflow)+"</td><td class='num'>"+w.runs.toLocaleString()+"</td>"
+    +"<td class='num'>"+w.reruns.toLocaleString()+"</td><td class='num'>"+Math.round(100*w.rerun_rate)+"%</td>"
+    +"<td class='num'>"+Math.round(100*w.a1_fail_rate)+"%</td><td class='num'>"+w.max_attempt+"</td></tr>").join("")
+    ||"<tr><td colspan='6' style='color:var(--muted)'>no data in this period</td></tr>";
 }
 async function loadActions(p){
   const my=seqOf("act");
@@ -1078,7 +1141,7 @@ function renderCiHeat(d){
 /* ---------- facets ---------- */
 async function loadFacets(){
   try{const d=await api("/api/facets",filt());
-    const sel=$("#labelSel");const cur=sel.value;
+    const sel=$("#labelSel");const cur=sel.value||state.label;
     sel.innerHTML="<option value=''>all labels</option>"+d.labels.map(l=>
       "<option value='"+esc(l.name)+"'"+(l.name===cur?" selected":"")+">"+esc(l.name)+" ("+l.count+")</option>").join("");}catch(e){}}
 
@@ -1135,7 +1198,8 @@ function readHash(){const h=location.hash.slice(1);if(!h)return;
   state.focus=p.get("fo")||"";
   activateTab(curTab);
   $("#authorIn").value=state.author;$("#qIn").value=state.q;
-  $("#fromIn").value=state.from;$("#toIn").value=state.to;}
+  $("#fromIn").value=state.from;$("#toIn").value=state.to;
+  $("#labelSel").value=state.label;}
 window.addEventListener("hashchange",()=>{readHash();state.offset=0;refresh();});
 $("#shareBtn").onclick=async()=>{
   const url=location.href;
@@ -1170,6 +1234,11 @@ async function init(){
   updateSortArrows();
   await loadFacets();
   await refresh();
+  // N5: surface data staleness in the nav bar
+  try{const h=await api("/api/health");
+    if(h.stale){const ages=Object.values(h.ages_hours||{}).filter(x=>x!=null);
+      if(ages.length)$("#navStatus").textContent="⚠ stale data — newest "+Math.round(Math.max(...ages))+" h old";}}
+  catch(e){}
   window.addEventListener("resize",()=>{if(!sim)draw();});}
 init();
 </script>

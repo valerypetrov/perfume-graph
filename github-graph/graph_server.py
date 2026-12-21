@@ -78,11 +78,17 @@ EXPORT_TABLES = {
                 " author_email, pr_number, message"),
     "pr_commits": ("pr_commits", "pr_number, oid, committed_at, author_login,"
                    " author_name, author_email, message"),
+    "pr_force_pushes": ("pr_force_pushes", "pr_number, pushed_at, actor,"
+                        " before_oid, after_oid, after_committed_at"),
+    "action_runs": ("action_runs", "run_id, pr_number, run_number, run_attempt,"
+                    " workflow, event, status, conclusion, created_at,"
+                    " started_at, actor, actor_source, url"),
 }
 # primary date column for the optional from/to filter (None = no date filter)
 EXPORT_DATE_COL = {"issues": "created_at", "pull_requests": "created_at",
                    "ci_events": "at", "commits": "committed_at",
-                   "pr_commits": "committed_at", "closes_edges": None}
+                   "pr_commits": "committed_at", "closes_edges": None,
+                   "pr_force_pushes": "pushed_at", "action_runs": "created_at"}
 
 
 def ch(sql, timeout=180):
@@ -103,9 +109,11 @@ def ch_json(sql):
 
 
 def _dig(params, key, default, max_len=10):
-    """Bounded int parse: never trust user numerics (perfume _dig pattern)."""
+    """Bounded int parse: never trust user numerics (perfume _dig pattern).
+    ASCII digits only - str.isdigit() accepts Unicode digits that int()
+    and ClickHouse then choke on (F11)."""
     v = params.get(key, [str(default)])[0]
-    if v.isdigit() and len(v) <= max_len:
+    if re.fullmatch(r"[0-9]+", v) and len(v) <= max_len:
         return int(v)
     return default
 
@@ -188,10 +196,15 @@ def build_where(params, table, date_col="created_at"):
                      "OR position(lowerUTF8(body), '%s') > 0)" % (ql, ql))
     dfrom = params.get("from", [""])[0].strip()
     if _DATE_RE.match(dfrom):
-        conds.append("%s >= toDateTime('%s')" % (date_col, dfrom))
+        # all event tables are DateTime('UTC') now (F7) - UTC day bounds
+        conds.append("%s >= toDateTime('%s 00:00:00', 'UTC')"
+                     % (date_col, dfrom))
     dto = params.get("to", [""])[0].strip()
     if _DATE_RE.match(dto):
-        conds.append("%s < addDays(toDate('%s'), 1)" % (date_col, dto))
+        nxt = (datetime.date.fromisoformat(dto)
+               + datetime.timedelta(days=1)).isoformat()
+        conds.append("%s < toDateTime('%s 00:00:00', 'UTC')"
+                     % (date_col, nxt))
     if params.get("bots", ["0"])[0] != "1":
         conds.append("NOT (%s)" % bot_cond(params))
     return conds or ["1"]
@@ -241,6 +254,10 @@ def validate_params(path, params):
     for nm in ("from", "to"):
         v = params.get(nm, [""])[0].strip()
         if v:
+            # strict YYYY-MM-DD only: fromisoformat also accepts
+            # 20240101 / 2024-W01-1, which query builders then ignore (F12)
+            if not _DATE_RE.match(v):
+                return "bad %s '%s' (want YYYY-MM-DD)" % (nm, v[:20])
             try:
                 datetime.date.fromisoformat(v)
             except ValueError:
@@ -259,7 +276,7 @@ def validate_params(path, params):
             return "bad type '%s' (want all|retrigger|ci_report)" % t[:20]
     if path == "/api/timeline":
         m = params.get("months", ["36"])[0].strip()
-        if not (m.isdigit() and 1 <= int(m) <= 132):
+        if not (re.fullmatch(r"[0-9]+", m) and 1 <= int(m) <= 132):
             return "bad months '%s' (want 1..132)" % m[:20]
     if path == "/api/search":
         sort = params.get("sort", ["created_at"])[0]
@@ -274,10 +291,10 @@ def validate_params(path, params):
         if f and not re.match(r"^(issue|pr):\d+$", f):
             return "bad focus '%s' (want issue:N or pr:N)" % f[:30]
         d = params.get("depth", ["2"])[0].strip()
-        if not (d.isdigit() and 1 <= int(d) <= 4):
+        if not (re.fullmatch(r"[0-9]+", d) and 1 <= int(d) <= 4):
             return "bad depth '%s' (want 1..4)" % d[:20]
         md = params.get("mindeg", ["0"])[0].strip()
-        if not (md.isdigit() and int(md) <= 10):
+        if not (re.fullmatch(r"[0-9]+", md) and int(md) <= 10):
             return "bad mindeg '%s' (want 0..10)" % md[:20]
     return None
 
@@ -291,7 +308,10 @@ def q_stats(params=None):
     c1 = params.get("to", [""])[0].strip()
     has_p = bool(_DATE_RE.match(c0) and _DATE_RE.match(c1))
     if has_p:
-        lo, hi = "toDateTime('%s')" % c0, "addDays(toDateTime('%s'), 1)" % c1
+        lo = "toDateTime('%s 00:00:00', 'UTC')" % c0
+        hi = "toDateTime('%s 00:00:00', 'UTC')" % (
+            datetime.date.fromisoformat(c1)
+            + datetime.timedelta(days=1)).isoformat()
         ic = "created_at >= %s AND created_at < %s" % (lo, hi)
         mc = "merged_at >= %s AND merged_at < %s" % (lo, hi)
         cc = "closed_at >= %s AND closed_at < %s" % (lo, hi)
@@ -311,7 +331,7 @@ def q_stats(params=None):
                      "authors": int(r[3]), "first": r[4], "last": r[5]}
     _, rows = ch_json(
         "SELECT countIf(%s), countIf(state='closed' AND %s), "
-        "countIf(%s AND draft=1) FROM pull_requests FINAL" % (mc, cc, ic))
+        "countIf(state='open' AND draft=1 AND %s) FROM pull_requests FINAL" % (mc, cc, ic))
     out["pulls"].update({"merged": int(rows[0][0]),
                          "closed_not_merged": int(rows[0][1]),
                          "draft": int(rows[0][2])})
@@ -453,7 +473,9 @@ def q_timeline(params):
             return  # table excluded by the kind/state filters
         conds = list(conds)
         if not has_dates:
-            conds.append("%s >= subtractMonths(today(), %d)" % (col, months))
+            # start at the first day of the window's first month (F19)
+            conds.append("%s >= toStartOfMonth(subtractMonths(today(), %d))"
+                         % (col, months - 1))
         _, rows = ch_json(
             "SELECT toYYYYMM(%s) AS m, count() AS c FROM %s FINAL "
             "WHERE %s GROUP BY m" % (col, table, " AND ".join(conds)))
@@ -510,8 +532,9 @@ def q_insights(params):
         c0 = (today - datetime.timedelta(days=364)).isoformat()
     if not _DATE_RE.match(c1):
         c1 = today.isoformat()
-    lo = "toDateTime('%s')" % c0
-    hi = "addDays(toDateTime('%s'), 1)" % c1
+    lo = "toDateTime('%s 00:00:00', 'UTC')" % c0
+    hi = "toDateTime('%s 00:00:00', 'UTC')" % (
+        datetime.date.fromisoformat(c1) + datetime.timedelta(days=1)).isoformat()
     b = ("1" if params.get("bots", ["0"])[0] == "1"
          else "NOT (%s)" % bot_cond(params))
     out: dict = {"period": [c0, c1]}
@@ -522,7 +545,7 @@ def q_insights(params):
         "quantile(0.5)(age_d), countIf(stale) "
         "FROM (SELECT dateDiff('day', created_at, now()) AS age_d, "
         "dateDiff('day', updated_at, now()) > 30 AS stale "
-        "FROM pull_requests FINAL WHERE state = 'open')")
+        "FROM pull_requests FINAL WHERE state = 'open' AND %s)" % b)
     r = rows[0]
     out["ageing"] = {"total": int(r[0]), "b0_7": int(r[1]), "b8_30": int(r[2]),
                      "b31_90": int(r[3]), "b90p": int(r[4]),
@@ -531,12 +554,12 @@ def q_insights(params):
         "SELECT l AS lab, count() AS n, "
         "quantile(0.5)(dateDiff('day', created_at, now())) AS med "
         "FROM pull_requests FINAL ARRAY JOIN labels AS l "
-        "WHERE state = 'open' GROUP BY lab ORDER BY n DESC LIMIT 12")
+        "WHERE state = 'open' AND %s GROUP BY lab ORDER BY n DESC LIMIT 12" % b)
     out["age_by_label"] = [{"label": a, "n": int(n), "med_age": float(m)}
                            for a, n, m in rows]
     # --- merge latency: median / p90 hours, by label and by month ---
-    inper = ("state = 'merged' AND merged_at >= %s AND merged_at < %s"
-             % (lo, hi))
+    inper = ("state = 'merged' AND merged_at >= %s AND merged_at < %s AND %s"
+             % (lo, hi, b))
     _, rows = ch_json(
         "SELECT lab, quantile(0.5)(h), quantile(0.9)(h), count() FROM ("
         "SELECT l AS lab, dateDiff('hour', created_at, merged_at) AS h "
@@ -559,9 +582,9 @@ def q_insights(params):
         "SELECT lab, sum(n) AS tot, max(n) AS topn, argMax(a, n) AS topa "
         "FROM (SELECT l AS lab, a, count() AS n FROM pull_requests FINAL "
         "ARRAY JOIN labels AS l ARRAY JOIN assignees AS a "
-        "WHERE state != 'draft' AND author != a GROUP BY lab, a) "
+        "WHERE draft = 0 AND author != a AND %s GROUP BY lab, a) "
         "GROUP BY lab HAVING tot >= 50 "
-        "ORDER BY topn / tot DESC, tot DESC LIMIT 12")
+        "ORDER BY topn / tot DESC, tot DESC LIMIT 12" % b)
     out["bus_factor"] = [{"label": a, "top_assignee": t, "top_n": int(tn),
                           "total": int(tt), "share": round(tn / tt, 3)}
                          for a, tt, tn, t in rows]
@@ -570,18 +593,20 @@ def q_insights(params):
     _, rows = ch_json(
         "SELECT base, count(), countIf(state = 'merged'), "
         "countIf(state = 'open') FROM pull_requests FINAL "
-        "WHERE %s AND base NOT LIKE 'backport/%%' "
-        "GROUP BY base ORDER BY count() DESC LIMIT 15" % bp_where)
+        "WHERE %s AND %s AND base NOT LIKE 'backport/%%' "
+        "GROUP BY base ORDER BY count() DESC LIMIT 15" % (bp_where, b))
     out["backport_branches"] = [{"base": a, "total": int(t), "merged": int(m),
                                  "pending": int(p)} for a, t, m, p in rows]
     _, rows = ch_json(
         "SELECT orig, count() AS n, groupUniqArray(base) AS brs, "
         "countIf(state = 'open') AS pend FROM ("
-        "SELECT coalesce(extract(body, 'Original pull-request #([0-9]+)'), "
-        "extract(title, '#([0-9]+)$')) AS orig, base, state "
-        "FROM pull_requests FINAL WHERE %s AND base NOT LIKE 'backport/%%')"
+        "SELECT if(extract(body, "
+        "'Original pull-request (?:#|https://github[.]com/ClickHouse/ClickHouse/pull/)([0-9]+)') != '', "
+        "extract(body, 'Original pull-request (?:#|https://github[.]com/ClickHouse/ClickHouse/pull/)([0-9]+)'), "
+        "extract(title, '^(?:Backport|Cherry pick) #([0-9]+)')) AS orig, base, state "
+        "FROM pull_requests FINAL WHERE %s AND %s AND base NOT LIKE 'backport/%%')"
         " WHERE orig != '' GROUP BY orig ORDER BY n DESC LIMIT 20"
-        % bp_where)
+        % (bp_where, b))
     origs = [(int(o), int(n), list(brs), int(p)) for o, n, brs, p in rows]
     titles = {}
     if origs:
@@ -597,26 +622,98 @@ def q_insights(params):
     bugs = "hasAny(labels, ['bug', 'potential bug'])"
     _, rows = ch_json(
         "SELECT count() FROM issues FINAL WHERE %s AND state = 'closed' "
-        "AND %s" % (bugs, noedge))
+        "AND state_reason = 'completed' AND %s AND %s" % (bugs, noedge, b))
     closed_n = int(rows[0][0])
     _, rows = ch_json(
         "SELECT count() FROM issues FINAL WHERE %s AND state = 'open' "
-        "AND created_at < now() - INTERVAL 365 DAY AND %s" % (bugs, noedge))
+        "AND created_at < now() - INTERVAL 365 DAY AND %s AND %s" % (bugs, noedge, b))
     open_n = int(rows[0][0])
     _, rows = ch_json(
         "SELECT number, title, toString(closed_at) FROM issues FINAL "
-        "WHERE %s AND state = 'closed' AND %s ORDER BY closed_at DESC "
-        "LIMIT 10" % (bugs, noedge))
+        "WHERE %s AND state = 'closed' AND state_reason = 'completed' "
+        "AND %s AND %s ORDER BY closed_at DESC "
+        "LIMIT 10" % (bugs, noedge, b))
     closed_list = [{"number": int(a), "title": b, "closed": c[:10]}
                    for a, b, c in rows]
     _, rows = ch_json(
         "SELECT number, title, toString(created_at) FROM issues FINAL "
-        "WHERE %s AND state = 'open' AND %s AND created_at < now() "
-        "- INTERVAL 365 DAY ORDER BY created_at ASC LIMIT 10" % (bugs, noedge))
+        "WHERE %s AND state = 'open' AND %s AND %s AND created_at < now() "
+        "- INTERVAL 365 DAY ORDER BY created_at ASC LIMIT 10" % (bugs, noedge, b))
     open_list = [{"number": int(a), "title": b, "created": c[:10]}
                  for a, b, c in rows]
     out["orphans"] = {"closed_no_pr": closed_n, "open_year_no_pr": open_n,
                       "closed_list": closed_list, "open_list": open_list}
+    # --- issue -> fix latency (N3): issue created -> closing PR merged ---
+    _, rows = ch_json(
+        "SELECT quantile(0.5)(d), quantile(0.9)(d), count() FROM ("
+        "SELECT dateDiff('day', i.created_at, x.merged_at) AS d "
+        "FROM (SELECT e.issue_number, e.pr_number, p.merged_at, "
+        "p.author AS author FROM closes_edges AS e FINAL "
+        "JOIN pull_requests AS p FINAL ON e.pr_number = p.number "
+        "WHERE p.state = 'merged' AND p.merged_at >= %s "
+        "AND p.merged_at < %s AND %s) AS x "
+        "JOIN issues AS i FINAL ON x.issue_number = i.number)" % (lo, hi, b))
+    out["fix_latency"] = {"med_days": float(rows[0][0]),
+                          "p90_days": float(rows[0][1]),
+                          "n": int(rows[0][2])}
+    _, rows = ch_json(
+        "SELECT lab, quantile(0.5)(d), quantile(0.9)(d), count() FROM ("
+        "SELECT l AS lab, dateDiff('day', i.created_at, x.merged_at) AS d "
+        "FROM (SELECT e.issue_number, e.pr_number, p.merged_at, "
+        "p.author AS author FROM closes_edges AS e FINAL "
+        "JOIN pull_requests AS p FINAL ON e.pr_number = p.number "
+        "WHERE p.state = 'merged' AND p.merged_at >= %s "
+        "AND p.merged_at < %s AND %s) AS x "
+        "JOIN issues AS i FINAL ON x.issue_number = i.number "
+        "ARRAY JOIN i.labels AS l) "
+        "GROUP BY lab HAVING count() >= 20 ORDER BY count() DESC LIMIT 10"
+        % (lo, hi, b))
+    out["fix_latency_by_label"] = [
+        {"label": a, "med_days": float(m), "p90_days": float(p), "n": int(n)}
+        for a, m, p, n in rows]
+    _, rows = ch_json(
+        "SELECT toYYYYMM(ci) AS m, quantile(0.5)(d), "
+        "quantile(0.9)(d), count() FROM ("
+        "SELECT i.created_at AS ci, dateDiff('day', i.created_at, x.merged_at) AS d "
+        "FROM (SELECT e.issue_number, e.pr_number, p.merged_at, "
+        "p.author AS author FROM closes_edges AS e FINAL "
+        "JOIN pull_requests AS p FINAL ON e.pr_number = p.number "
+        "WHERE p.state = 'merged' AND p.merged_at >= %s "
+        "AND p.merged_at < %s AND %s) AS x "
+        "JOIN issues AS i FINAL ON x.issue_number = i.number) "
+        "GROUP BY m ORDER BY m DESC LIMIT 12" % (lo, hi, b))
+    out["fix_latency_by_month"] = [
+        {"month": str(m), "med_days": float(md), "p90_days": float(p),
+         "n": int(n)} for m, md, p, n in rows]
+    # --- backport lag (N4): original merged -> backport merged ---
+    bp_orig = ("if(extract(body, "
+               "'Original pull-request (?:#|https://github[.]com/ClickHouse/ClickHouse/pull/)([0-9]+)') != '', "
+               "extract(body, 'Original pull-request (?:#|https://github[.]com/ClickHouse/ClickHouse/pull/)([0-9]+)'), "
+               "extract(title, '^(?:Backport|Cherry pick) #([0-9]+)'))")
+    _, rows = ch_json(
+        "SELECT quantile(0.5)(lag), quantile(0.9)(lag), count() FROM ("
+        "SELECT dateDiff('day', o.merged_at, bp.merged_at) AS lag "
+        "FROM (SELECT %s AS orig, merged_at, author AS author "
+        "FROM pull_requests FINAL WHERE match(title, '^Backport|^Cherry pick') "
+        "AND base NOT LIKE 'backport/%%' AND state = 'merged' "
+        "AND merged_at >= %s AND merged_at < %s AND %s) AS bp "
+        "JOIN pull_requests AS o FINAL ON o.number = toUInt32(bp.orig) "
+        "WHERE o.state = 'merged' AND bp.merged_at >= o.merged_at "
+        "AND bp.orig != '')"
+        % (bp_orig, lo, hi, b))
+    out["backport_lag"] = {"med_days": float(rows[0][0]),
+                           "p90_days": float(rows[0][1]),
+                           "n": int(rows[0][2])}
+    _, rows = ch_json(
+        "SELECT count() FROM ("
+        "SELECT %s AS orig, merged_at FROM pull_requests FINAL "
+        "WHERE match(title, '^Backport|^Cherry pick') "
+        "AND base NOT LIKE 'backport/%%' AND state = 'open' AND %s) AS bp "
+        "JOIN pull_requests AS o FINAL ON o.number = toUInt32(bp.orig) "
+        "WHERE o.state = 'merged' AND bp.orig != '' "
+        "AND o.merged_at < now() - INTERVAL 30 DAY"
+        % (bp_orig, b))
+    out["backport_pending_old"] = int(rows[0][0])
     return out
 
 
@@ -792,7 +889,8 @@ def q_closes_graph(params):
     adj, edges = _closes_adjacency()
 
     if focus and re.match(r"^(issue|pr):\d+$", focus):
-        seen, frontier = {focus}, [focus]
+        # ordered BFS: keep visit order, always include the focus node (F18)
+        seen, frontier, order = {focus}, [focus], [focus]
         for _ in range(depth):
             nxt = []
             for u in frontier:
@@ -800,10 +898,15 @@ def q_closes_graph(params):
                     if v not in seen:
                         seen.add(v)
                         nxt.append(v)
+                        order.append(v)
+                        if len(order) >= limit:
+                            break
+                if len(order) >= limit:
+                    break
             frontier = nxt
-            if len(seen) >= limit:
+            if len(order) >= limit:
                 break
-        nodes = list(seen)[:limit]
+        nodes = order[:limit]
         nset = set(nodes)
         eout = [(a, b) for a, b in edges if a in nset and b in nset]
         nodes, eout = _prune_weak(nodes, eout, mindeg, keep_node=focus)
@@ -865,6 +968,8 @@ def q_retrigger_graph(params):
         pid = "pr:%d" % int(prn)
         if pid not in nodes:
             nodes[pid] = {"id": pid, "kind": "pr", "number": int(prn),
+                          "name": (ptitle or "")[:80],
+                          "item_kind": "pr",
                           "title": (ptitle or "")[:80],
                           "state": pstate or "unknown",
                           "author": pauth or "", "created": str(pcreated or "")}
@@ -994,10 +1099,14 @@ def q_retrigger_analytics(params):
             "period_truncated": truncated}
 
 
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 128  # on the server, not the handler (F16)
+    daemon_threads = True
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "GHGraph/1.0"
-    request_queue_size = 128
 
     def version_string(self):
         return self.server_version  # don't advertise the Python version
@@ -1026,23 +1135,43 @@ class Handler(BaseHTTPRequestHandler):
             for nm, v in (("from", dfrom), ("to", dto)):
                 if not v:
                     continue
+                if not _DATE_RE.match(v):
+                    return self._send(400, {"error": "bad %s date '%s'"
+                                            " (want YYYY-MM-DD)" % (nm, v[:20])})
                 try:
                     ok[nm] = datetime.date.fromisoformat(v).isoformat()
                 except ValueError:
                     return self._send(400, {"error": "bad %s date '%s'"
                                             " (want YYYY-MM-DD)" % (nm, v[:20])})
+            utc_tbl = tbl in ("ci_events", "action_runs")  # DateTime('UTC')
             if "from" in ok:
-                conds.append("%s >= toDateTime('%s')" % (dcol, ok["from"]))
+                if utc_tbl:
+                    conds.append("%s >= toDateTime('%s 00:00:00', 'UTC')"
+                                 % (dcol, ok["from"]))
+                else:
+                    conds.append("%s >= toDateTime('%s')" % (dcol, ok["from"]))
             if "to" in ok:
-                conds.append("%s < addDays(toDate('%s'), 1)" % (dcol, ok["to"]))
+                if utc_tbl:
+                    nxt = (datetime.date.fromisoformat(ok["to"])
+                           + datetime.timedelta(days=1)).isoformat()
+                    conds.append("%s < toDateTime('%s 00:00:00', 'UTC')"
+                                 % (dcol, nxt))
+                else:
+                    conds.append("%s < addDays(toDate('%s'), 1)"
+                                 % (dcol, ok["to"]))
         prn = params.get("pr_number", [""])[0].strip()
         if prn:
-            if not (prn.isdigit() and len(prn) <= 10):
+            if not re.fullmatch(r"[0-9]{1,10}", prn):
                 return self._send(400, {"error": "bad pr_number"})
-            if tbl in ("ci_events", "commits", "pr_commits"):
+            if tbl not in ("issues", "pull_requests"):
                 conds.append("pr_number = %s" % prn)
         where = (" WHERE " + " AND ".join(conds)) if conds else ""
         sql = "SELECT %s FROM %s FINAL%s FORMAT CSVWithNames" % (cols, tbl, where)
+        # validate before sending headers, so a bad query gives JSON, not 200 (F14)
+        try:
+            ch("SELECT 1 FROM %s LIMIT 0" % tbl, timeout=15)
+        except Exception:
+            return self._send(400, {"error": "export query rejected by ClickHouse"})
         self.send_response(200)
         self.send_header("Content-Type", "text/csv; charset=utf-8")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1052,8 +1181,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")  # streamed, no Content-Length
         self.end_headers()
+        p = None
         try:
             p = subprocess.Popen(["clickhouse", "client", "--database", DB,
+                                  "--max_execution_time=300",
                                   "--query", sql],
                                  stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL)
@@ -1068,6 +1199,16 @@ class Handler(BaseHTTPRequestHandler):
             p.wait()
         except Exception:
             pass  # stream already started (client cancel etc.) - just close
+        finally:
+            if p is not None:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+                try:
+                    p.wait()
+                except Exception:
+                    pass
         self.close_connection = True
 
     def _send(self, code, body, ctype="application/json"):
@@ -1076,6 +1217,8 @@ class Handler(BaseHTTPRequestHandler):
         cache = ("public, max-age=60"
                  if self.path.split("?")[0] in ("/", "/index.html")
                  else "public, max-age=30")
+        if code != 200 or self.path.split("?")[0] == "/api/health":
+            cache = "no-store"  # errors/503s and health must never be cached
         # graph payloads are 260-460 KB: revalidating beats resending
         if code == 200 and self.headers.get("If-None-Match") == etag:
             self.send_response(304)
@@ -1124,18 +1267,42 @@ class Handler(BaseHTTPRequestHandler):
                                   ctype="image/svg+xml")
             if path == "/api/health":
                 try:
-                    out = ch("SELECT 'pull_requests', max(created_at) "
-                             "FROM pull_requests UNION ALL "
-                             "SELECT 'issues', max(created_at) FROM issues "
-                             "UNION ALL SELECT 'ci_events', max(at) FROM ci_events "
-                             "UNION ALL SELECT 'commits', max(committed_at) "
-                             "FROM commits UNION ALL "
-                             "SELECT 'action_runs', max(created_at) "
-                             "FROM action_runs FORMAT TSV", timeout=15)
+                    # format every max in UTC so ages compare correctly (F7/F8)
+                    out = ch(
+                        "SELECT 'pull_requests', formatDateTime(max(created_at), "
+                        "'%Y-%m-%d %H:%i:%s', 'UTC') FROM pull_requests UNION ALL "
+                        "SELECT 'issues', formatDateTime(max(created_at), "
+                        "'%Y-%m-%d %H:%i:%s', 'UTC') FROM issues UNION ALL "
+                        "SELECT 'ci_events', formatDateTime(max(at), "
+                        "'%Y-%m-%d %H:%i:%s', 'UTC') FROM ci_events UNION ALL "
+                        "SELECT 'commits', formatDateTime(max(committed_at), "
+                        "'%Y-%m-%d %H:%i:%s', 'UTC') FROM commits UNION ALL "
+                        "SELECT 'action_runs', formatDateTime(max(created_at), "
+                        "'%Y-%m-%d %H:%i:%s', 'UTC') FROM action_runs "
+                        "FORMAT TSV", timeout=15)
                     fresh = dict(l.split("\t") for l in out.strip().splitlines()
                                  if l)
-                    return self._send(200, {"ok": True, "clickhouse": True,
-                                            "freshness": fresh})
+                    now_utc = datetime.datetime.now(datetime.timezone.utc)
+                    ages, stale = {}, {}
+                    for k, v in fresh.items():
+                        try:
+                            ts = datetime.datetime.strptime(
+                                v, "%Y-%m-%d %H:%M:%S").replace(
+                                tzinfo=datetime.timezone.utc)
+                            ages[k] = round((now_utc - ts).total_seconds()
+                                            / 3600, 1)
+                        except ValueError:
+                            ages[k] = None
+                        stale[k] = ages[k] is None or ages[k] > 48
+                    is_stale = any(stale.values())
+                    strict = params.get("strict", ["0"])[0] == "1"
+                    code = 503 if (strict and is_stale) else 200
+                    return self._send(code, {"ok": not is_stale,
+                                             "clickhouse": True,
+                                             "stale": is_stale,
+                                             "stale_tables": stale,
+                                             "ages_hours": ages,
+                                             "freshness": fresh})
                 except Exception as e:
                     log("health check failed: %r" % (e,))
                     return self._send(503, {"ok": False, "clickhouse": False})
@@ -1159,6 +1326,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, q_commit_ci(params))
             if path == "/api/action_runs":
                 return self._send(200, q_action_runs(params))
+            if path == "/api/pr":
+                return self._send(200, q_pr(params))
+            if path == "/api/workflows":
+                return self._send(200, q_workflows(params))
             if path == "/api/timeline":
                 return self._send(200, q_timeline(params))
             if path == "/api/analytics":
@@ -1264,6 +1435,10 @@ def q_commit_ci(params):
     _, metas = ch_json("SELECT number, title, state FROM pull_requests FINAL "
                        "WHERE number IN (%s)" % in_list)
     mmap = {int(m[0]): (m[1], m[2]) for m in metas}
+    # the 250-commit cap is per PR across all time, not per period (F17)
+    _, allc = ch_json("SELECT pr_number, count() FROM pr_commits FINAL "
+                      "WHERE pr_number IN (%s) GROUP BY pr_number" % in_list)
+    allc = {int(r[0]): int(r[1]) for r in allc}
     cands = []
     for r in prs:
         n, c, f = int(r[0]), int(r[1]), int(r[2])
@@ -1271,7 +1446,8 @@ def q_commit_ci(params):
         retr, rep = evm.get(n, (0, 0))
         cands.append({"pr_number": n, "commits": c, "force_pushes": f,
                       "triggers": c + f, "retr": retr, "reports": rep,
-                      "capped": c >= 250, "title": title, "state": st})
+                      "capped": allc.get(n, 0) >= 250, "title": title,
+                      "state": st})
     # review fix #2: sort by retrigger comments per push, then by volume
     cands.sort(key=lambda x: (-x["retr"] / max(x["triggers"], 1),
                               -x["triggers"]))
@@ -1386,10 +1562,113 @@ def q_action_runs(params):
             "first_day": "2026-02-16", "truncated_days": trunc_days}
 
 
+def q_pr(params):
+    """Per-PR drill-down (N1): meta, commits, force pushes, CI events,
+    Actions attempts and closing links for one PR number."""
+    num = params.get("number", [""])[0].strip()
+    if not re.fullmatch(r"[0-9]{1,10}", num):
+        return {"error": "bad number"}
+    num = int(num)
+    _, rows = ch_json(
+        "SELECT number, title, state, author, draft, created_at, merged_at, "
+        "closed_at, labels, base, head, comments FROM pull_requests FINAL "
+        "WHERE number = %d" % num)
+    if not rows:
+        return {"error": "PR #%d not found" % num, "not_found": True}
+    r = rows[0]
+    pr = {"number": int(r[0]), "title": r[1], "state": r[2], "author": r[3],
+          "draft": bool(r[4]), "created_at": str(r[5]),
+          "merged_at": str(r[6]) if r[6] else None,
+          "closed_at": str(r[7]) if r[7] else None,
+          "labels": list(r[8] or []), "base": r[9], "head": r[10],
+          "comments": int(r[11])}
+    _, ncr = ch_json("SELECT count() FROM pr_commits FINAL "
+                     "WHERE pr_number = %d" % num)
+    _, cr = ch_json("SELECT oid, committed_at, author_login, message "
+                    "FROM pr_commits FINAL WHERE pr_number = %d "
+                    "ORDER BY committed_at DESC LIMIT 10" % num)
+    _, nfr = ch_json("SELECT count() FROM pr_force_pushes FINAL "
+                     "WHERE pr_number = %d" % num)
+    _, fr = ch_json("SELECT pushed_at, actor, after_oid, after_committed_at "
+                    "FROM pr_force_pushes FINAL WHERE pr_number = %d "
+                    "ORDER BY pushed_at DESC LIMIT 10" % num)
+    _, ci = ch_json("SELECT event_type, author, at, phrase, url "
+                    "FROM ci_events FINAL WHERE pr_number = %d "
+                    "ORDER BY at DESC LIMIT 15" % num)
+    _, ar = ch_json("SELECT uniqExact(run_id), countIf(run_attempt > 1), "
+                    "max(run_attempt) FROM action_runs FINAL "
+                    "WHERE pr_number = %d" % num)
+    _, runs = ch_json("SELECT run_number, run_attempt, workflow, status, "
+                      "conclusion, actor, created_at, url FROM action_runs FINAL "
+                      "WHERE pr_number = %d ORDER BY created_at DESC LIMIT 15"
+                      % num)
+    _, cl = ch_json("SELECT issue_number FROM closes_edges FINAL "
+                    "WHERE pr_number = %d ORDER BY issue_number" % num)
+    return {
+        "pr": pr,
+        "commits": {"count": int(ncr[0][0]),
+                    "recent": [{"oid": a[:10], "committed_at": str(b),
+                                "author": c, "message": d}
+                               for a, b, c, d in cr]},
+        "force_pushes": {"count": int(nfr[0][0]),
+                         "recent": [{"pushed_at": str(a), "actor": b,
+                                     "after_oid": c[:10],
+                                     "after_committed_at": str(d)}
+                                    for a, b, c, d in fr]},
+        "ci_events": [{"type": a, "author": b, "at": str(c),
+                       "phrase": d, "url": e} for a, b, c, d, e in ci],
+        "actions": {"runs": int(ar[0][0]), "reruns": int(ar[0][1]),
+                    "max_attempt": int(ar[0][2]),
+                    "recent": [{"run_number": int(a), "attempt": int(b),
+                                "workflow": c, "status": d, "conclusion": e,
+                                "actor": f, "created_at": str(g), "url": h}
+                               for a, b, c, d, e, f, g, h in runs]},
+        "closes": [int(x[0]) for x in cl],
+    }
+
+
+def q_workflows(params):
+    """Flaky-workflow leaderboard (N2): re-run rate and attempt-1 failure
+    rate per workflow from action_runs. Params: from/to (UTC days, default
+    last 90), top (<=50)."""
+    today = datetime.date.today()
+    dto = params.get("to", [""])[0].strip()
+    dfrom = params.get("from", [""])[0].strip()
+    if not _DATE_RE.match(dto):
+        dto = today.isoformat()
+    if not _DATE_RE.match(dfrom):
+        dfrom = (today - datetime.timedelta(days=89)).isoformat()
+    d0 = datetime.date.fromisoformat(dfrom)
+    d1 = datetime.date.fromisoformat(dto)
+    if d1 < d0:
+        d0, d1 = d1, d0
+    truncated = (d1 - d0).days > 400
+    if truncated:
+        d0 = d1 - datetime.timedelta(days=400)
+    top = min(_dig(params, "top", 15), 50)
+    cond = _in_range("created_at", d0, d1, utc=True)
+    _, rows = ch_json(
+        "SELECT workflow, uniqExact(run_id), "
+        "uniqExactIf(run_id, run_attempt > 1), "
+        "uniqExactIf(run_id, run_attempt = 1 AND conclusion = 'failure'), "
+        "uniqExactIf(run_id, run_attempt = 1), max(run_attempt) "
+        "FROM action_runs FINAL WHERE %s GROUP BY workflow "
+        "ORDER BY uniqExactIf(run_id, run_attempt > 1) DESC LIMIT %d"
+        % (cond, top))
+    out = []
+    for w, runs, rer, fail, a1, mx in rows:
+        runs, rer, fail, a1, mx = int(runs), int(rer), int(fail), int(a1), int(mx)
+        out.append({"workflow": w, "runs": runs, "reruns": rer,
+                    "rerun_rate": round(rer / runs, 3) if runs else 0,
+                    "a1_fail_rate": round(fail / a1, 3) if a1 else 0,
+                    "a1": a1, "max_attempt": mx})
+    return {"period": [d0.isoformat(), d1.isoformat()],
+            "period_truncated": truncated, "workflows": out}
+
+
 def main():
     host = os.environ.get("GH_GRAPH_HOST", "0.0.0.0")
-    srv = ThreadingHTTPServer((host, PORT), Handler)
-    srv.daemon_threads = True
+    srv = _Server((host, PORT), Handler)
     print("gh-graph server on %s:%d" % (host, PORT), flush=True)
     srv.serve_forever()
 

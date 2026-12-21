@@ -9,6 +9,7 @@ ReplacingMergeTree (re-imports dedupe by number), parse PR bodies for
 closes/fixes/resolves references into closes_edges, optional OPTIMIZE FINAL.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -44,12 +45,9 @@ def insert_rows(table, rows):
     ch("INSERT INTO github_graph.%s FORMAT JSONEachRow" % table, payload)
 
 
-def load_items(fname, table, batch):
-    path = os.path.join(DATA_DIR, fname + ".jsonl")
-    if not os.path.exists(path):
-        print("no %s.jsonl, skipping" % fname)
-        return
-    rows, n = [], 0
+def load_file(path, table, batch, rows=None, n=0):
+    """Stream one JSONL file into a table; returns (rows, n) for chaining."""
+    rows, n = rows or [], n
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -63,35 +61,68 @@ def load_items(fname, table, batch):
                 print("  %s: %d rows loaded" % (table, n), flush=True)
     insert_rows(table, rows)
     n += len(rows)
+    return rows, n
+
+
+def load_items(fname, table, batch):
+    path = os.path.join(DATA_DIR, fname + ".jsonl")
+    if not os.path.exists(path):
+        print("no %s.jsonl, skipping" % fname)
+        return
+    _, n = load_file(path, table, batch)
     print("%s: total %d rows" % (table, n))
+    # incremental delta files from scrape_github --incremental (F5)
+    for delta in sorted(glob.glob(os.path.join(
+            DATA_DIR, "delta-%s-*.jsonl" % fname))):
+        _, dn = load_file(delta, table, batch)
+        print("%s: delta %s +%d rows" % (table, os.path.basename(delta), dn))
 
 
 def load_edges(batch):
-    path = os.path.join(DATA_DIR, "pulls.jsonl")
-    if not os.path.exists(path):
+    files = []
+    main = os.path.join(DATA_DIR, "pulls.jsonl")
+    if os.path.exists(main):
+        files.append(main)
+    deltas = sorted(glob.glob(os.path.join(DATA_DIR, "delta-pulls-*.jsonl")))
+    files += deltas
+    if not files:
         print("no pulls.jsonl, skipping edges")
         return
     rows, n = [], 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            pr = json.loads(line)
-            # GitHub-parsed closing links only; body-regex mentions proved to
-            # be false positives (URL references are not closing links).
-            nums = set(pr.get("closes") or [])
-            for num in nums:
-                rows.append({"pr_number": pr["number"],
-                             "issue_number": int(num),
-                             "source": "body"})
-            if len(rows) >= batch:
-                insert_rows("closes_edges", rows)
-                n += len(rows)
-                rows = []
+    delta_closes = {}  # pr -> current closes set (only for delta files, F23)
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                pr = json.loads(line)
+                # GitHub-parsed closing links only; body-regex mentions proved to
+                # be false positives (URL references are not closing links).
+                nums = set(pr.get("closes") or [])
+                if path in deltas:
+                    delta_closes[pr["number"]] = nums
+                for num in nums:
+                    rows.append({"pr_number": pr["number"],
+                                 "issue_number": int(num),
+                                 "source": "body"})
+                if len(rows) >= batch:
+                    insert_rows("closes_edges", rows)
+                    n += len(rows)
+                    rows = []
     insert_rows("closes_edges", rows)
     n += len(rows)
     print("closes_edges: total %d rows" % n)
+    # prune edges for PRs re-scraped in deltas whose closing links shrank (F23)
+    for prnum, keep in delta_closes.items():
+        if keep:
+            ch("ALTER TABLE github_graph.closes_edges DELETE "
+               "WHERE pr_number = %d AND issue_number NOT IN (%s) "
+               "SETTINGS mutations_sync = 1"
+               % (prnum, ",".join(str(x) for x in sorted(keep))))
+        else:
+            ch("ALTER TABLE github_graph.closes_edges DELETE "
+               "WHERE pr_number = %d SETTINGS mutations_sync = 1" % prnum)
 
 
 def main():

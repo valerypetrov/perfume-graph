@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import time
+import datetime
 from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -100,6 +101,20 @@ def fetch_day(d):
                         runs.setdefault(rid, r)
                 if len(wrs) < 100:
                     break
+        # completed runs beyond 1,000 stay lost under status=completed;
+        # conclusion subsets slice the same set differently (F22)
+        for concl in ("success", "failure", "cancelled", "skipped",
+                      "timed_out", "neutral", "startup_failure", "stale"):
+            for page in range(1, 11):
+                batch = gh_api(base + "&conclusion=%s&per_page=100&page=%d"
+                               % (concl, page))
+                wrs = batch.get("workflow_runs") or []
+                for r in wrs:
+                    rid = r.get("id")
+                    if rid is not None:
+                        runs.setdefault(rid, r)
+                if len(wrs) < 100:
+                    break
     return runs, (total or 0)
 
 
@@ -128,12 +143,15 @@ def slim(r, actor, actor_source, started=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="dfrom", default=FIRST_DAY.isoformat())
-    ap.add_argument("--to", dest="dto", default=date.today().isoformat())
+    ap.add_argument("--to", dest="dto", default=None)
     ap.add_argument("--attempts-days", type=int, default=7,
                     help="fetch attempt details for re-runs newer than N days")
+    ap.add_argument("--rolling-days", type=int, default=7,
+                    help="re-fetch days younger than N days even if marked done (F4)")
     args = ap.parse_args()
+    today_utc = datetime.datetime.now(datetime.timezone.utc).date()
     d0 = date.fromisoformat(args.dfrom)
-    d1 = date.fromisoformat(args.dto)
+    d1 = date.fromisoformat(args.dto) if args.dto else today_utc
     os.makedirs(DATA, exist_ok=True)
     state_path = os.path.join(DATA, "state.json")
     state = {"done": []}
@@ -142,14 +160,15 @@ def main():
             state = json.load(f)
     done = set(state.get("done") or [])
     out = open(os.path.join(DATA, "runs.jsonl"), "a")
-    attempt_cutoff = date.today() - timedelta(days=args.attempts_days)
+    attempt_cutoff = today_utc - timedelta(days=args.attempts_days)
+    freeze_before = today_utc - timedelta(days=args.rolling_days)
     n_days = n_runs = n_reruns = 0
     d = d0
     while d <= d1:
         ds = d.isoformat()
-        if ds in done:
+        if ds in done and d <= freeze_before:
             d += timedelta(days=1)
-            continue
+            continue  # frozen day; recent days are re-fetched (F4)
         runs, total = fetch_day(ds)
         n_trunc = 0
         for rid, r in runs.items():
@@ -183,8 +202,10 @@ def main():
         out.flush()
         done.add(ds)
         state["done"] = sorted(done)
-        with open(state_path, "w") as f:
+        tmp = state_path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump(state, f)
+        os.replace(tmp, state_path)
         n_days += 1
         log("%s: %d runs (api total %d%s)" % (ds, len(runs), total,
             ", TRUNCATED +%d missing" % n_trunc if truncated else ""))

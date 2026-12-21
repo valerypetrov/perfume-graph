@@ -134,8 +134,11 @@ def load_state():
 
 
 def save_state(st):
-    with open(os.path.join(DATA, "state.json"), "w") as f:
+    path = os.path.join(DATA, "state.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(st, f)
+    os.replace(tmp, path)
 
 
 def stream_master(st, out, max_pages=None):
@@ -195,10 +198,14 @@ def stream_master(st, out, max_pages=None):
         time.sleep(0.25)
 
 
-def ch_prs():
-    p = subprocess.run(["clickhouse", "client", "--query",
-                        "SELECT number FROM github_graph.pull_requests "
-                        "FINAL ORDER BY number"],
+def ch_prs(since=None):
+    q = ("SELECT number FROM github_graph.pull_requests "
+         "FINAL ORDER BY number")
+    if since:
+        q = ("SELECT number FROM github_graph.pull_requests "
+             "FINAL WHERE updated_at >= toDateTime('%s') "
+             "ORDER BY number" % since)
+    p = subprocess.run(["clickhouse", "client", "--query", q],
                        capture_output=True, text=True, timeout=600)
     if p.returncode != 0:
         raise RuntimeError("clickhouse failed: %s" % p.stderr[:200])
@@ -235,16 +242,16 @@ def fetch_more(num, after):
     return conn.get("nodes") or [], pi.get("endCursor"), bool(pi.get("hasNextPage"))
 
 
-def stream_pr(st, out, limit=0):
+def stream_pr(st, out, limit=0, since=None):
     ps = st.setdefault("pr", {})
-    if ps.get("finished"):
+    if ps.get("finished") and not since:
         log("pr stream already finished")
         return
-    prs = ch_prs()
+    prs = ch_prs(since)
     if limit:
         prs = prs[:limit]
     batches = [prs[i:i + BATCH] for i in range(0, len(prs), BATCH)]
-    done = ps.get("done", 0)
+    done = 0 if since else ps.get("done", 0)
     if not isinstance(done, int):  # corrupted legacy state guard
         done = 0
     log("pr commits: %d PRs, %d batches, resuming after %d"
@@ -296,7 +303,7 @@ def stream_pr(st, out, limit=0):
                 out.flush()
         except Exception as e:
             log("pr batch %d failed: %s" % (bi, e))
-            break
+            sys.exit(1)  # F20: do not report FINISHED after a failed batch
         done = bi + 1
         ps["done"] = done
         ps["rows"] = rows
@@ -306,7 +313,7 @@ def stream_pr(st, out, limit=0):
             log("pr batch %d/%d (%.0fs, %.2f batch/s) rows=%d"
                 % (bi + 1, len(batches), el,
                    (done - start_done) / max(el, 0.001), rows))
-    if not stop and done >= len(batches) and not limit:
+    if not stop and done >= len(batches) and not limit and not since:
         ps["finished"] = True
         save_state(st)
         log("pr FINISHED: %d commit rows" % rows)
@@ -343,19 +350,19 @@ def fetch_more_force(num, after):
     return conn.get("nodes") or [], pi.get("endCursor"), bool(pi.get("hasNextPage"))
 
 
-def stream_force(st, out, limit=0, numbers=None):
+def stream_force(st, out, limit=0, numbers=None, since=None):
     fs = st.setdefault("force", {})
-    if fs.get("finished") and not numbers:
+    if fs.get("finished") and not numbers and not since:
         log("force stream already finished")
         return
-    prs = numbers or ch_prs()
+    prs = numbers or ch_prs(since)
     if limit:
         prs = prs[:limit]
     batches = [prs[i:i + BATCH] for i in range(0, len(prs), BATCH)]
-    done = 0 if numbers else fs.get("done", 0)
+    done = 0 if (numbers or since) else fs.get("done", 0)
     log("force pushes: %d PRs, %d batches, resuming after %d"
         % (len(prs), len(batches), done))
-    rows = 0 if numbers else fs.get("rows", 0)
+    rows = 0 if (numbers or since) else fs.get("rows", 0)
     t0 = time.time()
     for bi in range(done, len(batches)):
         if stop:
@@ -402,7 +409,7 @@ def stream_force(st, out, limit=0, numbers=None):
                 out.flush()
         except Exception as e:
             log("force batch %d failed: %s" % (bi, e))
-            break
+            sys.exit(1)  # F20: do not report FINISHED after a failed batch
         if not numbers:
             fs["done"] = bi + 1
             fs["rows"] = rows
@@ -410,7 +417,7 @@ def stream_force(st, out, limit=0, numbers=None):
         if bi % 10 == 0 or bi == len(batches) - 1:
             log("force batch %d/%d (%.0fs) rows=%d"
                 % (bi + 1, len(batches), time.time() - t0, rows))
-    if (not stop and not limit and not numbers
+    if (not stop and not limit and not numbers and not since
             and fs.get("done", 0) >= len(batches)):
         fs["finished"] = True
         save_state(st)
@@ -428,13 +435,16 @@ def main():
     pr_limit = 0
     if "--pr-limit" in sys.argv:
         pr_limit = int(sys.argv[sys.argv.index("--pr-limit") + 1])
+    updated_since = None
+    if "--updated-since" in sys.argv:
+        updated_since = sys.argv[sys.argv.index("--updated-since") + 1]
     st = load_state()
     if only in (None, "master"):
         with open(os.path.join(DATA, "master.jsonl"), "a") as out:
             stream_master(st, out, max_pages or None)
     if only in (None, "pr"):
         with open(os.path.join(DATA, "pr_commits.jsonl"), "a") as out:
-            stream_pr(st, out, pr_limit)
+            stream_pr(st, out, pr_limit, updated_since)
     if only in (None, "force"):
         numbers = None
         if "--prs" in sys.argv:
@@ -442,7 +452,7 @@ def main():
                        sys.argv[sys.argv.index("--prs") + 1].split(",")]
         name = "force_smoke.jsonl" if numbers else "force_pushes.jsonl"
         with open(os.path.join(DATA, name), "a") as out:
-            stream_force(st, out, pr_limit, numbers)
+            stream_force(st, out, pr_limit, numbers, updated_since)
     save_state(st)
     log("EXIT: master=%s pr=%s force=%s"
         % (st.get("master", {}).get("done"), st.get("pr", {}).get("finished"),

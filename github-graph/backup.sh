@@ -11,8 +11,15 @@ NAME="github_graph_$STAMP"
 echo "=== backup $NAME $(date) ==="
 /opt/homebrew/bin/clickhouse client --query "BACKUP DATABASE github_graph TO File('$DEST/$NAME')"
 echo "backup done: $DEST/$NAME"
+# only prune if this backup actually completed (F26)
+STATUS=$(/opt/homebrew/bin/clickhouse client --query \
+  "SELECT status FROM system.backups WHERE name LIKE '%$STAMP%' FORMAT TSV" || true)
+if [ "$STATUS" != "BACKUP_CREATED" ]; then
+  echo "backup status '$STATUS' - skipping retention prune"
+  exit 1
+fi
 # retention: keep the last 4 backups
-python3 - <<'PYEOF'
+/opt/homebrew/bin/python3 - <<'PYEOF'
 import glob, shutil
 dirs = sorted(glob.glob("/Users/valerypetrov/workspace/clickhouse-backups/github_graph_*"))
 for d in dirs[:-4]:

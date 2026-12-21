@@ -152,6 +152,17 @@ def extract(nodes, num, out, counters):
                 counters["retrigger"] += 1
 
 
+def ch_prs_updated(since):
+    p = subprocess.run(["clickhouse", "client", "--query",
+                        "SELECT number FROM github_graph.pull_requests "
+                        "FINAL WHERE updated_at >= toDateTime('%s') "
+                        "ORDER BY number" % since],
+                       capture_output=True, text=True, timeout=600)
+    if p.returncode != 0:
+        raise RuntimeError("clickhouse failed: %s" % p.stderr[:200])
+    return [int(x) for x in p.stdout.split()]
+
+
 def main():
     use_cand = "--candidates" in sys.argv
     limit = 0
@@ -160,6 +171,9 @@ def main():
     min_number = 0
     if "--min-number" in sys.argv:
         min_number = int(sys.argv[sys.argv.index("--min-number") + 1])
+    updated_since = None
+    if "--updated-since" in sys.argv:
+        updated_since = sys.argv[sys.argv.index("--updated-since") + 1]
     os.makedirs(DATA, exist_ok=True)
 
     if use_cand:
@@ -167,8 +181,12 @@ def main():
             prs = json.load(f)["all"]
         source = "candidates"
     else:
-        prs = ch_all_prs()
-        source = "all"
+        if updated_since:
+            prs = ch_prs_updated(updated_since)
+            source = "updated"
+        else:
+            prs = ch_all_prs()
+            source = "all"
     if limit:
         prs = prs[:limit]
     if min_number:
@@ -181,8 +199,8 @@ def main():
         with open(state_path) as f:
             st = json.load(f)
         done = st.get("done", 0) if st.get("source") == source else 0
-    if min_number:
-        done = 0  # batch list changed by the --min-number filter
+    if min_number or updated_since:
+        done = 0  # batch list changed by the filter
     batches = [prs[i:i + BATCH] for i in range(0, len(prs), BATCH)]
     log("%d batches, resuming after %d" % (len(batches), done))
 
@@ -218,11 +236,13 @@ def main():
                 extract(nodes, num, out, counters)
         except Exception as e:
             log("batch %d failed: %s" % (bi, e))
-            break
+            sys.exit(1)  # F20: a failed batch must fail the run, not "FINISH"
         out.flush()
         done = bi + 1
-        with open(state_path, "w") as f:
+        tmp = state_path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump({"done": done, "source": source}, f)
+        os.replace(tmp, state_path)
         if bi % 10 == 0 or bi == len(batches) - 1:
             el = time.time() - t0
             log("batch %d/%d (%.0fs elapsed, %.1f batch/s) retrigger=%d "

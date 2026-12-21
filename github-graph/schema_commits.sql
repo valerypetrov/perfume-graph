@@ -7,7 +7,7 @@
 CREATE TABLE IF NOT EXISTS github_graph.commits
 (
     `oid` String,
-    `committed_at` DateTime,
+    `committed_at` DateTime('UTC'),
     `author_name` String,
     `author_email` String,
     `author_login` String,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS github_graph.pr_commits
 (
     `pr_number` Int64,
     `oid` String,
-    `committed_at` DateTime,
+    `committed_at` DateTime('UTC'),
     `author_name` String,
     `author_email` String,
     `author_login` String,
@@ -39,11 +39,11 @@ ORDER BY (pr_number, oid);
 CREATE TABLE IF NOT EXISTS github_graph.pr_force_pushes
 (
     `pr_number` Int64,
-    `pushed_at` DateTime,
+    `pushed_at` DateTime('UTC'),
     `actor` String,
     `before_oid` String,
     `after_oid` String,
-    `after_committed_at` DateTime
+    `after_committed_at` DateTime('UTC')
 )
 ENGINE = ReplacingMergeTree()
 ORDER BY (pr_number, pushed_at, after_oid);

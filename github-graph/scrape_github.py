@@ -46,6 +46,14 @@ QUERIES = {
     "pulls": _QUERY_TMPL % ("%s", "%s", "pullRequests",
                             ",states:[OPEN,CLOSED,MERGED]", _PR_FIELDS),
 }
+# Incremental mode: newest-updated first, stop at the watermark (F5).
+QUERIES_INC = {k: v.replace("field:CREATED_AT,direction:ASC",
+                            "field:UPDATED_AT,direction:DESC")
+               for k, v in QUERIES.items()}
+
+
+class CursorError(RuntimeError):
+    """GraphQL rejected the cursor itself (vs a transient/network error)."""
 
 
 def _sig(signum, frame):
@@ -64,6 +72,8 @@ class Fetcher:
 
     def __init__(self, owner, name):
         self.queries = {k: q % (owner, name) for k, q in QUERIES.items()}
+        self.queries_inc = {k: q % (owner, name)
+                            for k, q in QUERIES_INC.items()}
         self.since_rate_check = 0
 
     def _rate_check(self):
@@ -81,9 +91,10 @@ class Fetcher:
         except (ValueError, KeyError):
             pass
 
-    def connection(self, kind, cursor):
+    def connection(self, kind, cursor, incremental=False):
         """Return (nodes, pageInfo) for one GraphQL page."""
-        payload = json.dumps({"query": self.queries[kind],
+        payload = json.dumps({"query": (self.queries_inc if incremental
+                                        else self.queries)[kind],
                               "variables": {"cursor": cursor}})
         for attempt in range(1, MAX_RETRIES + 1):
             self.since_rate_check += 1
@@ -121,6 +132,8 @@ class Fetcher:
                         % (attempt, MAX_RETRIES, wait))
                     time.sleep(wait)
                     continue
+                if "cursor" in msg.lower():
+                    raise CursorError("graphql cursor error: %s" % msg)
                 raise RuntimeError("graphql errors: %s" % msg)
             if not data or not data.get("repository"):
                 raise RuntimeError("graphql empty data: %s" % json.dumps(resp)[:200])
@@ -199,7 +212,8 @@ def run_stream(kind, fetcher, outdir, state, limit_pages=None):
             break
         try:
             nodes, page_info = fetcher.connection(kind, st.get("cursor"))
-        except RuntimeError as e:
+        except CursorError as e:
+            # only a genuinely bad cursor justifies a full restart (F21)
             if st.get("cursor"):
                 log("%s: cursor problem (%s), restarting stream" % (kind, e))
                 st["cursor"] = None
@@ -209,6 +223,8 @@ def run_stream(kind, fetcher, outdir, state, limit_pages=None):
                 save_state(outdir, state)
                 continue
             raise
+        except RuntimeError:
+            raise  # transient/other failure: exit non-zero, keep state (F20)
         with open(path, "a", encoding="utf-8") as f:
             for n in nodes:
                 f.write(json.dumps(norm(n), ensure_ascii=False) + "\n")
@@ -231,6 +247,31 @@ def run_stream(kind, fetcher, outdir, state, limit_pages=None):
         log("%s: stopped after %d pages, resumable from cursor" % (kind, pages))
 
 
+def run_incremental(kind, fetcher, outdir, watermark, stamp):
+    """Newest-updated-first walk into a delta file; stops at the watermark
+    (ISO string, lexicographic compare works for Zulu timestamps)."""
+    path = os.path.join(outdir, "delta-%s-%s.jsonl" % (kind, stamp))
+    norm = norm_issue if kind == "issues" else norm_pr
+    cursor, written, pages = None, 0, 0
+    while not _stop:
+        nodes, page_info = fetcher.connection(kind, cursor, incremental=True)
+        hit_old = False
+        with open(path, "a", encoding="utf-8") as f:
+            for n in nodes:
+                if watermark and (n.get("updatedAt") or "") < watermark:
+                    hit_old = True
+                    break
+                f.write(json.dumps(norm(n), ensure_ascii=False) + "\n")
+                written += 1
+        pages += 1
+        if hit_old or not page_info.get("hasNextPage"):
+            break
+        cursor = page_info.get("endCursor")
+    log("%s incremental: %d pages, %d rows -> %s (watermark=%s)"
+        % (kind, pages, written, os.path.basename(path), watermark or "none"))
+    return written
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default="ClickHouse/ClickHouse")
@@ -238,6 +279,8 @@ def main():
     ap.add_argument("--streams", default="issues,pulls")
     ap.add_argument("--limit-pages", type=int, default=None,
                     help="max pages per stream (smoke test)")
+    ap.add_argument("--incremental", action="store_true",
+                    help="UPDATED_AT DESC walk into delta files, stop at watermark")
     args = ap.parse_args()
 
     signal.signal(signal.SIGTERM, _sig)
@@ -250,7 +293,18 @@ def main():
     state = load_state(args.outdir)
     log("scrape start repo=%s outdir=%s state=%s"
         % (args.repo, args.outdir, json.dumps(state)))
-    for kind in [s.strip() for s in args.streams.split(",") if s.strip()]:
+    kinds = [s.strip() for s in args.streams.split(",") if s.strip()]
+    if args.incremental:
+        run_start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        stamp = run_start[:10] + "-" + run_start[11:19].replace(":", "")
+        watermark = state.get("incremental_watermark")
+        for kind in kinds:
+            run_incremental(kind, fetcher, args.outdir, watermark, stamp)
+        state["incremental_watermark"] = run_start
+        save_state(args.outdir, state)
+        log("incremental done, watermark=%s" % run_start)
+        return 0
+    for kind in kinds:
         run_stream(kind, fetcher, args.outdir, state, args.limit_pages)
     log("scrape exit (stop=%s)" % _stop)
     return 0
