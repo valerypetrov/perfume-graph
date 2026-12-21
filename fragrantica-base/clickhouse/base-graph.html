@@ -4161,6 +4161,7 @@ async function expandNode(id, btn){
     alpha = Math.max(alpha, 0.6);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
     btn.textContent = `✓ +${added} nodes · +${ed} edges (of ${d.total} neighbors)`;
+    btn.disabled = false;   // success must re-enable: a stuck disabled button reads as a dead click
     // No camera fit on expand (user, 2026-12, twice): the zoom slam WAS the
     // complaint — satellites seat around the selected node, camera stays put.
     if(state.selected === id){                          // refresh "smells like" with the new edges
