@@ -186,8 +186,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dtitle{flex:1;min-width:0;padding-right:150px}   /* review-7: long names touched ☆ ⚖ × at 1440 */
 .dbrand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .dname{font-size:24px;font-weight:700;line-height:1.15;margin:2px 0 6px}
-.dbadges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.badge{font-size:11.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);display:flex;align-items:center;gap:5px}
+.dbadges{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:8px}
+.dbadges::-webkit-scrollbar{display:none}
+.badge{font-size:11.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);display:flex;align-items:center;gap:5px;flex:0 0 auto;white-space:nowrap}
 .drate{font-size:15px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .drate .big{font-size:26px;font-weight:700;color:var(--star)}
 .dsec{margin-top:18px}
