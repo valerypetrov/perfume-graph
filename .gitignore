@@ -3,15 +3,6 @@
 !/.gitignore
 !/README.md
 !/fragrantica-base/
-!/github-graph/
-# github-graph: code only - scraped data (600+ MB of JSONL) stays local
-/github-graph/data/
-/github-graph/data_ci/
-/github-graph/data_commits/
-/github-graph/data_actions/
-/github-graph/data-rest-partial/
-/github-graph/data-test/
-/github-graph/__pycache__/
 # collected comment data (grows large) - local only, not tracked
 /fragrantica-base/comments/comments.jsonl
 /fragrantica-base/comments/*.parquet
