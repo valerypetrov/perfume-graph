@@ -3493,9 +3493,9 @@ async function expandNode(id, btn){
   if(btn.disabled) return;
   btn.disabled = true; btn.textContent = '⋯ fetching neighbors…';
   try{
-    const d = await (await fetch('/api/neighbors?id=' + id)).json();
+    let d = await (await fetch('/api/neighbors?id=' + id)).json();
     const cx = nodeById[id];
-    if(!cx){ btn.textContent = 'node gone'; return; }
+    if(!cx){ btn.textContent = 'node gone'; btn.disabled = false; return; }
     if(!d.nodes || !d.nodes.length){
       /* no community edges: build the neighbourhood from ClickHouse
          composition similarity instead of showing an empty graph */
@@ -3505,10 +3505,11 @@ async function expandNode(id, btn){
           d = { nodes: eg.nodes.filter(n => n.id !== id).map(n =>
                   [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
                    [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
-                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0]) };
+                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0]),
+                total: eg.nodes.length - 1 };
         }
       }catch(e2){}
-      if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
+      if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; btn.disabled = false; return; }
     }
     const ekey = e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a;
     /* Claude review P2 #12: initGraph rebuilds `edges` but adj keeps the
