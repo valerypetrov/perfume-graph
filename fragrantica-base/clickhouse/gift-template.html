@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gift finder — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
+--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116}
+body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
+a{color:var(--accent)}
+.topnav{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px;padding:10px 18px;
+background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.tn-brand{font-weight:700;text-decoration:none;color:var(--text);font-size:16px}
+.tn-links{display:flex;gap:6px;flex-wrap:wrap}
+.tn-link{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:8px;font-size:13.5px}
+.tn-link:hover{color:var(--text)}
+.tn-link.on{color:var(--text);background:var(--panel2)}
+.tn-right{margin-left:auto;display:flex;gap:8px}
+.tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 11px;cursor:pointer}
+header{max-width:1060px;margin:0 auto;padding:22px 20px 6px}
+header h1{font-size:21px;margin:0}
+header .sub{color:var(--muted);font-size:13px;margin-top:4px}
+main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-top:14px}
+.card h2{font-size:14px;margin:0 0 4px}
+.hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+input,select{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:8px 11px;font-size:13.5px}
+button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.08)}
+.pickbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer}
+.pickbtn:hover{border-color:var(--accent);color:var(--accent)}
+.wchip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:3px 10px;margin:2px 3px 2px 0;font-size:12.5px}
+.wchip button{border:none;background:none;color:var(--muted);padding:0;margin-left:5px;cursor:pointer}
+.sugwrap{position:relative}
+.sugdrop{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:none}
+.sugdrop.open{display:block}
+.sugdrop .it{display:flex;justify-content:space-between;gap:10px;padding:7px 11px;cursor:pointer;font-size:13px}
+.sugdrop .it:hover,.sugdrop .it.hov{background:var(--panel2)}
+.sugdrop .cnt{color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:7px 8px;border-bottom:1px solid var(--border)}
+</style>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
+</head>
+<body>
+<nav class="topnav">
+  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <div class="tn-links">
+    <a class="tn-link" href="/">Graph</a>
+    <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/timeline">Timeline</a>
+    <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/playground">Playground</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
+    <a class="tn-link" href="/compare">Compare</a>
+    <a class="tn-link on" href="/gift">Gift</a>
+  </div>
+  <div class="tn-right">
+    <button class="tn-btn" id="navBack" title="Go back">← Back</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
+  </div>
+</nav>
+<header>
+  <h1>🎁 Gift finder</h1>
+  <div class="sub">pick perfumes the recipient already likes (up to 5), then get crowd-pleaser picks with strong ratings. Budget uses the community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0 (low score = expensive).</div>
+</header>
+<main>
+  <div class="card">
+    <h2>What do they already like?</h2>
+    <div class="hint">optional — results work with no seeds too (top-rated crowd-pleasers)</div>
+    <div class="sugwrap" style="max-width:420px">
+      <input id="seedQ" type="text" placeholder="e.g. Sauvage, Baccarat Rouge…" autocomplete="off" style="width:100%">
+      <div class="sugdrop" id="seedDrop"></div>
+    </div>
+    <div id="seedChips" style="margin-top:10px"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center">
+      <label>Gender <select id="giftGender"><option value="">any</option><option value="female">female</option><option value="male">male</option><option value="unisex">unisex</option></select></label>
+      <label>Budget <select id="giftBudget"><option value="">any</option><option value="luxury">luxury</option><option value="mid">mid</option><option value="budget">budget</option></select></label>
+      <button id="giftGo">Find gifts</button>
+    </div>
+  </div>
+  <div class="card" id="giftCard" style="display:none">
+    <h2>Safe picks</h2>
+    <div id="giftBody"></div>
+  </div>
+</main>
+<script>
+(function(){
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function applyTheme(t, save){ document.body.classList.toggle('light', t === 'light');
+    if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} } }
+  $('navBack').addEventListener('click', function(){ history.back(); });
+  $('themeBtn').addEventListener('click', function(){
+    var t = document.body.classList.contains('light') ? 'dark' : 'light';
+    applyTheme(t, true); $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+  });
+  if(document.body.classList.contains('light')) $('themeBtn').textContent = '☾';
+
+  var seeds = [];
+  function renderSeeds(){
+    $('seedChips').innerHTML = seeds.map(function(s){
+      return '<span class="wchip">' + esc(s.brand) + ' — ' + esc(s.name) +
+        '<button type="button" data-unseed="' + s.id + '" title="remove">×</button></span>';
+    }).join('');
+    $('seedChips').querySelectorAll('[data-unseed]').forEach(function(b){
+      b.addEventListener('click', function(){
+        seeds = seeds.filter(function(s){ return String(s.id) !== b.dataset.unseed; });
+        renderSeeds();
+      });
+    });
+  }
+  var seedTimer = null;
+  $('seedQ').addEventListener('input', function(){
+    var q = $('seedQ').value.trim();
+    clearTimeout(seedTimer);
+    if(q.length < 2){ $('seedDrop').classList.remove('open'); return; }
+    seedTimer = setTimeout(function(){
+      fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8')
+        .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+          var list = (d && d.rows) || [];
+          $('seedDrop').innerHTML = list.slice(0, 8).map(function(it){
+            return '<div class="it" data-id="' + it.id + '" data-brand="' + esc(it.brand) +
+              '" data-name="' + esc(it.name) + '"><span>' + esc(it.brand) + ' — ' + esc(it.name) +
+              '</span><span class="cnt">★ ' + (+it.rating).toFixed(2) + '</span></div>';
+          }).join('') || '<div class="it"><span style="color:var(--muted)">no matches</span></div>';
+          $('seedDrop').classList.add('open');
+          $('seedDrop').querySelectorAll('.it[data-id]').forEach(function(el){
+            el.addEventListener('click', function(){
+              var id = +el.dataset.id;
+              if(!seeds.some(function(s){ return s.id === id; }) && seeds.length < 5){
+                seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
+              }
+              $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
+            });
+          });
+        }).catch(function(){});
+    }, 200);
+  });
+  document.addEventListener('click', function(e){
+    if(!e.target.closest('.sugwrap')) $('seedDrop').classList.remove('open');
+  });
+  $('giftGo').addEventListener('click', function(){
+    var p = new URLSearchParams();
+    if(seeds.length) p.set('ids', seeds.map(function(s){ return s.id; }).join(','));
+    if($('giftGender').value) p.set('gender', $('giftGender').value);
+    if($('giftBudget').value) p.set('budget', $('giftBudget').value);
+    $('giftCard').style.display = 'block';
+    $('giftBody').innerHTML = '<span style="color:var(--muted)">loading…</span>';
+    fetch('/api/gift?' + p.toString()).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
+        $('giftBody').innerHTML = (d.rows || []).length
+          ? '<table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
+            d.rows.map(function(r){
+              return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a></td>' +
+                '<td>' + (r.year || '–') + '</td><td>★ ' + (+r.rating).toFixed(2) + '</td><td>' + r.votes.toLocaleString() + '</td>' +
+                '<td>' + r.accord_match + '</td><td>' + (r.pv != null ? (+r.pv).toFixed(2) : '–') + '</td></tr>';
+            }).join('') + '</tbody></table>'
+          : '<span style="color:var(--muted)">No picks for this combination — widen the budget or gender.</span>';
+      }).catch(function(){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; });
+  });
+})();
+</script>
+</body>
+</html>

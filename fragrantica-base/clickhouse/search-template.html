@@ -340,6 +340,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <a class="tn-link" href="/playground">Playground</a>
     <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/compare">Compare</a>
+    <a class="tn-link" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -412,6 +413,13 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="xnotes"><div class="fhead">No notes<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <button type="button" class="chip" data-allergen="Oakmoss" title="Exclude oakmoss">🌿 oakmoss-free</button>
+        <button type="button" class="chip" data-allergen="Tonka Bean" title="Exclude tonka bean">tonka-free</button>
+        <button type="button" class="chip" data-allergen="Lavender" title="Exclude lavender">lavender-free</button>
+        <button type="button" class="chip" data-allergen="Coumarin" title="Exclude coumarin">coumarin-free</button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">Presets exclude the named note only — full formulas are not listed. Not medical advice.</div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="xaccords"><div class="fhead">No accords<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" placeholder="Exclude accords…" autocomplete="off"><div class="sugdrop"></div></div>
@@ -1203,12 +1211,15 @@ function makeFacet(kind, stateKey){
   });
   document.addEventListener('click', e => { if(!sec.contains(e.target)) closeDrop(); });
   renderChips();
-  return { refresh: renderChips };
+  return { refresh: renderChips, add };
 }
 const facetApis = {};
 for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers'],
                           ['xnotes','xnotes'], ['xaccords','xaccords']])
   facetApis[kind] = makeFacet(kind, key);
+document.querySelectorAll('[data-allergen]').forEach(b => b.addEventListener('click', () => {
+  if(facetApis.xnotes && facetApis.xnotes.add) facetApis.xnotes.add(b.dataset.allergen);
+}));
 
 /* ---------- plain inputs ---------- */
 $('q').addEventListener('input', () => {
@@ -1473,6 +1484,11 @@ function simCard(s, base, basePv, baseId){
       (basePv != null && pvTier(s.pv) && pvTier(basePv) && pvTier(s.pv) !== pvTier(basePv)
         ? '<b style="color:var(--accent)">' + pvTier(basePv) + ' → ' + pvTier(s.pv) + '</b>'
         : pvTier(s.pv)) + '</span>' : '') + '</div>' +
+    (s.d_long != null || s.d_sill != null ? '<span style="color:var(--muted)" title="performance vs the original (community averages)">· ⏱ ' +
+      (s.d_long != null ? (s.d_long > 0 ? '+' : '') + (+s.d_long).toFixed(2) : '—') + ' long · ' +
+      (s.d_sill != null ? (s.d_sill > 0 ? '+' : '') + (+s.d_sill).toFixed(2) : '—') + ' sillage</span>' : '') +
+    (s.sn != null ? '<span style="color:var(--muted)" title="shared with this perfume">· ' + s.sn + ' shared notes' +
+      (s.sa != null ? ' · ' + s.sa + ' accords' : '') + '</span>' : '') +
     (s.hint ? '<div class="hint">' + esc(s.hint) + '</div>' : '') +
     (baseId != null && s.id != null && String(s.id) !== String(baseId) ?
       '<div class="scWhy"><a href="#" data-pair="' + baseId + ',' + s.id +
@@ -1490,6 +1506,55 @@ let pushedDetail = 0;
    deepLinkBase remembers it, closeDetail arms noReopen so the hashchange
    handler swaps that entry for the filter view instead of reopening it */
 let deepLinkBase = null, noReopen = null, noReopenTo = '';
+var _detGen = 0;
+function loadDetailExtras(pid, drift){
+  const gen = ++_detGen;
+  const show = (boxId, html) => { const box = $(boxId); if(box && gen === _detGen){ box.parentElement.style.display = 'block'; box.innerHTML = html; } };
+  if(drift && (drift.ready || drift.reformulation_mentions > 0)){
+    show('driftBox', (drift.ready
+      ? '<span>rating ' + (drift.rating_delta >= 0 ? '+' : '') + drift.rating_delta + ' (' + esc(drift.from) + ' → ' + esc(drift.to) + ') · want ' + (drift.want_delta >= 0 ? '+' : '') + drift.want_delta + '</span>'
+      : '') + (drift.reformulation_mentions
+      ? '<span style="color:var(--muted)"> · ' + drift.reformulation_mentions + ' review(s) mention reformulation / new batch</span>' : ''));
+  }
+  fetch('/api/flankers?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
+    show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a heuristic grouping.</div>' +
+      '<div class="dsim">' + d.rows.map(s =>
+        '<div class="sc"><div class="br">' + esc(s.name) + '</div><div class="nm">' + (s.year || '') + '</div>' +
+        '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · ⏱ ' + (s.lo != null ? (+s.lo).toFixed(2) : '—') + ' · 🌊 ' + (s.si != null ? (+s.si).toFixed(2) : '—') + '</div></div>').join('') + '</div>');
+  }).catch(() => {});
+  fetch('/api/replacements?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
+    show('repBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Strongest “smells like” links — reviewers calling a candidate discontinued are flagged.</div>' +
+      '<div class="dsim">' + d.rows.map(s =>
+        '<div class="sc"><div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
+        '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · ▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') +
+        (s.disc_mentions ? ' · ⚠ ' + s.disc_mentions + ' discontinued mention(s)' : '') + '</div></div>').join('') + '</div>');
+  }).catch(() => {});
+  fetch('/api/perf_by_lang?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d || !d.langs || !d.langs.length) return;
+    show('langBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Per-reviewer longevity/sillage votes, grouped by review language (a weak regional proxy).</div>' +
+      d.langs.map(l => '<div style="display:flex;gap:10px;font-size:12.5px;padding:2px 0"><b style="width:32px">' + esc(l.lang) + '</b><span style="color:var(--muted)">n=' + l.n + '</span><span>⏱ ' + l.longevity + '</span><span>🌊 ' + l.sillage + '</span></div>').join(''));
+  }).catch(() => {});
+  fetch('/api/note_trust?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d || !d.notes || !d.notes.length) return;
+    show('ntBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">How often reviewers mention each listed note (community pyramids are unverified).</div>' +
+      d.notes.map(n => '<span class="chip" title="' + n.mentions + ' review mention(s)">' + esc(n.note) + ' · ' + n.mentions + '</span>').join(' '));
+  }).catch(() => {});
+  const loadReviews = q => fetch('/api/reviews?id=' + pid + '&limit=20' + (q ? '&q=' + encodeURIComponent(q) : ''))
+    .then(r => r.ok ? r.json() : null).then(d => {
+      if(gen !== _detGen || !d) return;
+      const tot = $('revTot'); if(tot) tot.textContent = d.total ? d.total.toLocaleString() + ' reviews' : '';
+      show('revBox', (d.reviews || []).map(rv =>
+        '<div style="border-top:1px solid var(--border);padding:8px 0"><div style="font-size:12px;color:var(--muted)">' +
+        esc(rv.author || 'anonymous') + ' · ' + esc(rv.date || '') + (rv.rating ? ' · ★' + rv.rating : '') + '</div>' +
+        '<div style="font-size:13px;line-height:1.45;margin-top:2px">' + esc(rv.text) + '</div></div>').join('') ||
+        '<div style="color:var(--muted);font-size:12.5px">No reviews yet.</div>');
+    }).catch(() => {});
+  loadReviews('');
+  const go = $('revGo');
+  if(go) go.onclick = () => loadReviews(($('revQ') || {}).value || '');
+}
 function openDetail(id, isBack){
   const ov = $('overlay');
   const nav = hashNav; hashNav = false;
@@ -1638,6 +1703,12 @@ function renderDetail(d){
         '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
       '</div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
+    '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
+    '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
+    '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
+    '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
+    '<div class="dsec" id="langSec" style="display:none"><h3>Performance by reviewer language</h3><div id="langBox"></div></div>' +
+    '<div class="dsec" id="ntSec" style="display:none"><h3>Pyramid notes mentioned by reviewers</h3><div id="ntBox"></div></div>' +
     '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
@@ -1645,6 +1716,7 @@ function renderDetail(d){
   fixLoadedImgs($('detail'));
   $('dClose').onclick = closeDetail;
   focusEl($('dClose')); /* review-3 a11y: move focus into the dialog on open */
+  loadDetailExtras(p.id, d.drift);
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   $('dShare').onclick = () => {
     const u = location.origin + location.pathname + '#/?p=' + p.id;
@@ -2314,7 +2386,9 @@ function wearDayNow(){ const h = new Date().getHours(); return (h >= 20 || h < 6
 function closeWear(){ restoreFocus(); const ov = $('wearOv'); if(ov) ov.style.display = 'none'; }
 // Review feature: occasion picker — the Wear-today overlay grows tabs
 // (Wear today / Office / Date night / Gym); each tab is one cached fetch.
-const WEAR_TABS = [['today', '☀ Wear today'], ['office', '💼 Office'], ['date', '💕 Date night'], ['gym', '🏃 Gym']];
+const WEAR_TABS = [['today', '☀ Wear today'], ['office', '💼 Office'], ['date', '💕 Date night'], ['gym', '🏃 Gym'],
+  ['wedding', '💍 Wedding'], ['travel', '✈ Travel'], ['holiday', '🎄 Holiday'], ['school', '🎓 School'],
+  ['summer', '🌴 Summer'], ['compliment', '✨ Compliment-getter']];
 function openWear(mode){
   mode = mode || 'today';
   saveFocus();
@@ -2350,13 +2424,14 @@ function wearBindRows(){
    today/occasion bodies share #wBody, so a slow response from an older tab
    used to overwrite the current one (Gym stayed selected while the Office
    heading and its picks rendered) */
-var _wearReq = 0, _wearCtl = null;
+var _wearReq = 0, _wearCtl = null, _wearTemp = null;
 function wearTodayBody(){
   const myReq = ++_wearReq;
   if(_wearCtl){ try{ _wearCtl.abort(); }catch(e){} }
   _wearCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const cp = new URLSearchParams();
-  cp.set('season', $('wearSeason').value);
+  if(_wearTemp != null) cp.set('temp', _wearTemp);
+  else cp.set('season', $('wearSeason').value);
   cp.set('daypart', $('wearDay').value);
   if(F.genders.length) cp.set('genders', F.genders.join(','));
   if(F.dirs.length) cp.set('dirs', F.dirs.join(','));
@@ -2368,7 +2443,8 @@ function wearTodayBody(){
     const s = $('wearSeason').value, d = $('wearDay').value;
     const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
     $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
-      esc(s) + ' · ' + esc(d) + filt + '</span></div>' +
+      esc(s) + ' · ' + esc(d) + filt + '</span>' +
+      '<label style="margin-left:12px;font-size:12.5px;color:var(--muted)">🌡 <input type="range" id="wearTemp" min="-10" max="35" value="20" style="width:110px;vertical-align:middle"> <span id="wearTempV">20°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
@@ -2377,6 +2453,9 @@ function wearTodayBody(){
             '<span class="v">' + esc(s) + ' ▲' + fmt(p.sv) + ' · ' + esc(d) + ' ▲' + fmt(p.dv) + '</span></div>' +
         '</div>').join('')
         : '<div style="color:var(--muted);padding:12px 4px">No fragrances with enough ' + esc(s) + ' votes.</div>');
+    const _wt = $('wearTemp');
+    if(_wt){ _wt.oninput = () => { $('wearTempV').textContent = _wt.value + '°'; };
+      $('wearTempGo').onclick = () => { _wearTemp = +_wt.value; wearTodayBody(); }; }
     wearBindRows();
   }).catch(() => {
     if(myReq !== _wearReq) return;   // review-8 P1: stale failure

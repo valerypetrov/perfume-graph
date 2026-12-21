@@ -106,6 +106,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <a class="tn-link" href="/playground">Playground</a>
     <a class="tn-link on" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/compare">Compare</a>
+    <a class="tn-link" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -176,6 +177,28 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <h2>Smells-like feed</h2>
     <div class="hint">cross-brand dupes and close relations of your watchlist items — new flankers show up here as the community links them</div>
     <div id="feedChips"></div>
+  </div>
+  <div class="card" id="dnaCard" style="display:none">
+    <h2>🧬 Scent DNA</h2>
+    <div class="hint">notes and accords weighted by your stars</div>
+    <div id="dnaBody"></div>
+  </div>
+  <div class="card" id="gapsCard" style="display:none">
+    <h2>🕳 What your shelf is missing</h2>
+    <div id="gapsBody"></div>
+  </div>
+  <div class="card" id="layerCard" style="display:none">
+    <h2>🧪 Layer on my shelf</h2>
+    <div id="layerBody"></div>
+  </div>
+  <div class="card" id="discCard" style="display:none">
+    <h2>🎁 Discovery set — 5 samples to try</h2>
+    <div id="discBody"></div>
+  </div>
+  <div class="card" id="wearLogCard" style="display:none">
+    <h2>📔 Wear log</h2>
+    <div class="hint">wears, last worn, ml left and cost per wear — stored in this browser only</div>
+    <div id="wearLogBody"></div>
   </div>
 </main>
 <script>
@@ -318,6 +341,84 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     // feed: cross-brand smells-like of the first 10 items
     buildFeed(list.slice(0, 10));
     fillSparks(list);
+    renderShelfExtras(list);
+    renderWearLog(list);
+  }
+
+  function renderShelfExtras(list){
+    var cards = ['dnaCard', 'gapsCard', 'layerCard', 'discCard'];
+    if(!list.length){ cards.forEach(function(id){ $(id).style.display = 'none'; }); return; }
+    var ids = list.map(function(it){ return it.id; }).join(',');
+    var stars = list.filter(function(it){ return it.stars; }).map(function(it){ return it.id + ':' + it.stars; }).join(',');
+    cards.forEach(function(id){ $(id).style.display = 'block'; });
+    fetch('/api/shelf_dna?ids=' + encodeURIComponent(ids) + (stars ? '&stars=' + encodeURIComponent(stars) : ''))
+      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        if(!d) return;
+        $('dnaBody').innerHTML =
+          '<div style="margin-bottom:6px"><b>Top notes</b> ' + (d.top_notes || []).map(function(n){ return '<span class="wchip">' + esc(n.note) + ' · ' + n.weight + '</span>'; }).join(' ') + '</div>' +
+          '<div style="margin-bottom:6px"><b>Accords</b> ' + (d.top_accords || []).map(function(a){ return '<span class="wchip">' + esc(a.accord) + ' · ' + a.weight + '</span>'; }).join(' ') + '</div>' +
+          '<div style="color:var(--muted);font-size:12.5px">decades: ' + Object.keys(d.decades || {}).map(function(k){ return k + ' ×' + d.decades[k]; }).join(' · ') +
+          (d.low_notes && d.low_notes.length ? ' · you rate ≤2★: ' + d.low_notes.slice(0, 6).map(esc).join(', ') : '') + '</div>';
+      }).catch(function(){});
+    fetch('/api/shelf_gaps?ids=' + encodeURIComponent(ids))
+      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        if(!d) return;
+        $('gapsBody').innerHTML =
+          '<div style="margin-bottom:6px">' + (d.checklist || []).map(function(c){ return '<span class="wchip" style="' + (c.have ? '' : 'opacity:.55') + '">' + (c.have ? '✓ ' : '○ ') + esc(c.note) + '</span>'; }).join(' ') + '</div>' +
+          '<div style="font-size:12.5px;color:var(--muted)">missing families: ' + (d.families_missing || []).map(esc).join(', ') + '</div>' +
+          Object.keys(d.suggestions || {}).map(function(f){
+            return '<div style="margin-top:8px"><b>' + esc(f) + '</b> — ' + d.suggestions[f].map(function(s){
+              return '<a href="/search#/p/' + s.id + '">' + esc(s.brand) + ' — ' + esc(s.name) + '</a> ★' + (+s.rating).toFixed(2);
+            }).join(' · ') + '</div>';
+          }).join('');
+      }).catch(function(){});
+    fetch('/api/shelf_layer?ids=' + encodeURIComponent(ids))
+      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        if(!d) return;
+        $('layerBody').innerHTML = (d.pairs || []).map(function(p){
+          return '<div style="padding:3px 0;font-size:13px"><a href="/search#/p/' + p.a.id + '">' + esc(p.a.name) + '</a> + <a href="/search#/p/' + p.b.id + '">' + esc(p.b.name) + '</a> <span style="color:var(--muted)">(' + esc(p.hint) + ')</span></div>';
+        }).join('') || '<span style="color:var(--muted)">no complementary pairs yet</span>';
+      }).catch(function(){});
+    fetch('/api/discovery_set?ids=' + encodeURIComponent(ids))
+      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        if(!d) return;
+        $('discBody').innerHTML = (d.picks || []).map(function(p){
+          return '<span class="wchip"><a href="/search#/p/' + p.id + '">' + esc(p.brand) + ' — ' + esc(p.name) + '</a> ★' + (+p.rating).toFixed(2) + '</span>';
+        }).join(' ');
+      }).catch(function(){});
+  }
+
+  var WKEY = 'pgWearLog';
+  function wLoad(){ try{ return JSON.parse(localStorage.getItem(WKEY) || '{}'); }catch(e){ return {}; } }
+  function wSave(v){ try{ localStorage.setItem(WKEY, JSON.stringify(v)); }catch(e){} }
+  function renderWearLog(list){
+    var card = $('wearLogCard');
+    if(!list.length){ card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    var log = wLoad();
+    $('wearLogBody').innerHTML = list.map(function(it){
+      var w = log[it.id] || {};
+      var cpw = (w.cost && w.wears) ? ' · ' + (w.cost / w.wears).toFixed(2) + '/wear' : '';
+      return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0;flex-wrap:wrap">' +
+        '<span style="flex:1;min-width:160px"><a href="/search#/p/' + it.id + '">' + esc(it.name) + '</a> ' +
+        '<span style="color:var(--muted);font-size:12px">' + (w.wears || 0) + ' wears' + (w.last ? ' · last ' + esc(w.last) : '') + cpw + '</span></span>' +
+        '<button type="button" class="pickbtn" data-wear="' + it.id + '">+ wear</button>' +
+        '<label style="font-size:12px;color:var(--muted)">ml left <input type="number" min="0" step="1" value="' + (w.ml || '') + '" data-wml="' + it.id + '" style="width:56px"></label>' +
+        '<label style="font-size:12px;color:var(--muted)">price <input type="number" min="0" step="1" value="' + (w.cost || '') + '" data-wcost="' + it.id + '" style="width:56px"></label></div>';
+    }).join('');
+    $('wearLogBody').querySelectorAll('[data-wear]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var log = wLoad(), id = b.dataset.wear;
+        log[id] = log[id] || {}; log[id].wears = (log[id].wears || 0) + 1;
+        log[id].last = new Date().toISOString().slice(0, 10); wSave(log); renderWearLog(load());
+      });
+    });
+    $('wearLogBody').querySelectorAll('[data-wml]').forEach(function(inp){
+      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wml] = log[inp.dataset.wml] || {}; log[inp.dataset.wml].ml = +inp.value || 0; wSave(log); });
+    });
+    $('wearLogBody').querySelectorAll('[data-wcost]').forEach(function(inp){
+      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wcost] = log[inp.dataset.wcost] || {}; log[inp.dataset.wcost].cost = +inp.value || 0; wSave(log); renderWearLog(load()); });
+    });
   }
 
   /* feature #12: snapshot-history sparklines per row — one batched fetch for

@@ -102,6 +102,7 @@ PLAYGROUND_TPL = os.path.join(BASE, 'playground-template.html')
 NOTE_TPL = os.path.join(BASE, 'note-template.html')
 COMPARE_TPL = os.path.join(BASE, 'compare-template.html')
 WATCH_TPL = os.path.join(BASE, 'watchlist-template.html')
+GIFT_TPL = os.path.join(BASE, 'gift-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 # review-4 F1/F9: hard staleness cap — with the snapshot tag unchanged, a
 # manual CH surgery must not keep aggregates/force-page stale forever;
@@ -195,6 +196,39 @@ def ch(sql):
                 raise RuntimeError('CH transport error: %s' % e)
             conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=300)
             _ch_local.conn = conn
+
+
+_chc_local = threading.local()
+
+
+def ch_comments(sql):
+    """Query the fragrantica_comments DB (reviews) over HTTP as the api user.
+    Same keep-alive pattern as ch(); separate database, separate connection."""
+    conn = getattr(_chc_local, 'conn', None)
+    if conn is None:
+        conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=120)
+        _chc_local.conn = conn
+    qs = '/?database=fragrantica_comments&default_format=JSONEachRow'
+    hdrs = _api_headers() or {}
+    for attempt in (0, 1):
+        try:
+            conn.request('POST', qs, body=sql.encode('utf-8'), headers=hdrs)
+            r = conn.getresponse()
+            out = r.read().decode('utf-8', 'replace')
+            if r.status != 200:
+                raise RuntimeError('CH error: ' + out[:1500])
+            return [json.loads(l) for l in out.splitlines() if l.strip()]
+        except (http.client.HTTPException, OSError) as e:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            _chc_local.conn = None
+            if attempt:
+                raise RuntimeError('CH transport error: %s' % e)
+            conn = http.client.HTTPConnection('127.0.0.1', 8123, timeout=120)
+            _chc_local.conn = conn
+    raise RuntimeError('CH transport error')
 
 
 # ---- SQL playground: two hard walls ----------------------------------------
@@ -2224,6 +2258,33 @@ def content_similar(pid, topk=6):
     return rows
 
 
+def _shared_counts(pid, ids):
+    """F5: shared note/accord counts between the anchor and each neighbour id
+    (why-similar evidence). One batch query for the anchor + neighbours."""
+    if not ids:
+        return {}
+    ids = [int(i) for i in ids]
+    qids = list(dict.fromkeys([int(pid)] + ids))  # anchor must be fetched too
+    rows = ch(f"SELECT id, top_notes, middle_notes, base_notes, accords "
+              f"FROM fragrances WHERE id IN ({','.join(map(str, qids))})")
+    m = {r['id']: r for r in rows}
+    a = m.get(pid)
+    if not a:
+        return {}
+    an = set(a.get('top_notes') or []) | set(a.get('middle_notes') or []) \
+        | set(a.get('base_notes') or [])
+    aa = set(a.get('accords') or [])
+    out = {}
+    for i in ids:
+        if i == pid or i not in m:
+            continue
+        r = m[i]
+        nn = set(r.get('top_notes') or []) | set(r.get('middle_notes') or []) \
+            | set(r.get('base_notes') or [])
+        out[i] = {'sn': len(nn & an), 'sa': len(set(r.get('accords') or []) & aa)}
+    return out
+
+
 def build_perfume(pid):
     rows = ch(f"SELECT {DETAIL_COLS} FROM fragrances WHERE id = {pid}")
     if not rows:
@@ -2243,9 +2304,15 @@ def build_perfume(pid):
         # review-3: also_liked edges carry no votes — rank those by the
         # neighbour's rating instead of leaving them in id order
         rows.sort(key=lambda r: (-_wilson(r['up'], r['down']), -(r['up'] + r['down']), -(r['rating'] or 0)))
-        for r in rows[:15]:
+        top = rows[:15]
+        for r in top:
             r['v'] = r['up'] + r['down']
-        return rows[:15]
+        # F5: why-similar evidence — shared notes / accords vs the anchor
+        for i, sc in _shared_counts(pid, [r['id'] for r in top]).items():
+            for r in top:
+                if r['id'] == i:
+                    r.update(sc)
+        return top
 
     def opinions(kind):
         return ch(f"SELECT text AS t, up_votes AS u, down_votes AS d FROM perfume_opinions"
@@ -2259,7 +2326,8 @@ def build_perfume(pid):
         # brand, similar rating, and a real price-value margin (>= 0.3).
         rows = ch(f"""
             SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
-                   f.price_value_avg AS pv, s.ud.1 AS up, s.ud.2 AS down,
+                   f.price_value_avg AS pv, f.longevity_avg AS lo, f.sillage_avg AS si,
+                   s.ud.1 AS up, s.ud.2 AS down,
                    s.ud.1 + s.ud.2 AS v
             FROM (SELECT oid, max_by((up_votes, down_votes),
                                     (up_votes, -down_votes, d)) AS ud
@@ -2285,6 +2353,19 @@ def build_perfume(pid):
         # above de-doubles the votes (both edge directions were summed).
         for r in rows:
             r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
+        # F4: performance delta vs the original (longevity / sillage)
+        orig = ch(f"SELECT longevity_avg, sillage_avg FROM fragrances WHERE id = {pid}")
+        if orig:
+            olo, osi = orig[0].get('longevity_avg'), orig[0].get('sillage_avg')
+            for r in rows:
+                r['d_long'] = (round(r['lo'] - olo, 2)
+                               if r.get('lo') is not None and olo is not None else None)
+                r['d_sill'] = (round(r['si'] - osi, 2)
+                               if r.get('si') is not None and osi is not None else None)
+        for i, sc in _shared_counts(pid, [r['id'] for r in rows]).items():
+            for r in rows:
+                if r['id'] == i:
+                    r.update(sc)
         rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0)
                                  * math.log1p((r['up'] or 0) + (r['down'] or 0)),
                                  -(r['pv'] or 0), r['id']))
@@ -2326,10 +2407,37 @@ def build_perfume(pid):
     # similarity. also_liked edges carry no votes, so they don't block it
     # (41,607 perfumes qualify; 11,990 of those also show also-liked)
     cl = content_similar(pid) if not rem else []
+    # F14: rating drift across snapshots + reformulation mentions in reviews.
+    # Both are best-effort: a comments/snapshot outage must not break the
+    # dossier (the <2-snapshot case just reports ready=False).
+    drift = {'ready': False, 'reformulation_mentions': 0}
+    try:
+        snaps = ch(f"SELECT snapshot_date, rating_avg, want FROM "
+                   f"fragrance_snapshots WHERE id = {int(pid)} "
+                   f"ORDER BY snapshot_date")
+        if len(snaps) >= 2 and snaps[0].get('rating_avg') is not None \
+                and snaps[-1].get('rating_avg') is not None:
+            drift = {'ready': True,
+                     'from': str(snaps[0]['snapshot_date']),
+                     'to': str(snaps[-1]['snapshot_date']),
+                     'rating_delta': round(snaps[-1]['rating_avg']
+                                           - snaps[0]['rating_avg'], 2),
+                     'want_delta': (snaps[-1].get('want') or 0)
+                     - (snaps[0].get('want') or 0)}
+    except Exception:
+        pass
+    try:
+        rfm = ch_comments(
+            f"SELECT count() AS n FROM comments WHERE pid = {int(pid)} "
+            f"AND match(lowerUTF8(text), "
+            f"'reformulat|new batch|used to be|vintage version|discontinued')")
+        drift['reformulation_mentions'] = int(rfm[0]['n']) if rfm else 0
+    except Exception:
+        pass
     return {'p': p, 'reminds': rem, 'alsoLiked': alk,
             'opinions': {'pros': opinions('pros'), 'cons': cons_rows, 'n': oprec},
             'dupes': dup, 'layers': build_layer_ideas(pid, excl),
-            'contentLike': cl}
+            'contentLike': cl, 'drift': drift}
 
 
 def build_similar_ex(pid, fam, brand, note, limit):
@@ -2417,12 +2525,16 @@ def get_desc(pid):
     return {'url': rows[0]['url'], 'desc': rows[0]['description']}
 
 
-def build_wear_today(season, daypart, genders, dirs):
+def build_wear_today(season, daypart, genders, dirs, temp=None):
     """Review FIX5: the old ranking put niche novelties on the podium (a 2026
     release with 23 rating votes topped Winter/night). Now: smoothed season +
     daypart share x log(votes) — the log term rewards evidence, the >= 300
     seasonal-vote floor keeps single-season fads out, and at most 2 rows per
-    brand survive (Brazilian houses used to fill half the list)."""
+    brand survive (Brazilian houses used to fill half the list).
+    F13: an explicit temperature overrides the season picker."""
+    if temp is not None:
+        season = ('winter' if temp < 8 else 'summer' if temp >= 24
+                  else 'spring' if temp < 16 else 'autumn')
     season = season if season in SEASON_KEYS else 'summer'
     daypart = daypart if daypart in DAYPART_KEYS else 'night'
     w = [_TROLL_GATE, 'rating_avg IS NOT NULL']
@@ -2728,6 +2840,19 @@ OCC_ASPECTS = {
              r'\\b(date|romantic)s?\\b|\\b(seduct|intimat)'),
     'gym': (r'\\b(gym|sport|workout|sweat)s?\\b',
             r'\\b(gym|sport|workout)s?\\b'),
+    # F11: extra occasion tabs (pro = endorsement, con = warning)
+    'wedding': (r'\\b(wedding|bridal|ceremony|vows|aisle|reception)s?\\b',
+                r'\\b(wedding|bridal)s?\\b'),
+    'travel': (r'\\b(travel|vacation|carry-on|carry on|summer holiday)s?\\b',
+               r'\\b(travel|vacation)s?\\b'),
+    'holiday': (r'\\b(christmas|winter holiday|festive|new year|holiday season)s?\\b',
+                r'\\b(christmas|festive)s?\\b'),
+    'school': (r'\\b(school|college|university|classroom|lecture)s?\\b',
+               r'\\b(school|college)s?\\b'),
+    'summer': (r'\\b(summer|beach|heat|hot weather|tropical)s?\\b',
+               r'\\b(summer|heat)s?\\b'),
+    'compliment': (r'\\b(compliment|complimented|people ask|signature scent)s?\\b',
+                   r'\\b(compliment)s?\\b'),
 }
 # review-7 #5: gym's pro regex carried "shower" — "shower gel" scent notes
 # qualified 4 of the 10 rows without endorsing the occasion. Fruit-date
@@ -4120,6 +4245,287 @@ def get_suggest(t, q):
     return _bounded('s:%s:%s' % (t, _fold(q[:40].lower())), TTL, lambda: build_suggest(t, q))
 
 
+# ---- Feature wave 2 (FEATURE-IDEAS F1,F2,F7,F9,F10,F12,F15,F17,F18,F19,F20) -
+def _parse_ids(qs, cap=200):
+    out, seen = [], set()
+    for x in (qs.get('ids') or [''])[0].split(','):
+        x = x.strip()
+        if _dig(x) and x not in seen:
+            seen.add(x)
+            out.append(int(x))
+    return out[:cap]
+
+
+def _sql_str(s):
+    return "'" + str(s).replace('\\', '\\\\').replace("'", "''") + "'"
+
+
+def build_reviews(pid, q='', limit=20):
+    """F7: real review text from the comments DB (not previously exposed)."""
+    q = (q or '').strip()[:80]
+    cond = f"pid = {int(pid)}"
+    if q:
+        cond += f" AND match(lowerUTF8(text), lowerUTF8({_sql_str(q)}))"
+    rows = ch_comments(f"SELECT author, date, rating, lang, text FROM comments "
+                       f"WHERE {cond} ORDER BY date DESC LIMIT {int(limit)}")
+    tot = ch_comments(f"SELECT count() AS n FROM comments WHERE {cond}")
+    return {'total': int(tot[0]['n']) if tot else 0,
+            'reviews': [{'author': r['author'], 'date': str(r['date']),
+                         'rating': r['rating'], 'lang': r['lang'],
+                         'text': (r['text'] or '')[:2000]} for r in rows]}
+
+
+def build_perf_by_lang(pid):
+    """F12: longevity/sillage from per-reviewer votes_json, by language
+    (a weak regional proxy — reviewers' climate/skin differ by market)."""
+    rows = ch_comments(f"SELECT lang, votes_json FROM comments "
+                       f"WHERE pid = {int(pid)} AND votes_json != '' LIMIT 2000")
+    agg = {}
+    for r in rows:
+        try:
+            v = json.loads(r['votes_json'])
+        except Exception:
+            continue
+        lo, si = v.get('longevity'), v.get('sillage')
+        if not lo or not si:
+            continue
+        a = agg.setdefault(r['lang'], {'n': 0, 'lo': 0.0, 'si': 0.0})
+        a['n'] += 1
+        a['lo'] += lo
+        a['si'] += si
+    return {'langs': [{'lang': k, 'n': v['n'],
+                       'longevity': round(v['lo'] / v['n'], 2),
+                       'sillage': round(v['si'] / v['n'], 2)}
+                      for k, v in agg.items() if v['n'] >= 5]}
+
+
+def build_note_trust(pid):
+    """F20: how often reviewers actually mention each pyramid note."""
+    rows = ch(f"SELECT top_notes, middle_notes, base_notes FROM fragrances "
+              f"WHERE id = {int(pid)}")
+    if not rows:
+        return {'notes': []}
+    notes = list(dict.fromkeys((rows[0].get('top_notes') or [])
+                               + (rows[0].get('middle_notes') or [])
+                               + (rows[0].get('base_notes') or [])))
+    out = []
+    for n in notes[:20]:
+        r = ch_comments(f"SELECT count() AS c FROM comments WHERE pid = {int(pid)} "
+                        f"AND match(lowerUTF8(text), lowerUTF8({_sql_str(n)}))")
+        out.append({'note': n, 'mentions': int(r[0]['c']) if r else 0})
+    return {'notes': out}
+
+
+def build_review_bursts(limit=20):
+    """F19: statistical burst signal — >=8 comments on one perfume in a day.
+    A signal, not an accusation: new releases legitimately burst too."""
+    rows = ch_comments(f"SELECT pid, toString(toDate(date)) AS d, count() AS n "
+                       f"FROM comments GROUP BY pid, d HAVING n >= 8 "
+                       f"ORDER BY n DESC, pid ASC LIMIT {int(limit)}")
+    if not rows:
+        return {'bursts': []}
+    ids = ','.join(str(int(r['pid'])) for r in rows)
+    meta = {r['id']: r for r in ch(
+        f"SELECT id, brand, name FROM fragrances WHERE id IN ({ids})")}
+    return {'bursts': [{'pid': int(r['pid']), 'date': r['d'], 'n': int(r['n']),
+                        'brand': (meta.get(int(r['pid'])) or {}).get('brand', ''),
+                        'name': (meta.get(int(r['pid'])) or {}).get('name', '')}
+                       for r in rows if int(r['pid']) in meta]}
+
+
+def build_replacements(pid):
+    """F15: closest living alternatives — reminds edges (up>down) annotated
+    with how often reviewers call the candidate discontinued."""
+    rows = ch(f"""SELECT f.id AS id, f.brand AS brand, f.name AS name,
+                   f.rating_avg AS rating, s.ud.1 AS up, s.ud.2 AS down
+            FROM (SELECT oid, max_by((up_votes, down_votes),
+                                    (up_votes, -down_votes, d)) AS ud
+                  FROM (SELECT similar_id AS oid, up_votes, down_votes, 1 AS d
+                        FROM fragrance_similar WHERE id = {int(pid)} AND kind = 'reminds'
+                        UNION ALL SELECT id AS oid, up_votes, down_votes, 0 AS d
+                        FROM fragrance_similar WHERE similar_id = {int(pid)} AND kind = 'reminds')
+                  GROUP BY oid HAVING ud.1 > ud.2) AS s
+            INNER JOIN fragrances AS f ON f.id = s.oid
+            WHERE f.id != {int(pid)} ORDER BY s.ud.1 - s.ud.2 DESC, s.oid ASC LIMIT 12""")
+    if not rows:
+        return {'rows': []}
+    ids = ','.join(str(int(r['id'])) for r in rows)
+    try:
+        disc = {r['pid']: int(r['n']) for r in ch_comments(
+            f"SELECT pid, count() AS n FROM comments WHERE pid IN ({ids}) "
+            f"AND match(lowerUTF8(text), 'discontinued') GROUP BY pid")}
+    except Exception:
+        disc = {}
+    for r in rows:
+        r['disc_mentions'] = disc.get(int(r['id']), 0)
+    return {'rows': rows}
+
+
+_F_SUFFIX = {'intense', 'elixir', 'parfum', 'extreme', 'noir', 'blanc', 'royal',
+             'prive', 'privé', 'eau', 'de', 'toilette', 'edt', 'edp', 'absolu',
+             'essence', 'extra', 'gold'}
+
+
+def build_flankers(pid):
+    """F9: same-brand siblings sharing the name stem (concentration/flanker
+    suffixes stripped). Concentration lives only in names, so this is a
+    heuristic grouping, not a curated field."""
+    rows = ch(f"SELECT brand, name FROM fragrances WHERE id = {int(pid)}")
+    if not rows:
+        return {'rows': []}
+    brand, name = rows[0]['brand'], rows[0]['name']
+    stem_words = [w for w in re.split(r"[^A-Za-zÀ-ÿ']+", name)
+                  if w and w.lower().strip("'") not in _F_SUFFIX]
+    if not stem_words:
+        return {'rows': []}
+    stem = stem_words[0]
+    sibs = ch(f"SELECT id, name, year, rating_avg AS rating, longevity_avg AS lo, "
+              f"sillage_avg AS si, top_notes, middle_notes, base_notes "
+              f"FROM fragrances WHERE brand = {_sql_str(brand)} AND id != {int(pid)} "
+              f"AND match(lowerUTF8(name), lowerUTF8({_sql_str('^' + stem)})) "
+              f"ORDER BY rating_avg DESC LIMIT 12")
+    return {'rows': sibs, 'stem': stem}
+
+
+def _shelf_rows(ids):
+    if not ids:
+        return []
+    return ch(f"SELECT id, brand, name, year, family_norm, direction, seasons, "
+              f"daypart, top_notes, middle_notes, base_notes, accords, "
+              f"rating_avg, rating_votes FROM fragrances "
+              f"WHERE id IN ({','.join(map(str, ids))})")
+
+
+_CHECKLIST = ['oud', 'tobacco', 'vanilla', 'amber', 'incense', 'leather',
+              'vetiver', 'citrus', 'rose', 'gourmand']
+
+
+def build_shelf_gaps(ids):
+    """F1: what a shelf is missing — family coverage + note checklist."""
+    rows = _shelf_rows(ids)
+    if not rows:
+        return {'n': 0, 'checklist': [], 'families_missing': []}
+    allnotes = ' '.join(x for r in rows
+                        for k in ('top_notes', 'middle_notes', 'base_notes')
+                        for x in (r.get(k) or [])).lower()
+    checklist = [{'note': n, 'have': n in allnotes} for n in _CHECKLIST]
+    fams = {r.get('family_norm') for r in rows if r.get('family_norm')}
+    top_fams = ch("SELECT family_norm AS f, count() AS n FROM fragrances "
+                  "WHERE family_norm != '' GROUP BY f ORDER BY n DESC LIMIT 30")
+    missing = [r['f'] for r in top_fams if r['f'] not in fams][:6]
+    sugg = {}
+    for f in missing:
+        sugg[f] = ch(f"SELECT id, brand, name, rating_avg AS rating FROM fragrances "
+                     f"WHERE family_norm = {_sql_str(f)} AND rating_avg IS NOT NULL "
+                     f"AND ifNull(rating_votes,0) >= 100 ORDER BY rating_avg DESC LIMIT 3")
+    return {'n': len(rows), 'checklist': checklist,
+            'families_present': sorted(fams), 'families_missing': missing,
+            'suggestions': sugg}
+
+
+def build_shelf_dna(ids, stars):
+    """F2: scent DNA — notes/accords weighted by shelf stars."""
+    rows = _shelf_rows(ids)
+    if not rows:
+        return {'top_notes': [], 'top_accords': [], 'decades': {}, 'low_notes': []}
+    nw, aw, decades, low = {}, {}, {}, set()
+    for r in rows:
+        w = float(stars.get(str(r['id']), 3) or 3)
+        for n in dict.fromkeys((r.get('top_notes') or [])
+                               + (r.get('middle_notes') or [])
+                               + (r.get('base_notes') or [])):
+            nw[n] = nw.get(n, 0) + w
+        for a in (r.get('accords') or []):
+            aw[a] = aw.get(a, 0) + w
+        if r.get('year'):
+            dk = str(int(r['year']) // 10 * 10) + 's'
+            decades[dk] = decades.get(dk, 0) + 1
+        if w <= 2:
+            low |= set((r.get('top_notes') or []) + (r.get('middle_notes') or [])
+                       + (r.get('base_notes') or []))
+    return {'top_notes': [{'note': k, 'weight': round(v, 1)}
+                          for k, v in sorted(nw.items(), key=lambda kv: -kv[1])[:15]],
+            'top_accords': [{'accord': k, 'weight': round(v, 1)}
+                            for k, v in sorted(aw.items(), key=lambda kv: -kv[1])[:10]],
+            'decades': decades, 'low_notes': sorted(low)[:15]}
+
+
+def build_shelf_layer(ids):
+    """F17: complementary pairs within the shelf itself."""
+    rows = _shelf_rows(ids)
+    out = []
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            accA, accB = set(a.get('accords') or []), set(b.get('accords') or [])
+            baseA, baseB = set(a.get('base_notes') or []), set(b.get('base_notes') or [])
+            heartA = set(a.get('top_notes') or []) | set(a.get('middle_notes') or [])
+            heartB = set(b.get('top_notes') or []) | set(b.get('middle_notes') or [])
+            comp = len(accA ^ accB)
+            blend = len(baseA & heartB) + len(baseB & heartA)
+            if comp + blend == 0:
+                continue
+            hint = ('blends via ' + ', '.join(sorted(baseA & heartB)[:2])
+                    if baseA & heartB else 'adds ' + ', '.join(sorted(accB - accA)[:3]))
+            out.append({'a': {'id': a['id'], 'brand': a['brand'], 'name': a['name']},
+                        'b': {'id': b['id'], 'brand': b['brand'], 'name': b['name']},
+                        'score': blend * 2 + comp, 'hint': hint})
+    out.sort(key=lambda r: -r['score'])
+    return {'pairs': out[:10]}
+
+
+def build_discovery_set(ids, n=5):
+    """F18: a minimal sample set — greedy max-diversity over top-rated
+    catalogue entries, biased to the shelf's liked accords."""
+    rows = _shelf_rows(ids)
+    liked = set()
+    for r in rows:
+        liked |= set(r.get('accords') or [])
+    cands = ch(f"SELECT id, brand, name, year, rating_avg AS rating, accords "
+               f"FROM fragrances WHERE rating_avg IS NOT NULL "
+               f"AND ifNull(rating_votes,0) >= 100 "
+               f"ORDER BY rating_avg DESC LIMIT 200")
+    picked, covered = [], set()
+    for c in cands:
+        if len(picked) >= n or c['id'] in ids:
+            continue
+        acc = set(c.get('accords') or [])
+        if len(acc & liked) * 2 + len(acc - covered) > 0 or not picked:
+            picked.append(c)
+            covered |= acc
+    return {'picks': picked}
+
+
+def build_gift(seeds, gender='', budget=''):
+    """F10: crowd-pleaser picks — accord overlap with the recipient's likes,
+    high rating, low controversy proxy (vote count), optional gender/budget."""
+    liked = set()
+    for r in _shelf_rows(seeds):
+        liked |= set(r.get('accords') or [])
+    w = [_TROLL_GATE, 'rating_avg IS NOT NULL', 'ifNull(rating_votes,0) >= 100']
+    if gender in ('female', 'male', 'unisex'):
+        w.append(f"gender = '{gender}'")
+    if budget == 'luxury':
+        w.append('price_value_avg < 3.0')
+    elif budget == 'mid':
+        w.append('price_value_avg >= 3.0 AND price_value_avg <= 4.0')
+    elif budget == 'budget':
+        w.append('price_value_avg > 4.0')
+    rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, "
+              f"ifNull(rating_votes,0) AS votes, accords, price_value_avg AS pv "
+              f"FROM fragrances WHERE {' AND '.join(w)} "
+              f"ORDER BY rating_avg DESC LIMIT 200")
+    scored = []
+    for r in rows:
+        if seeds and r['id'] in seeds:
+            continue
+        scored.append((len(set(r.get('accords') or []) & liked), r['rating'], r))
+    scored.sort(key=lambda t: (-t[0], -t[1]))
+    return {'rows': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                      'year': r['year'], 'rating': r['rating'],
+                      'votes': r['votes'], 'pv': r['pv'], 'accord_match': ov}
+                     for ov, _, r in scored[:12]]}
+
+
 def get_perfume(pid):
     return _bounded('d:%d' % pid, 600, lambda: build_perfume(pid))
 
@@ -4500,6 +4906,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            'text/html; charset=utf-8')
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
+            elif path == '/gift':
+                self._send(200, open(GIFT_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
             elif path == '/playground':
                 self._send(200, open(PLAYGROUND_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8',
@@ -4608,9 +5016,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 season = (qs.get('season') or [''])[0][:10]
                 daypart = (qs.get('daypart') or [''])[0][:10]
+                temp = None
+                if (qs.get('temp') or [''])[0]:
+                    try:
+                        temp = int((qs.get('temp') or [''])[0])
+                    except ValueError:
+                        self._send(400, json.dumps({'error': 'bad temp'}))
+                        return
+                    if temp < -20 or temp > 45:
+                        self._send(400, json.dumps({'error': 'temp out of range'}))
+                        return
                 # Review FIX5: an unknown season used to fall back to summer
                 # silently — a typo'd deep link now says so.
-                if season and season not in SEASON_KEYS:
+                if season and season not in SEASON_KEYS and temp is None:
                     self._send(400, json.dumps({'error': 'unknown season'}))
                     return
                 if daypart and daypart not in DAYPART_KEYS:
@@ -4620,10 +5038,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 dirs = (qs.get('dirs') or [''])[0][:120]
                 # review-9 P2-25: structured cache key — ':'-joined fields collided
                 # when genders/dirs themselves contained a colon
-                _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs])
+                _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs, temp])
                 self._send(200, json.dumps(
                     _bounded(_wt_key, TTL,
-                             lambda: build_wear_today(season, daypart, genders, dirs)),
+                             lambda: build_wear_today(season, daypart, genders, dirs, temp)),
                     ensure_ascii=False))
             elif path == '/api/desc':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -4722,6 +5140,118 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(
                         _bounded('occ:' + name, TTL, lambda: build_occasion(name)),
                         ensure_ascii=False))
+            elif path == '/api/reviews':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                try:
+                    limit = max(1, min(50, int((qs.get('limit') or ['20'])[0])))
+                except ValueError:
+                    limit = 20
+                q = (qs.get('q') or [''])[0][:80]
+                self._send(200, json.dumps(
+                    _bounded('rv:' + json.dumps([pid, q, limit]), TTL,
+                             lambda: build_reviews(int(pid), q, limit)),
+                    ensure_ascii=False))
+            elif path == '/api/perf_by_lang':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                self._send(200, json.dumps(
+                    _bounded('pbl:' + pid, TTL,
+                             lambda: build_perf_by_lang(int(pid))),
+                    ensure_ascii=False))
+            elif path == '/api/note_trust':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                self._send(200, json.dumps(
+                    _bounded('nt:' + pid, TTL,
+                             lambda: build_note_trust(int(pid))),
+                    ensure_ascii=False))
+            elif path == '/api/review_bursts':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                try:
+                    limit = max(1, min(50, int((qs.get('limit') or ['20'])[0])))
+                except ValueError:
+                    limit = 20
+                self._send(200, json.dumps(
+                    _bounded('rb:' + str(limit), TTL,
+                             lambda: build_review_bursts(limit)),
+                    ensure_ascii=False))
+            elif path == '/api/replacements':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                self._send(200, json.dumps(
+                    _bounded('rep:' + pid, TTL,
+                             lambda: build_replacements(int(pid))),
+                    ensure_ascii=False))
+            elif path == '/api/flankers':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                self._send(200, json.dumps(
+                    _bounded('flk:' + pid, TTL,
+                             lambda: build_flankers(int(pid))),
+                    ensure_ascii=False))
+            elif path == '/api/shelf_gaps':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = _parse_ids(qs)
+                self._send(200, json.dumps(
+                    _bounded('sg:' + json.dumps(sorted(ids)), TTL,
+                             lambda: build_shelf_gaps(ids)),
+                    ensure_ascii=False))
+            elif path == '/api/shelf_dna':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = _parse_ids(qs)
+                stars = {}
+                for part in (qs.get('stars') or [''])[0].split(','):
+                    if ':' in part:
+                        k, v = part.split(':', 1)
+                        if _dig(k) and _dig(v) and 0 <= int(v) <= 5:
+                            stars[k] = int(v)
+                self._send(200, json.dumps(
+                    _bounded('sd:' + json.dumps([sorted(ids), sorted(stars.items())]), TTL,
+                             lambda: build_shelf_dna(ids, stars)),
+                    ensure_ascii=False))
+            elif path == '/api/shelf_layer':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = _parse_ids(qs)
+                self._send(200, json.dumps(
+                    _bounded('sl:' + json.dumps(sorted(ids)), TTL,
+                             lambda: build_shelf_layer(ids)),
+                    ensure_ascii=False))
+            elif path == '/api/discovery_set':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                ids = _parse_ids(qs)
+                self._send(200, json.dumps(
+                    _bounded('ds:' + json.dumps(sorted(ids)), TTL,
+                             lambda: build_discovery_set(ids)),
+                    ensure_ascii=False))
+            elif path == '/api/gift':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                seeds = _parse_ids(qs, cap=5)
+                gender = (qs.get('gender') or [''])[0][:10]
+                budget = (qs.get('budget') or [''])[0][:10]
+                if gender not in ('', 'female', 'male', 'unisex') or \
+                        budget not in ('', 'luxury', 'mid', 'budget'):
+                    self._send(400, json.dumps({'error': 'bad gender/budget'}))
+                    return
+                self._send(200, json.dumps(
+                    _bounded('gift:' + json.dumps([sorted(seeds), gender, budget]), TTL,
+                             lambda: build_gift(seeds, gender, budget)),
+                    ensure_ascii=False))
             elif path == '/timeline':
                 self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')

@@ -57,6 +57,7 @@
                 <query>GRANT SELECT ON fragrantica.fragrance_similar</query>
                 <query>GRANT SELECT ON fragrantica.fragrance_snapshots</query>
                 <query>GRANT SELECT ON fragrantica.perfume_opinions</query>
+                <query>GRANT SELECT ON fragrantica_comments.comments</query>
             </grants>
         </api>
     </users>
