@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico" type="image/svg+xml">
+<title>ClickHouse GitHub Graph</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--border:#30363d;--text:#e6edf3;--muted:#8b949e;
+--accent:#58a6ff;--green:#3fb950;--purple:#a371f7;--amber:#d29922;--red:#f85149;}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);
+font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.topnav{position:sticky;top:0;z-index:10;display:flex;gap:4px;align-items:center;flex-wrap:wrap;row-gap:6px;
+padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
+.tabrow{display:flex;gap:4px;overflow-x:auto;max-width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tabrow::-webkit-scrollbar{display:none}
+@media(max-width:760px){#navStatus{display:none}.brand{margin-right:6px;font-size:14px}}
+.brand{font-weight:700;margin-right:16px;white-space:nowrap}
+.topnav button.tab{background:none;border:1px solid transparent;color:var(--muted);
+padding:6px 14px;border-radius:6px;cursor:pointer;font-size:14px;white-space:nowrap;flex:0 0 auto}
+.topnav button.tab:hover{color:var(--text)}
+.topnav button.tab.on{color:var(--text);background:#21262d;border-color:var(--border)}
+.wrap{padding:16px;max-width:1500px;margin:0 auto}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.chips{display:flex;gap:4px}
+.chip{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+padding:4px 10px;border-radius:14px;cursor:pointer;font-size:13px}
+.chip.on{color:var(--text);border-color:var(--accent);background:#1f2937}
+.chip .n{color:var(--muted);font-size:11px;margin-left:4px}
+input,select{background:var(--panel);border:1px solid var(--border);color:var(--text);
+padding:5px 8px;border-radius:6px;font-size:13px}
+button.act{background:#238636;border:1px solid #2ea043;color:#fff;padding:5px 14px;
+border-radius:6px;cursor:pointer;font-size:13px}
+button.ghost{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+padding:5px 12px;border-radius:6px;cursor:pointer;font-size:13px}
+.status{color:var(--muted);font-size:12px;margin:6px 0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px}
+table{border-collapse:collapse;width:100%}
+th{color:var(--muted);text-align:left;font-weight:600;font-size:12px;padding:6px 8px;
+border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--panel)}
+td{padding:6px 8px;border-bottom:1px solid #21262d;vertical-align:top}
+tr:hover td{background:#1c2129}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.b-open{background:#1a3627;color:var(--green)}.b-closed{background:#21262d;color:var(--muted)}
+.b-merged{background:#2a2039;color:var(--purple)}.b-issue{background:#1c2a3a;color:var(--accent)}
+.b-pr{background:#3a2a1c;color:var(--amber)}
+.lab{display:inline-block;background:#21262d;border:1px solid var(--border);color:var(--muted);
+padding:0 6px;border-radius:8px;font-size:11px;margin:1px}
+#graphWrap{position:relative;height:calc(100vh - 215px);min-height:460px;border:1px solid var(--border);border-radius:8px;
+overflow:hidden;background:#0d1117}
+body.fs #graphWrap{position:fixed;inset:0;height:100vh;min-height:0;z-index:1000;border:0;border-radius:0}
+body.fs .topnav,body.fs .filters,body.fs #graphLegend,body.fs #viewStatus{display:none}
+#fsBtn{position:absolute;top:10px;left:10px;z-index:7;background:#161b22dd;border:1px solid var(--border);
+color:var(--text);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:14px}
+#fsHint{position:absolute;bottom:8px;left:12px;right:12px;z-index:5;color:var(--muted);font-size:12px;
+display:none;pointer-events:none}
+body.fs #fsHint{display:block}
+#graphCanvas{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#tip{position:absolute;pointer-events:none;background:#1c2129ee;border:1px solid var(--border);
+border-radius:6px;padding:6px 9px;font-size:12px;max-width:340px;display:none;z-index:5}
+#detail{position:absolute;top:10px;right:10px;width:320px;background:#161b22f2;
+border:1px solid var(--border);border-radius:8px;padding:12px;display:none;z-index:6}
+#detail h3{margin:0 0 6px;font-size:14px}#detail .row{color:var(--muted);font-size:12px;margin:2px 0}
+#detailClose{position:absolute;top:6px;right:10px;cursor:pointer;color:var(--muted);font-size:14px}
+#detailClose:hover{color:var(--text)}
+select:disabled{opacity:.45;cursor:not-allowed}
+th.srt{cursor:pointer;white-space:nowrap;user-select:none}
+th.srt:hover{color:var(--text)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;font-size:12px;color:var(--muted)}
+.legend .sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.kv{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.kv .v{font-size:22px;font-weight:700}.kv .k{color:var(--muted);font-size:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.num{color:var(--muted);font-variant-numeric:tabular-nums}
+.scroll{max-height:560px;overflow:auto}
+.hidden{display:none}
+#botsModal:not(.hidden){display:flex}
+.csvA{display:block;padding:6px 10px;border-radius:6px;color:var(--text);font-size:13px;white-space:nowrap}
+.csvA:hover{background:#21262d;text-decoration:none}
+svg text{fill:var(--muted);font-size:10px}
+.gridline{stroke:#21262d;stroke-width:1}
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <span class="brand">🕸 CH Graph</span>
+  <div class="tabrow" role="tablist">
+    <button class="tab on" data-tab="graph" role="tab" aria-selected="true">Graph</button>
+    <button class="tab" data-tab="search" role="tab" aria-selected="false">Search</button>
+    <button class="tab" data-tab="timeline" role="tab" aria-selected="false">Timeline</button>
+    <button class="tab" data-tab="analytics" role="tab" aria-selected="false">Analytics</button>
+    <button class="tab" data-tab="cian" role="tab" aria-selected="false">CI analytics</button>
+  </div>
+  <span style="flex:1"></span>
+  <label style="display:flex;gap:5px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap;cursor:pointer"
+    title="bot / CI-automation accounts · shared editable list · applies to every tab">
+    <input type="checkbox" id="botsChk"> 🤖 include automation
+  </label>
+  <button class="ghost" id="botsEdit" title="edit the automation-account list" style="padding:4px 9px">⚙</button>
+  <div style="position:relative">
+    <button class="ghost" id="csvBtn" title="download any table as CSV">⬇ CSV</button>
+    <button class="ghost" id="shareBtn" title="copy a link to this view">🔗 Share</button>
+    <div id="csvMenu" class="hidden" style="position:absolute;right:0;top:36px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px;min-width:240px;z-index:60;box-shadow:0 8px 24px #0009">
+      <a class="csvA" href="/api/export?table=issues">issues</a>
+      <a class="csvA" href="/api/export?table=pull_requests">pull_requests</a>
+      <a class="csvA" href="/api/export?table=closes_edges">closes_edges</a>
+      <a class="csvA" href="/api/export?table=ci_events">ci_events</a>
+      <a class="csvA" href="/api/export?table=commits">commits</a>
+      <a class="csvA" href="/api/export?table=pr_commits">pr_commits</a>
+      <div style="color:var(--muted);font-size:11px;padding:4px 10px 2px">full tables · /api/export?table=X&amp;from=&amp;to=&amp;pr_number=</div>
+    </div>
+  </div>
+  <span class="status" id="navStatus">ClickHouse/ClickHouse · issues + PRs</span>
+</nav>
+
+<div class="wrap">
+  <div class="filters" id="filterBar">
+    <div class="chips" id="activeChips" style="display:none"></div>
+    <div class="chips" id="modeChips"></div>
+    <div class="chips" id="kindChips"></div>
+    <div class="chips" id="stateChips"></div>
+    <input id="qIn" placeholder="search text… or #12345" size="22"
+      title="title/body substring · #12345 offers a direct link to the item">
+    <select id="labelSel" title="label filter"><option value="">all labels</option></select>
+    <select id="depthSel" title="BFS depth around focused item" style="display:none">
+      <option value="1">depth 1</option>
+      <option value="2" selected>depth 2</option>
+      <option value="3">depth 3</option>
+      <option value="4">depth 4</option>
+    </select>
+    <select id="mindegSel" title="exclude weak connections: drop nodes with fewer links" style="display:none">
+      <option value="0">all links</option>
+      <option value="2">≥2 links</option>
+      <option value="3">≥3 links</option>
+      <option value="4">≥4 links</option>
+    </select>
+    <select id="typeSel" title="CI event type" style="display:none">
+      <option value="all">all events</option>
+      <option value="retrigger">retrigger comments</option>
+      <option value="ci_report">CI run reports</option>
+    </select>
+    <input id="authorIn" placeholder="author login" size="14">
+    <input id="fromIn" type="date" title="created from">
+    <input id="toIn" type="date" title="created to">
+    <button class="ghost" id="clearFocusBtn" style="display:none">clear focus</button>
+    <button class="act" id="applyBtn">Apply</button>
+    <button class="ghost" id="resetBtn">Reset</button>
+  </div>
+  <div class="status" id="viewStatus"></div>
+
+  <div id="tab-graph">
+    <div id="graphWrap">
+      <canvas id="graphCanvas"></canvas>
+      <button id="fsBtn" title="fullscreen (Esc to exit)">⛶</button>
+      <div id="fsHint">scroll/pinch = zoom · drag = pan · click/tap = details · click author = filter · Esc = exit fullscreen</div>
+      <div id="tip"></div>
+      <div id="detail"></div>
+    </div>
+    <div class="legend" id="graphLegend">
+      <span id="authorsHint"><span class="sw" style="background:var(--amber)"></span>author (size = items) · click author = details + filter button</span>
+      <span><span class="sw" style="background:var(--green)"></span>issue open</span>
+      <span><span class="sw" style="background:var(--muted)"></span>closed</span>
+      <span><span class="sw" style="background:var(--purple)"></span>merged PR</span>
+      <span><span class="sw" style="background:var(--accent)"></span>open PR</span>
+      <span id="closesHint" style="display:none;color:var(--muted)">arrow: PR → item it closes · click item = details + ⌖ neighborhood</span>
+      <span id="retriggerHint" style="display:none;color:var(--muted)"><span class="sw" style="background:#f85149"></span>retrigger comment &nbsp;<span class="sw" style="background:#39c5cf"></span>CI run report &nbsp;·&nbsp; author → PR → event</span>
+      <span style="color:var(--muted)">scroll/pinch = zoom · drag = pan · click/tap = details</span>
+    </div>
+  </div>
+
+  <div id="tab-search" class="hidden">
+    <div id="exactBox"></div>
+    <div class="card scroll" style="padding:0">
+      <table><thead><tr>
+        <th class="srt" data-sort="number">№</th><th>type</th><th>title</th><th>state</th>
+        <th class="srt" data-sort="author">author</th>
+        <th class="srt" data-sort="created_at">created</th>
+        <th class="srt" data-sort="closed_at">closed/merged</th><th>labels</th></tr></thead>
+        <tbody id="searchRows"></tbody></table>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
+      <button class="ghost" id="moreBtn">Load more</button>
+      <span class="status" id="searchStatus"></span>
+    </div>
+  </div>
+
+  <div id="tab-timeline" class="hidden">
+    <div class="card"><div id="chartWrap"></div>
+      <div class="legend" id="chartLegend"></div></div>
+  </div>
+
+  <div id="tab-analytics" class="hidden">
+    <div class="cards" id="statCards"></div>
+    <div class="grid2">
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>author</th><th>issues</th><th>PRs</th><th>merged</th></tr></thead>
+        <tbody id="authorRows"></tbody></table></div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>label</th><th>issues</th><th>PRs</th></tr></thead>
+        <tbody id="labelRows"></tbody></table></div>
+    </div>
+    <div class="filters" style="margin-top:14px">
+      <span style="color:var(--muted);font-size:13px">period compare</span>
+      <input id="cmpFrom" type="date" title="current period start">
+      <input id="cmpTo" type="date" title="current period end">
+      <button class="act" id="cmpBtn">Compare vs previous</button>
+      <button class="ghost" id="cmpClr">all-time</button>
+      <span class="status" id="cmpStatus"></span>
+    </div>
+    <div class="cards" id="ageCards" style="margin-top:10px"></div>
+    <div class="grid2">
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>label · open PRs by age</th><th>n</th><th>median age</th></tr></thead>
+        <tbody id="ageRows"></tbody></table></div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>label · merge latency (last 12 mo)</th><th>median</th><th>p90</th><th>n</th></tr></thead>
+        <tbody id="latRows"></tbody></table></div>
+    </div>
+    <div class="grid2">
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>label · bus factor ⚠</th><th>top assignee</th><th>share</th><th>n</th></tr></thead>
+        <tbody id="busRows"></tbody></table></div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>release branch</th><th>backports</th><th>merged</th><th>pending</th></tr></thead>
+        <tbody id="bpRows"></tbody></table></div>
+    </div>
+    <div class="card scroll" style="padding:0;margin-top:16px"><table>
+      <thead><tr><th>original PR</th><th>backports</th><th>branches reached</th><th>pending</th></tr></thead>
+      <tbody id="bpOrigRows"></tbody></table></div>
+    <div class="cards" id="orphanCards" style="margin-top:16px"></div>
+    <div class="status" id="orphanNote" style="margin-bottom:8px"></div>
+    <div class="grid2">
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>№</th><th>bug closed without a PR</th><th>closed</th></tr></thead>
+        <tbody id="orphRows"></tbody></table></div>
+      <div class="card scroll" style="padding:0"><table>
+        <thead><tr><th>№</th><th>bug open 1y+ with no PR link</th><th>created</th></tr></thead>
+        <tbody id="orphOpenRows"></tbody></table></div>
+    </div>
+  </div>
+
+  <div id="tab-cian" class="hidden">
+    <div class="filters">
+      <span style="color:var(--muted);font-size:13px">period</span>
+      <input id="ciFrom" type="date">
+      <input id="ciTo" type="date">
+      <select id="ciTop" title="top users">
+        <option value="15">top 15</option>
+        <option value="30" selected>top 30</option>
+        <option value="50">top 50</option>
+        <option value="100">top 100</option>
+      </select>
+      <button class="act" id="ciApply">Apply</button>
+    </div>
+    <div class="status" id="ciStatus"></div>
+    <div class="cards" id="ciCards"></div>
+    <div class="card" style="margin-bottom:16px">
+      <div style="color:var(--muted);font-size:12px;margin-bottom:6px">CI triggers per day (each PR commit or force push starts a CI run)</div>
+      <div id="ciDaily"></div></div>
+    <div class="card" style="margin-bottom:16px">
+      <div style="color:var(--muted);font-size:11px;margin-bottom:6px">⚠ "retrigger" = text match on PR comments (retest / rerun / run ci …). Audit 2026-12: most matches are CI triage comments, not real restarts — counts here are a proxy. True re-runs (GitHub Actions run_attempt &gt; 1) are in the "True CI re-runs" card below, for 2026-02-16+ (the Actions listing window).</div>
+      <div style="color:var(--muted);font-size:12px;margin-bottom:6px">CI trigger heatmap · user × day (hover = details)</div>
+      <div id="ciHeat"></div></div>
+    <div class="card scroll" style="padding:0"><table>
+      <thead><tr><th>user</th><th>CI triggers</th><th>active days</th><th>max/day</th><th>last</th></tr></thead>
+      <tbody id="ciRows"></tbody></table></div>
+    <div class="card" style="margin:16px 0">
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <div style="color:var(--muted);font-size:12px">commits vs CI (daily)</div>
+        <label style="font-size:12px;color:var(--muted);white-space:nowrap"><input type="checkbox" id="ccBp" checked> exclude backport/release PRs</label>
+      </div>
+      <div id="ccLegend" style="font-size:12px;color:var(--muted);margin-bottom:6px"></div>
+      <div id="ccDaily"></div></div>
+    <div class="card scroll" style="padding:0"><table>
+      <thead><tr><th>PR</th><th>title</th><th>state</th><th>commits</th><th>force pushes</th><th>retrig</th><th>CI triggers</th><th>reports</th></tr></thead>
+      <tbody id="ccRows"></tbody></table></div>
+    <div style="color:var(--muted);font-size:11px;margin-top:6px">commits = commit dates inside the period · ⚠ = GitHub caps the commit list at 250/PR (count truncated) · sorted by retrigger comments per push (proxy - see note above) · backport/cherry-pick/release PRs excluded by default</div>
+    <div class="card" style="margin:16px 0">
+      <div style="color:var(--muted);font-size:12px;margin-bottom:6px">⚡ True CI re-runs · GitHub Actions (run_attempt &gt; 1) · data since 2026-02-16 · lines: runs (grey) · re-runs (red)</div>
+      <div class="status" id="actStatus"></div>
+      <div id="actNotes" style="color:var(--muted);font-size:11px;margin:6px 0"></div>
+      <div id="actDaily"></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">
+        <div style="flex:2;min-width:360px" class="scroll"><table>
+          <thead><tr><th>PR</th><th>title</th><th>state</th><th>runs</th><th>re-runs</th></tr></thead>
+          <tbody id="actRows"></tbody></table></div>
+        <div style="flex:1;min-width:280px" class="scroll"><table>
+          <thead><tr><th>actor</th><th>runs</th><th>re-runs</th><th>bot</th></tr></thead>
+          <tbody id="actUserRows"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="botsModal" class="hidden" style="position:fixed;inset:0;background:#000a;z-index:200;align-items:center;justify-content:center">
+  <div class="card" style="max-width:520px;width:92%;padding:16px">
+    <div style="margin-bottom:8px;font-weight:600">Automation accounts</div>
+    <textarea id="botsTa" rows="8" spellcheck="false" style="width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px;font-family:ui-monospace,Menlo,monospace;font-size:12px"></textarea>
+    <div style="color:var(--muted);font-size:11px;margin-top:6px">one login per line · trailing * = prefix match · always applied: logins ending in [bot], robot-*, clickhouse-gh</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button class="ghost" id="botsCancel">cancel</button>
+      <button class="act" id="botsSave">save &amp; reload</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const state={kind:"all",st:"all",label:"",author:"",from:"",to:"",q:"",offset:0,
+  mode:"authors",focus:"",mindeg:0,sort:"created_at",sortdir:"desc"};
+const MODES=[["authors","Authors"],["closes","Closes chains"],["retrigger","CI retriggers"]];
+const KINDS=[["all","All"],["issue","Issues"],["pr","PRs"]];
+const STATES=[["all","All"],["open","Open"],["closed","Closed"],["merged","Merged"]];
+const api=async(path,params)=>{const u=new URLSearchParams(params||{});
+  const r=await fetch(path+(u.toString()?"?"+u:""));
+  if(!r.ok){let m=path+" -> "+r.status;
+    try{const j=await r.json();if(j&&j.error)m+=": "+j.error;}catch(e){}
+    throw new Error(m);}
+  return r.json();};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ghUrl=u=>{const s=String(u??"");return /^https:\/\/github\.com\//.test(s)?s:"#";};
+/* race guard: each request takes a sequence number; a response whose
+   number is no longer the newest is dropped (review #5). */
+const _seq={};
+const seqOf=k=>(_seq[k]=(_seq[k]||0)+1);
+function filt(){const p={kind:state.kind,state:state.st};
+  if(state.label)p.label=state.label; if(state.author)p.author=state.author;
+  if(state.from)p.from=state.from; if(state.to)p.to=state.to; if(state.q)p.q=state.q;
+  Object.assign(p,botParams()); return p;}
+
+/* ---------- chips ---------- */
+function chipRow(el,items,key,cur){el.innerHTML="";
+  for(const [v,l] of items){const b=document.createElement("button");
+    b.className="chip"+(cur===v?" on":""); b.textContent=l;
+    b.onclick=()=>{state[key]=v;if(key==="mode")state.focus="";state.offset=0;
+      drawChips();updateModeUI();refresh();}; el.appendChild(b);}}
+function drawChips(){chipRow($("#modeChips"),MODES,"mode",state.mode);
+  chipRow($("#kindChips"),KINDS,"kind",state.kind);
+  chipRow($("#stateChips"),STATES,"st",state.st);}
+/* active filters as removable chips - an author link from Analytics must be
+   visible (and one click removable) in the filter bar, review #analytics */
+function drawActiveChips(){const el=$("#activeChips");if(!el)return;el.innerHTML="";
+  const F=[];
+  if(state.kind!=="all")F.push(["kind: "+state.kind,()=>{state.kind="all";}]);
+  if(state.st!=="all")F.push(["state: "+state.st,()=>{state.st="all";}]);
+  if(state.label)F.push(["label: "+state.label,()=>{state.label="";$("#labelSel").value="";}]);
+  if(state.author)F.push(["author: "+state.author,()=>{state.author="";$("#authorIn").value="";}]);
+  if(state.q)F.push(["text: "+state.q,()=>{state.q="";$("#qIn").value="";}]);
+  if(state.from)F.push(["from: "+state.from,()=>{state.from="";$("#fromIn").value="";}]);
+  if(state.to)F.push(["to: "+state.to,()=>{state.to="";$("#toIn").value="";}]);
+  if(state.focus)F.push(["focus: "+state.focus,()=>{state.focus="";}]);
+  for(const [lab,clear] of F){
+    const c=document.createElement("span");c.className="chip on";
+    c.appendChild(document.createTextNode(lab+" "));
+    const x=document.createElement("span");x.textContent="✕";x.title="remove filter";
+    x.style.cssText="cursor:pointer;margin-left:4px;opacity:.8";
+    x.onclick=()=>{clear();state.offset=0;drawChips();refresh();};
+    c.appendChild(x);el.appendChild(c);}
+  el.style.display=F.length?"":"none";}
+function updateModeUI(){const c=state.mode==="closes",r=state.mode==="retrigger";
+  $("#depthSel").style.display=c?"":"none";
+  $("#mindegSel").style.display=c?"":"none";
+  const depthOk=c&&!!state.focus;  /* depth does nothing without a focus item */
+  $("#depthSel").disabled=!depthOk;
+  $("#depthSel").title=depthOk?"how many edges around the focused item":"pick ⌖ neighborhood on an item first";
+  $("#mindegSel").disabled=!c;
+  $("#typeSel").style.display=r?"":"none";
+  $("#clearFocusBtn").style.display=(c&&state.focus)?"":"none";
+  $("#closesHint").style.display=c?"":"none";
+  $("#retriggerHint").style.display=r?"":"none";
+  $("#authorsHint").style.display=(c||r)?"none":"";}
+
+/* ---------- tabs ---------- */
+let curTab="graph";
+function activateTab(t){
+  curTab=t;
+  document.querySelectorAll(".tab").forEach(x=>{const on=x.dataset.tab===t;
+    x.classList.toggle("on",on);x.setAttribute("aria-selected",on?"true":"false");});
+  for(const tb of ["graph","search","timeline","analytics","cian"])
+    $("#tab-"+tb).classList.toggle("hidden",tb!==t);
+  $("#viewStatus").style.display=t==="graph"?"":"none";
+  $("#filterBar").classList.toggle("hidden",
+    ["timeline","analytics","cian"].includes(t));}
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+  activateTab(b.dataset.tab);
+  state.offset=0;refresh();});
+
+/* ---------- filter bar ---------- */
+$("#applyBtn").onclick=()=>{state.label=$("#labelSel").value;
+  state.author=$("#authorIn").value.trim(); state.from=$("#fromIn").value;
+  state.to=$("#toIn").value; state.q=$("#qIn").value.trim();
+  state.offset=0; refresh();};
+$("#qIn").onkeydown=e=>{if(e.key==="Enter")$("#applyBtn").click();};
+$("#resetBtn").onclick=()=>{Object.assign(state,{kind:"all",st:"all",label:"",
+  author:"",from:"",to:"",q:"",offset:0,focus:"",mode:"authors",mindeg:0,
+  sort:"created_at",sortdir:"desc"});
+  $("#labelSel").value="";$("#authorIn").value="";$("#fromIn").value="";$("#toIn").value="";
+  $("#qIn").value="";$("#typeSel").value="all";
+  $("#depthSel").value="2";$("#mindegSel").value="0";
+  drawChips();updateModeUI();updateSortArrows();refresh();};
+$("#depthSel").onchange=()=>{state.offset=0;refresh();};
+$("#mindegSel").onchange=()=>{state.offset=0;refresh();};
+$("#typeSel").onchange=()=>{state.offset=0;refresh();};
+$("#clearFocusBtn").onclick=()=>{state.focus="";state.offset=0;updateModeUI();refresh();};
+
+/* ---------- graph view ---------- */
+const cv=$("#graphCanvas"),ctx=cv.getContext("2d");
+let G={nodes:[],edges:[],byId:{}},view={x:0,y:0,k:1},sim=null,hoverNode=null,selNode=null;
+const COLORS={author:"#d29922",issue_open:"#3fb950",closed:"#8b949e",merged:"#a371f7",pr_open:"#58a6ff",retrigger:"#f85149",ci_report:"#39c5cf"};
+function nodeColor(n){if(n.kind==="author")return COLORS.author;
+  if(n.kind==="event")return n.event_type==="retrigger"?COLORS.retrigger:COLORS.ci_report;
+  if(n.state==="merged")return COLORS.merged; if(n.state==="open")
+    return n.item_kind==="pr"?COLORS.pr_open:COLORS.issue_open; return COLORS.closed;}
+function nodeRadius(n){if(n.kind==="event")return 2.6+Math.sqrt(n.deg||1)*1.1;
+  if(state.mode==="closes")return 3.5+Math.sqrt(n.deg||1)*2.0;
+  return n.kind==="author"?6+Math.sqrt(n.weight)*2.2:3.8;}
+
+async function loadGraph(){
+  if(state.mode==="closes")return loadCloses();
+  if(state.mode==="retrigger")return loadRetrigger();
+  const my=seqOf("graph");
+  const p=Object.assign(filt(),{max_items:800,max_authors:80});
+  let win="";
+  if(!p.from){ /* review: the default view showed ~2 days of 138k items -
+                  default to the last 30 days and say so */
+    const d30=new Date(Date.now()-29*864e5);
+    p.from=d30.getFullYear()+"-"+String(d30.getMonth()+1).padStart(2,"0")+"-"+String(d30.getDate()).padStart(2,"0");
+    win=" · window: last 30 days (set From/To to change)";}
+  const d=await api("/api/graph",p);
+  if(my!==_seq.graph)return;
+  G={nodes:d.nodes.map(n=>Object.assign(n,{x:(Math.random()-.5)*400,y:(Math.random()-.5)*400,vx:0,vy:0})),
+     edges:d.edges,byId:{}};
+  for(const n of G.nodes)G.byId[n.id]=n;
+  G.topAuthors=new Set(G.nodes.filter(n=>n.kind==="author")
+    .sort((a,b)=>(b.weight||0)-(a.weight||0)).slice(0,10).map(n=>n.id));
+  $("#viewStatus").textContent=(d.capped
+    ?"showing top "+d.shown+" of "+d.total+" matching items (newest first)"
+    :d.total+" matching items")+" — "+d.nodes.length+" nodes, "+d.edges.length+" edges"+win;
+  startSim();}
+
+/* connected components in a grid, largest first (review #graph):
+   no more single hairball where every component overlaps. */
+function layoutComponents(){
+  const adj={};
+  for(const e of G.edges){(adj[e.source]=adj[e.source]||[]).push(e.target);
+    (adj[e.target]=adj[e.target]||[]).push(e.source);}
+  const seen=new Set(),comps=[];
+  for(const n of G.nodes){if(seen.has(n.id))continue;
+    const st=[n.id],comp=[];seen.add(n.id);
+    while(st.length){const id=st.pop();comp.push(G.byId[id]);
+      for(const m of adj[id]||[])if(!seen.has(m)){seen.add(m);st.push(m);}}
+    comps.push(comp);}
+  comps.sort((a,b)=>b.length-a.length);
+  /* shelf packing with size-proportional cells: the first attempt put 545
+     components (mostly singletons) in fixed 560px cells = a 13km-wide void
+     that fitView squeezed to the 0.15 zoom floor. */
+  const TARGET_W=Math.max(2600,(cv.clientWidth||1200)*2);
+  let x=0,y=0,rowH=0;
+  comps.forEach((comp,i)=>comp.forEach(n=>n._comp=i));
+  for(const comp of comps){
+    const w=Math.max(80,Math.sqrt(comp.length)*50+36);
+    if(x+w>TARGET_W&&x>0){x=0;y+=rowH+12;rowH=0;}
+    const cx=x+w/2,cy=y+w/2;
+    const rad=Math.max(10,w/2-10);
+    comp.forEach((n,j)=>{const t=j/Math.max(1,comp.length)*2*Math.PI;
+      const rr=comp.length>1?rad*Math.sqrt(j/(comp.length-1)):0;
+      n.x=cx+Math.cos(t)*rr;n.y=cy+Math.sin(t)*rr;n.vx=0;n.vy=0;});
+    x+=w+12;rowH=Math.max(rowH,w);}
+  G.comps=comps;G.focusComp=computeFocusComp();}
+function computeFocusComp(){
+  if(!state.focus||!G.byId[state.focus])return null;
+  const adj={};
+  for(const e of G.edges){(adj[e.source]=adj[e.source]||[]).push(e.target);
+    (adj[e.target]=adj[e.target]||[]).push(e.source);}
+  const seen=new Set([state.focus]),st=[state.focus];
+  while(st.length){const id=st.pop();
+    for(const m of adj[id]||[])if(!seen.has(m)){seen.add(m);st.push(m);}}
+  return seen;}
+
+async function loadCloses(){
+  const p=Object.assign(filt(),{limit:1200,depth:$("#depthSel").value||2,
+    mindeg:$("#mindegSel").value||0});
+  if(state.focus)p.focus=state.focus;
+  const my=seqOf("closes");
+  const d=await api("/api/closes_graph",p);
+  if(my!==_seq.closes)return;
+  const deg={};for(const e of d.edges){deg[e.source]=(deg[e.source]||0)+1;
+    deg[e.target]=(deg[e.target]||0)+1;}
+  G={nodes:d.nodes.map(n=>Object.assign(n,{name:n.title,item_kind:n.kind,
+      x:(Math.random()-.5)*400,y:(Math.random()-.5)*400,vx:0,vy:0,deg:deg[n.id]||0})),
+     edges:d.edges,byId:{}};
+  for(const n of G.nodes)G.byId[n.id]=n;
+  layoutComponents();
+  needsFit=true;  /* новый layout - пересобрать view под него */
+  $("#viewStatus").textContent=d.nodes.length+" items · "+d.shown_edges+" closes edges"
+    +(d.focus?" · focus "+d.focus+" (depth "+d.depth+")":" · newest components first")
+    +" — "+d.total_edges+" edges in DB";
+  updateModeUI();
+  startSim();}
+
+async function loadRetrigger(){
+  const p=Object.assign(filt(),{limit:800,type:$("#typeSel").value||"all"});
+  const my=seqOf("retrigger");
+  const d=await api("/api/retrigger_graph",p);
+  if(my!==_seq.retrigger)return;
+  const deg={};for(const e of d.edges){deg[e.source]=(deg[e.source]||0)+1;
+    deg[e.target]=(deg[e.target]||0)+1;}
+  G={nodes:d.nodes.map(n=>Object.assign(n,{x:(Math.random()-.5)*400,y:(Math.random()-.5)*400,vx:0,vy:0,deg:deg[n.id]||0})),
+     edges:d.edges,byId:{}};
+  for(const n of G.nodes)G.byId[n.id]=n;
+  needsFit=true;
+  $("#viewStatus").textContent=d.shown_events+" of "+d.total_events+" CI events ("
+    +(d.by_type.retrigger||0)+" retrigger comments, "+(d.by_type.ci_report||0)+" run reports) — "
+    +G.nodes.length+" nodes, "+d.edges.length+" edges"
+    +(d.shown_events<d.total_events?"; newest first — narrow the period with From/To":"");
+  updateModeUI();
+  startSim();}
+
+function startSim(){
+  const W=cv.clientWidth,H=cv.clientHeight;
+  view={x:W/2,y:H/2,k:0.9};
+  // place authors on a circle, items near their author
+  const authors=G.nodes.filter(n=>n.kind==="author");
+  authors.forEach((a,i)=>{const t=i/Math.max(1,authors.length)*2*Math.PI;
+    a.x=Math.cos(t)*220;a.y=Math.sin(t)*220;});
+  for(const n of G.nodes.filter(n=>n.kind==="item")){
+    const a=G.byId["author:"+n.author]; if(a){n.x=a.x+(Math.random()-.5)*60;n.y=a.y+(Math.random()-.5)*60;}else{n.x=(Math.random()-.5)*500;n.y=(Math.random()-.5)*500;}}
+  let alpha=1;const N=G.nodes.length;
+  const noCross=state.mode==="closes";
+  const tick=()=>{
+    alpha=Math.max(0.02,alpha*0.985);
+    for(let i=0;i<N;i++){const a=G.nodes[i];
+      for(let j=i+1;j<N;j++){const b=G.nodes[j];
+        if(noCross&&a._comp!==b._comp)continue;  /* components keep their cells */
+        let dx=a.x-b.x,dy=a.y-b.y;let d2=dx*dx+dy*dy;
+        if(d2<1){dx=Math.random()-.5;dy=Math.random()-.5;d2=1;}
+        if(d2>90000)continue;
+        const f=Math.min(8,1400/d2)*alpha;const d=Math.sqrt(d2);
+        const fx=dx/d*f,fy=dy/d*f;a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}}
+    for(const e of G.edges){const a=G.byId[e.source],b=G.byId[e.target];if(!a||!b)continue;
+      const dx=b.x-a.x,dy=b.y-a.y;const d=Math.sqrt(dx*dx+dy*dy)||1;
+      const f=(d-70)*0.02*alpha;const fx=dx/d*f,fy=dy/d*f;
+      a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}
+    for(const n of G.nodes){
+      if(state.mode!=="closes"){n.vx-=n.x*0.004*alpha;n.vy-=n.y*0.004*alpha;}
+      n.x+=Math.max(-12,Math.min(12,n.vx));n.y+=Math.max(-12,Math.min(12,n.vy));n.vx*=0.85;n.vy*=0.85;}
+    draw();
+    if(alpha>0.021)sim=requestAnimationFrame(tick);
+    else{sim=null;if(needsFit){needsFit=false;fitView();}draw();}};
+  if(sim)cancelAnimationFrame(sim);sim=requestAnimationFrame(tick);}
+
+function draw(){
+  const dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr;}
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.save();ctx.translate(view.x,view.y);ctx.scale(view.k,view.k);
+  const closesMode=state.mode==="closes";
+  const ka=1/Math.sqrt(view.k);
+  ctx.strokeStyle="#484f58c0";ctx.lineWidth=1/view.k;
+  for(const e of G.edges){const a=G.byId[e.source],b=G.byId[e.target];if(!a||!b)continue;
+    if(!closesMode){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();continue;}
+    const dx=b.x-a.x,dy=b.y-a.y;const d=Math.hypot(dx,dy)||1;
+    const ux=dx/d,uy=dy/d;
+    const ra=nodeRadius(a)*ka+2/view.k,rb=nodeRadius(b)*ka+9/view.k;
+    if(d<ra+rb+2)continue;
+    const ax=a.x+ux*ra,ay=a.y+uy*ra,bx=b.x-ux*rb,by=b.y-uy*rb;
+    ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
+    if(view.k>0.45){const s=6/view.k;
+      ctx.beginPath();ctx.moveTo(bx,by);
+      ctx.lineTo(bx-ux*s-uy*s*0.55,by-uy*s+ux*s*0.55);
+      ctx.lineTo(bx-ux*s+uy*s*0.55,by-uy*s-ux*s*0.55);
+      ctx.closePath();ctx.fillStyle="#484f58c0";ctx.fill();}}
+  for(const n of G.nodes){const r=nodeRadius(n)*ka;
+    ctx.beginPath();ctx.arc(n.x,n.y,r,0,7);
+    ctx.fillStyle=nodeColor(n);ctx.globalAlpha=(hoverNode&&n!==hoverNode)?0.45:1;
+    ctx.fill();
+    if(n===selNode||(closesMode&&n.id===state.focus)){ctx.globalAlpha=1;
+      ctx.strokeStyle="#e6edf3";ctx.lineWidth=(closesMode&&n.id===state.focus?2.5:2)/view.k;ctx.stroke();}
+    ctx.globalAlpha=1;
+    if(n.kind==="author"&&(view.k>0.55||(G.topAuthors&&G.topAuthors.has(n.id)))){ctx.fillStyle="#e6edf3";
+      ctx.font=(12/view.k)+"px sans-serif";ctx.textAlign="center";
+      ctx.fillText(n.name,n.x,n.y-r-4/view.k);}
+    else if(closesMode&&(n===hoverNode||n.id===state.focus||(G.focusComp&&G.focusComp.has(n.id)))){
+      ctx.fillStyle="#8b949e";
+      ctx.font=(10/view.k)+"px sans-serif";ctx.textAlign="center";
+      ctx.fillText("#"+n.number,n.x,n.y+r+11/view.k);}}
+  ctx.restore();}
+
+function toWorld(px,py){return{x:(px-view.x)/view.k,y:(py-view.y)/view.k};}
+function hitTest(px,py){const w=toWorld(px,py);let best=null,bd=1e9;
+  const ka=1/Math.sqrt(view.k);
+  for(const n of G.nodes){const dx=n.x-w.x,dy=n.y-w.y;const d=dx*dx+dy*dy;
+    const r=nodeRadius(n)*ka+4/view.k;  /* drawn radius + 4px slop, in world units */
+    if(d<r*r&&d<bd){bd=d;best=n;}}return best;}
+/* canvas interaction: Pointer Events - mouse, touch and pen share one
+   code path; two pointers = pinch zoom centred between them (review #7). */
+let dragging=false,dragLast=null,dragMoved=0;
+const ptrs=new Map();
+let pinchD0=0,pinchK0=1;
+function ptrDist(){const it=[...ptrs.values()];
+  return it.length<2?0:Math.hypot(it[0].x-it[1].x,it[0].y-it[1].y);}
+function ptrCenter(){const it=[...ptrs.values()];
+  return it.length<2?null:{x:(it[0].x+it[1].x)/2,y:(it[0].y+it[1].y)/2};}
+function hoverTip(ev){
+  const rect=cv.getBoundingClientRect();const px=ev.clientX-rect.left,py=ev.clientY-rect.top;
+  const n=hitTest(px,py);hoverNode=n;
+  const tip=$("#tip");
+  if(n){tip.style.display="block";tip.style.left=Math.min(px+14,rect.width-350)+"px";tip.style.top=(py+10)+"px";
+    tip.innerHTML=n.kind==="author"?"<b>"+esc(n.name)+"</b> · "+n.weight+" links"
+      :n.kind==="event"?"<b>"+esc(n.name)+"</b><br><span style='color:#8b949e'>"+esc(n.at)+" · "+esc(n.phrase||"")+"</span>"
+      :"#"+n.number+" "+esc(n.name)+"<br><span style='color:#8b949e'>"+(n.item_kind||n.kind)+" · "+n.state+" · "+esc(n.author)+" · "+String(n.created).slice(0,10)+"</span>";
+    cv.style.cursor="pointer";}
+  else{tip.style.display="none";cv.style.cursor="grab";}
+  if(!sim)draw();}
+function canvasClick(cx,cy){
+  const rect=cv.getBoundingClientRect();
+  const n=hitTest(cx-rect.left,cy-rect.top);
+  if(n){selNode=n;showDetail(n);}  /* author filtering: explicit button in the panel */
+  else{selNode=null;$("#detail").style.display="none";}
+  if(!sim)draw();}
+cv.addEventListener("pointerdown",ev=>{
+  ev.preventDefault();
+  try{cv.setPointerCapture(ev.pointerId);}catch(e){}
+  ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+  $("#tip").style.display="none";
+  if(ptrs.size===1){dragging=true;dragMoved=0;dragLast={x:ev.clientX,y:ev.clientY};}
+  else if(ptrs.size===2){dragging=false;dragMoved=1e9;
+    pinchD0=ptrDist()||1;pinchK0=view.k;}});
+cv.addEventListener("pointermove",ev=>{
+  if(ptrs.has(ev.pointerId))ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+  if(ptrs.size>=2&&pinchD0){
+    const d=ptrDist(),c=ptrCenter();
+    if(d>0&&c){const rect=cv.getBoundingClientRect();
+      const k2=Math.max(0.15,Math.min(4,pinchK0*(d/pinchD0)));
+      const cx=c.x-rect.left,cy=c.y-rect.top;
+      view.x=cx-(cx-view.x)*(k2/view.k);view.y=cy-(cy-view.y)*(k2/view.k);view.k=k2;}
+    if(!sim)draw();return;}
+  if(dragging&&dragLast){
+    dragMoved+=Math.abs(ev.clientX-dragLast.x)+Math.abs(ev.clientY-dragLast.y);
+    view.x+=ev.clientX-dragLast.x;view.y+=ev.clientY-dragLast.y;
+    dragLast={x:ev.clientX,y:ev.clientY};draw();return;}
+  if(ev.pointerType==="mouse")hoverTip(ev);});
+function endPointer(ev){
+  ptrs.delete(ev.pointerId);
+  if(ptrs.size<2)pinchD0=0;
+  if(ptrs.size===1){const p=[...ptrs.values()][0];
+    dragging=true;dragMoved=1e9;dragLast={x:p.x,y:p.y};return;}
+  if(ptrs.size===0){
+    if(dragging&&dragMoved<6&&ev.type==="pointerup")canvasClick(ev.clientX,ev.clientY);
+    dragging=false;dragLast=null;}}
+cv.addEventListener("pointerup",endPointer);
+cv.addEventListener("pointercancel",endPointer);
+cv.addEventListener("wheel",ev=>{ev.preventDefault();
+  const rect=cv.getBoundingClientRect();const px=ev.clientX-rect.left,py=ev.clientY-rect.top;
+  const f=Math.exp(-(ev.deltaY||0)*0.0016);  /* smooth, scales with deltaY */
+  const k2=Math.max(0.15,Math.min(4,view.k*f));
+  view.x=px-(px-view.x)*(k2/view.k);view.y=py-(py-view.y)*(k2/view.k);view.k=k2;
+  if(!sim)draw();},{passive:false});
+/* keyboard access (review #shell): arrows pan, +/- zoom, Enter opens the
+   details of the node nearest the viewport centre, Esc closes the panel */
+cv.tabIndex=0;
+cv.setAttribute("aria-label","Graph canvas: arrow keys pan, plus and minus zoom, Enter opens details of the nearest item, Escape closes details");
+cv.addEventListener("keydown",ev=>{
+  const stp=60;let zoomTo=0;
+  if(ev.key==="ArrowLeft")view.x+=stp;
+  else if(ev.key==="ArrowRight")view.x-=stp;
+  else if(ev.key==="ArrowUp")view.y+=stp;
+  else if(ev.key==="ArrowDown")view.y-=stp;
+  else if(ev.key==="+"||ev.key==="=")zoomTo=Math.min(4,view.k*1.25);
+  else if(ev.key==="-"||ev.key==="_")zoomTo=Math.max(0.15,view.k/1.25);
+  else if(ev.key==="Enter"){
+    const w=toWorld(cv.clientWidth/2,cv.clientHeight/2);
+    let best=null,bd=1e9;
+    for(const nd of G.nodes){const dx=nd.x-w.x,dy=nd.y-w.y;const d=dx*dx+dy*dy;
+      if(d<bd){bd=d;best=nd;}}
+    if(best){selNode=best;showDetail(best);}}
+  else if(ev.key==="Escape"){selNode=null;$("#detail").style.display="none";}
+  else return;
+  ev.preventDefault();
+  if(zoomTo){const cx=cv.clientWidth/2,cy=cv.clientHeight/2;
+    view.x=cx-(cx-view.x)*(zoomTo/view.k);
+    view.y=cy-(cy-view.y)*(zoomTo/view.k);view.k=zoomTo;}
+  if(!sim)draw();});
+function fitView(){const W=cv.clientWidth,H=cv.clientHeight;
+  if(!G.nodes.length)return;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const n of G.nodes){x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);}
+  const bw=Math.max(50,x1-x0),bh=Math.max(50,y1-y0);
+  view.k=Math.max(0.15,Math.min(3,Math.min(W/(bw+80),H/(bh+80))));
+  view.x=W/2-(x0+x1)/2*view.k;view.y=H/2-(y0+y1)/2*view.k;}
+let needsFit=true;
+function toggleFs(){document.body.classList.toggle("fs");
+  const fs=document.body.classList.contains("fs");
+  $("#fsBtn").textContent=fs?"✕ exit":"⛶";
+  /* review: keep the current view - redraw re-measures the canvas,
+     no data reload, no re-layout from random positions */
+  requestAnimationFrame(()=>draw());}
+$("#fsBtn").onclick=toggleFs;
+window.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape"&&document.body.classList.contains("fs"))toggleFs();});
+function showDetail(n){
+  const d=$("#detail");
+  let html="";
+  if(n.kind==="author"){
+    html="<h3>"+esc(n.name)+"</h3><div class='row'>"+(n.weight||0)+" links</div>"
+      +"<div class='row' style='margin-top:8px'><a href='#' id='authBtn'>⤵ filter by this author</a></div>";
+  }else if(n.kind==="event"){
+    html="<h3>"+esc(n.name)+"</h3><div class='row'>"+esc(n.at)+"</div>"
+      +"<div class='row' style='margin-top:8px'><a target='_blank' rel='noopener' href='"+esc(ghUrl(n.url))+"'>open comment on GitHub ↗</a></div>";
+  }else if(n.number){
+    const ik=n.item_kind||n.kind;
+    html="<h3>#"+n.number+" "+esc(n.name)+"</h3>"
+      +"<div class='row'><span class='badge b-"+n.state+"'>"+n.state+"</span> "+ik+" · by "+esc(n.author)+" · "+String(n.created).slice(0,10)+"</div>"
+      +"<div class='row'>"+(Array.isArray(n.labels)?n.labels:String(n.labels||"").split(",")).filter(Boolean).slice(0,6).map(l=>"<span class='lab'>"+esc(l)+"</span>").join("")+"</div>"
+      +"<div class='row' style='margin-top:8px'><a target='_blank' href='https://github.com/ClickHouse/ClickHouse/"+(ik==="pr"?"pull":"issues")+"/"+n.number+"'>open on GitHub ↗</a>"
+      +(state.mode==="closes"?" · <a href='#' id='hoodBtn'>⌖ neighborhood</a>":"")+"</div>";
+  }else return;
+  d.style.display="block";
+  d.innerHTML="<span id='detailClose' title='close'>✕</span>"+html;
+  $("#detailClose").onclick=()=>{selNode=null;d.style.display="none";if(!sim)draw();};
+  const hb=$("#hoodBtn");
+  if(hb)hb.onclick=ev=>{ev.preventDefault();state.focus=n.id;state.offset=0;updateModeUI();refresh();};
+  const ab=$("#authBtn");
+  if(ab)ab.onclick=ev=>{ev.preventDefault();state.author=n.name;
+    $("#authorIn").value=n.name;state.offset=0;refresh();};}
+
+/* ---------- search view ---------- */
+let searchBusy=false;
+function updateSortArrows(){
+  document.querySelectorAll("#tab-search th.srt").forEach(th=>{
+    th.textContent=th.textContent.replace(/ [↑↓]$/,"");
+    if(th.dataset.sort===state.sort)
+      th.textContent+=state.sortdir==="asc"?" ↑":" ↓";});}
+async function loadSearch(){
+  const my=seqOf("search");
+  searchBusy=true;$("#moreBtn").disabled=true;
+  try{
+  const d=await api("/api/search",Object.assign(filt(),{limit:100,offset:state.offset,
+    sort:state.sort,sortdir:state.sortdir}));
+  if(my!==_seq.search)return;
+  const ex=d.exact;
+  $("#exactBox").innerHTML=ex
+    ?"<div class='card' style='margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'>"
+     +"<a target='_blank' rel='noopener' href='"+esc(ghUrl(ex.url))+"'>Open #"+ex.number+" on GitHub ↗</a>"
+     +"<span style='flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(ex.title)+"'>"+esc(ex.title)+"</span>"
+     +"<span style='color:var(--muted)'>"+esc(ex.kind)+" · "+esc(ex.state)+"</span></div>"
+    :"";
+  const tb=$("#searchRows");
+  if(state.offset===0)tb.innerHTML="";
+  for(const r of d.rows){const [kind,num,title,st,author,created,closed,merged,labels,,url]=r,
+    closeDate=st==="merged"?(merged||closed):closed;
+    const tr=document.createElement("tr");
+    const su=esc(ghUrl(url));
+    const stateCls=["merged","open","closed"].includes(st)?st:"closed";
+    tr.innerHTML="<td class='num'><a target='_blank' rel='noopener' href='"+su+"'>"+esc(num)+"</a></td>"
+      +"<td><span class='badge b-"+(kind==="pr"?"pr":"issue")+"'>"+esc(kind)+"</span></td>"
+      +"<td><a target='_blank' rel='noopener' href='"+su+"'>"+esc(title)+"</a></td>"
+      +"<td><span class='badge b-"+stateCls+"'>"+st+"</span></td>"
+      +"<td>"+esc(author)+"</td><td class='num'>"+String(created).slice(0,10)+"</td>"
+      +"<td class='num'>"+(closeDate?String(closeDate).slice(0,10):"—")+"</td>"
+      +"<td>"+(labels||[]).slice(0,3).map(l=>"<span class='lab'>"+esc(l)+"</span>").join("")
+      +(labels.length>3?" <span class='num'>+"+(labels.length-3)+"</span>":"")+"</td>";
+    tb.appendChild(tr);}
+  state.offset+=d.rows.length;
+  $("#searchStatus").textContent=d.total+" matching · showing "+state.offset
+    +($("#botsChk").checked?"":" · automation excluded");
+  $("#moreBtn").style.display=state.offset<d.total?"":"none";
+  }finally{searchBusy=false;$("#moreBtn").disabled=false;}}
+$("#moreBtn").onclick=()=>{if(!searchBusy)loadSearch();};
+
+/* ---------- timeline view ---------- */
+async function loadTimeline(){
+  const my=seqOf("timeline");
+  const d=await api("/api/timeline",Object.assign(filt(),{months:36}));
+  if(my!==_seq.timeline)return;
+  /* colors match the graph legend: issues green, PRs blue (review #graph) */
+  const series=[["created_issues","issues created","#3fb950"],
+    ["created_prs","PRs created","#58a6ff"],["merged_prs","PRs merged","#a371f7"],
+    ["closed_issues","issues closed","#8b949e"]];
+  const W=Math.max(700,d.months.length*22+60),H=320,pad={l:46,r:10,t:14,b:40};
+  const maxV=Math.max(1,...series.flatMap(([k])=>d.data[k]));
+  const lin=v=>v/maxV*(H-pad.t-pad.b);  /* linear - sqrt lied about ratios */
+  let s="<svg width='100%' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  for(let g=1;g<=4;g++){const v=maxV*g/4,y=H-pad.b-lin(v);
+    s+="<line class='gridline' x1='"+pad.l+"' y1='"+y+"' x2='"+(W-pad.r)+"' y2='"+y+"'/>"
+      +"<text x='"+(pad.l-6)+"' y='"+(y+3)+"' text-anchor='end'>"+Math.round(v)+"</text>";}
+  const gw=(W-pad.l-pad.r)/Math.max(1,d.months.length);
+  d.months.forEach((m,i)=>{
+    series.forEach(([k,,c],j)=>{const v=d.data[k][i];const h=lin(v);
+      const x=pad.l+i*gw+2+j*(gw-8)/4;
+      s+="<rect x='"+x+"' y='"+(H-pad.b-h)+"' width='"+Math.max(2,(gw-8)/4-1)+"' height='"+h+"' fill='"+c+"'><title>"+m+" · "+k+": "+v+"</title></rect>";});
+    if(i%3===0)s+="<text x='"+(pad.l+i*gw+gw/2)+"' y='"+(H-pad.b+16)+"' text-anchor='middle'>"+m.slice(0,4)+"-"+m.slice(4)+"</text>";});
+  /* the current month is partial - outline it so the drop is not misread
+     as a collapse (review #timeline) */
+  const nowD=new Date();
+  const curM=String(nowD.getFullYear())+String(nowD.getMonth()+1).padStart(2,"0");
+  const lastM=String(d.months[d.months.length-1]||"");
+  if(lastM===curM&&d.months.length){const i=d.months.length-1,x=pad.l+i*gw;
+    s+="<rect x='"+x+"' y='"+pad.t+"' width='"+gw+"' height='"+(H-pad.t-pad.b)
+      +"' fill='none' stroke='#8b949e' stroke-dasharray='4 3' rx='3'>"
+      +"<title>"+lastM+" is partial - "+nowD.getDate()+" days so far</title></rect>";
+    s+="<text x='"+(x+gw/2)+"' y='"+(H-pad.b+30)+"' text-anchor='middle' fill='#8b949e' font-size='10'>partial ("+nowD.getDate()+" d)</text>";}
+  s+="</svg>";$("#chartWrap").innerHTML=s;
+  $("#chartLegend").innerHTML=series.map(([k,l,c])=>
+    "<span><span class='sw' style='background:"+c+"'></span>"+l+"</span>").join("")
+    +"<span style='color:#8b949e'>linear scale · dashed outline = partial month</span>"
+    +timelineFilterNote();}
+/* the filter bar is hidden on this tab but its filters still apply -
+   name them in the legend so the chart is never silently scoped (review) */
+function timelineFilterNote(){
+  const f=[];
+  if(state.kind!=="all")f.push("kind: "+state.kind);
+  if(state.st!=="all")f.push("state: "+state.st);
+  if(state.label)f.push("label: "+state.label);
+  if(state.author)f.push("author: "+state.author);
+  if(state.q)f.push("text: "+state.q);
+  if(state.from||state.to)f.push((state.from||"…")+" … "+(state.to||"…"));
+  return f.length?"<span style='color:#d29922'>filters: "+esc(f.join(" · "))+"</span>":"";}
+
+/* ---------- analytics view ---------- */
+async function loadAnalytics(){
+  const my=seqOf("analytics");
+  const bp=botParams();
+  const [st,an]=await Promise.all([api("/api/stats",bp),api("/api/analytics",bp)]);
+  if(my!==_seq.analytics)return;
+  $("#statCards").innerHTML=buildStatCards(st,null);
+  $("#authorRows").innerHTML=an.top_authors.map(a=>
+    "<tr><td><a href='#' data-author='"+esc(a.author)+"'>"+esc(a.author)+"</a></td>"
+    +"<td class='num'>"+a.issues+"</td><td class='num'>"+a.prs+"</td><td class='num'>"+a.merged+"</td></tr>").join("");
+  $("#labelRows").innerHTML=an.top_labels.map(l=>
+    "<tr><td><span class='lab'>"+esc(l.label)+"</span></td><td class='num'>"+l.issues+"</td><td class='num'>"+l.prs+"</td></tr>").join("");}
+window.setAuthor=a=>{state.author=a;$("#authorIn").value=a;state.offset=0;
+  document.querySelector("[data-tab=search]").click();};
+$("#authorRows").onclick=e=>{const a=e.target.closest("a[data-author]");
+  if(a){e.preventDefault();setAuthor(a.dataset.author);}};
+
+function statValues(st){
+  const concluded=st.pulls.merged+st.pulls.closed_not_merged;
+  const medH=st.issues.median_close_hours;
+  return [["issues",st.issues.total],["PRs",st.pulls.total],
+    ["open issues",st.issues.open],["open PRs",st.pulls.open],
+    ["PRs merged · of concluded",concluded?100*st.pulls.merged/concluded:null],
+    ["draft PRs",st.pulls.draft],
+    ["median issue close · closed only",medH?medH/24:null],
+    ["closes links",st.closes_edges],
+    ["authors · distinct",st.authors_distinct??(st.issues.authors+st.pulls.authors)]];
+}
+function buildStatCards(st,prev){
+  const cur=statValues(st),pv=prev?statValues(prev):null;
+  return cur.map(([k,v],i)=>{
+    let vv=v==null?"—":(k.indexOf("of concluded")>=0?v.toFixed(1)+"%"
+      :(k.indexOf("median")>=0?Math.round(v)+" d":Number(v).toLocaleString()));
+    let dd="";
+    if(pv){const o=pv[i][1];
+      if(v!=null&&o!=null&&o!==0){const ch=100*(v-o)/Math.abs(o);
+        dd=" <span style='font-size:11px;color:"+(ch>=0?"#3fb950":"#f85149")+"'>"
+          +(ch>=0?"▲":"▼")+Math.abs(ch).toFixed(Math.abs(ch)<10?1:0)+"%</span>";}
+      else if(v!=null&&o===0&&v!==0)
+        dd=" <span style='font-size:11px;color:#3fb950'>▲new</span>";}
+    return "<div class='kv'><div class='v'>"+vv+dd+"</div><div class='k'>"+k+"</div></div>";
+  }).join("");}
+function isoLocal(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+$("#cmpBtn").onclick=async()=>{
+  const my=seqOf("cmp");
+  const t1=$("#cmpTo").value||isoLocal(new Date());
+  const t0=$("#cmpFrom").value||isoLocal(new Date(Date.now()-29*864e5));
+  const d0=new Date(t0+"T00:00:00"),d1=new Date(t1+"T00:00:00");
+  if(isNaN(d0)||isNaN(d1)||d1<d0){$("#cmpStatus").textContent="bad period";return;}
+  const len=Math.round((d1-d0)/864e5)+1;
+  const p1=new Date(d0.getTime()-864e5),p0=new Date(p1.getTime()-(len-1)*864e5);
+  const bp=botParams();
+  try{$("#cmpStatus").textContent="comparing…";
+    const [cur,prev]=await Promise.all([
+      api("/api/stats",Object.assign({from:t0,to:t1},bp)),
+      api("/api/stats",Object.assign({from:isoLocal(p0),to:isoLocal(p1)},bp))]);
+    if(my!==_seq.cmp)return;
+    $("#statCards").innerHTML=buildStatCards(cur,prev);
+    $("#cmpStatus").textContent=t0+" … "+t1+"  vs  "+isoLocal(p0)+" … "+isoLocal(p1);
+  }catch(e){$("#cmpStatus").textContent="error: "+e.message;}};
+$("#cmpClr").onclick=()=>{refresh();};
+function fmtH(h){h=+h||0;return h<48?h.toFixed(1)+" h":Math.round(h/24)+" d";}
+async function loadInsights(){
+  const my=seqOf("insights");
+  try{
+    const d=await api("/api/insights",botParams());
+    if(my!==_seq.insights)return;
+    const a=d.ageing;
+    $("#ageCards").innerHTML=[["open PRs",a.total],["age 0–7 d",a.b0_7],
+      ["8–30 d",a.b8_30],["31–90 d",a.b31_90],["90+ d",a.b90p],
+      ["median age",Math.round(a.med_age)+" d"],
+      ["stale · 30 d no update",a.stale]].map(([k,v])=>
+      "<div class='kv'><div class='v'>"+Number(v).toLocaleString()+"</div><div class='k'>"+k+"</div></div>").join("");
+    $("#ageRows").innerHTML=d.age_by_label.map(r=>
+      "<tr><td><span class='lab'>"+esc(r.label)+"</span></td><td class='num'>"+r.n
+      +"</td><td class='num'>"+Math.round(r.med_age)+" d</td></tr>").join("")
+      ||"<tr><td colspan='3' style='color:var(--muted)'>no data</td></tr>";
+    $("#latRows").innerHTML=d.latency_by_label.map(r=>
+      "<tr><td><span class='lab'>"+esc(r.label)+"</span></td><td class='num'>"+fmtH(r.med_h)
+      +"</td><td class='num'>"+fmtH(r.p90_h)+"</td><td class='num'>"+r.n.toLocaleString()+"</td></tr>").join("")
+      ||"<tr><td colspan='4' style='color:var(--muted)'>no merges in window</td></tr>";
+    $("#busRows").innerHTML=d.bus_factor.map(r=>
+      "<tr><td><span class='lab'>"+esc(r.label)+"</span>"+(r.share>=0.5?" ⚠":"")
+      +"</td><td>"+esc(r.top_assignee)+"</td><td class='num'>"+(100*r.share).toFixed(0)+"%</td><td class='num'>"+r.total+"</td></tr>").join("")
+      ||"<tr><td colspan='4' style='color:var(--muted)'>no data</td></tr>";
+    $("#bpRows").innerHTML=d.backport_branches.map(r=>
+      "<tr><td>"+esc(r.base)+"</td><td class='num'>"+r.total.toLocaleString()
+      +"</td><td class='num'>"+r.merged.toLocaleString()
+      +"</td><td class='num'"+(r.pending?" style='color:#d29922'":"")+">"+r.pending+"</td></tr>").join("");
+    $("#bpOrigRows").innerHTML=d.backport_originals.map(r=>
+      "<tr><td><a target='_blank' rel='noopener' href='https://github.com/ClickHouse/ClickHouse/pull/"+r.pr+"' title='"+esc(r.title)+"'>#"+r.pr+"</a></td>"
+      +"<td class='num'>"+r.n+"</td><td style='max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.branches.join(", "))+"'>"+esc(r.branches.join(", "))+"</td>"
+      +"<td class='num'>"+(r.pending||"")+"</td></tr>").join("");
+    const o=d.orphans;
+    $("#orphanCards").innerHTML=[["bugs closed without a PR",o.closed_no_pr],
+      ["bugs open 1y+ with no PR",o.open_year_no_pr]].map(([k,v])=>
+      "<div class='kv'><div class='v'>"+v.toLocaleString()+"</div><div class='k'>"+k+"</div></div>").join("");
+    $("#orphanNote").textContent="bug / potential bug issues with no row in closes_edges — no PR ever closed or referenced them";
+    const orow=r=>"<tr><td class='num'><a target='_blank' rel='noopener' href='https://github.com/ClickHouse/ClickHouse/issues/"+r.number+"'>#"+r.number+"</a></td>"
+      +"<td style='max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.title)+"'>"+esc(r.title)+"</td>";
+    $("#orphRows").innerHTML=o.closed_list.map(r=>orow(r)+"<td class='num'>"+esc(r.closed)+"</td></tr>").join("");
+    $("#orphOpenRows").innerHTML=o.open_list.map(r=>orow(r)+"<td class='num'>"+esc(r.created)+"</td></tr>").join("");
+  }catch(e){$("#cmpStatus").textContent="";}}
+
+/* ---------- CI analytics (CI triggers per day per user) ---------- */
+function ciDefaults(){const t=new Date();const f=new Date(t.getTime()-89*864e5);
+  const fmt=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  $("#ciFrom").value=fmt(f);$("#ciTo").value=fmt(t);}
+$("#ciApply").onclick=()=>loadCIAnalytics();
+$("#ciTop").onchange=()=>loadCIAnalytics();
+$("#ccBp").onchange=()=>loadCIAnalytics();
+async function loadCIAnalytics(){
+  const my=seqOf("cian");
+  if(!$("#ciFrom").value)ciDefaults();
+  const p=Object.assign({from:$("#ciFrom").value,to:$("#ciTo").value,
+    top:$("#ciTop").value},botParams());
+  const d=await api("/api/retrigger_analytics",p);
+  if(my!==_seq.cian)return;
+  $("#ciStatus").textContent=d.total+" CI triggers ("+(d.total-d.force_pushes)+" commits + "+d.force_pushes+" force pushes) · "+d.nusers+" users · "
+    +d.period[0]+" → "+d.period[1]
+    +(d.bots_included?" (bots included)":" (bots excluded)")
+    +(d.period_truncated?" · period over 400 d - showing the last 400":"");
+  const bd=d.daily.length?Math.max(...d.daily):0;
+  const bdi=bd?d.days[d.daily.indexOf(bd)]:"—";
+  $("#ciCards").innerHTML=[["CI triggers",d.total.toLocaleString()],
+    ["users",d.nusers.toLocaleString()],
+    ["busiest day",bd+" ("+bdi+")"],
+    ["avg/day",d.days.length?(d.total/d.days.length).toFixed(1):"0"]]
+    .map(([k,v])=>"<div class='kv'><div class='v'>"+v+"</div><div class='k'>"+k+"</div></div>").join("");
+  renderCiDaily(d);renderCiHeat(d);
+  $("#ciRows").innerHTML=d.users.map(u=>
+    "<tr><td>"+esc(u.author)+"</td><td class='num'>"+u.total+"</td><td class='num'>"+u.active_days+"</td><td class='num'>"+u.max_day+"</td><td class='num'>"+(u.last||"—")+"</td></tr>").join("");
+  await loadCommitCI(p);
+  loadActions(p).catch(e=>{const el=$("#actStatus");
+    if(el)el.textContent="Actions data: "+e;});
+}
+async function loadActions(p){
+  const my=seqOf("act");
+  const d=await api("/api/action_runs",{from:p.from,to:p.to,top:Math.min(+p.top||30,50),bots:p.bots,bot_patterns:p.bot_patterns});
+  if(my!==_seq.act)return;
+  $("#actStatus").textContent=d.total_runs+" runs · "+d.total_reruns+" re-runs ("+d.reruns_bot+" bot / "+d.reruns_human+" human) · "+d.nusers+" actors · "+d.period[0]+" → "+d.period[1]+(d.period_truncated?" · period over 400 d - showing the last 400":"");
+  const covpct=d.all_runs?Math.round(100*d.mapped_runs/d.all_runs):0;
+  $("#actNotes").innerHTML=(d.truncated_days&&d.truncated_days.length?"⚠ GitHub caps the runs listing at 1,000/day — truncated days: "+d.truncated_days.map(m=>m.day+" (−"+m.truncated_missing+")").join(", ")+" · ":"")
+    +"PR links exist for "+covpct+"% of runs (API limitation; fork-branch runs often have none) — the PR table is a lower bound · re-run actor = attempt-level for recent re-runs, run-level otherwise";
+  renderActDaily(d);
+  $("#actRows").innerHTML=d.top_prs.map(r=>
+    "<tr><td><a href='https://github.com/ClickHouse/ClickHouse/pull/"+r.pr_number+"' target='_blank' rel='noopener'>#"+r.pr_number+"</a></td>"
+    +"<td style='max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.title)+"'>"+esc(r.title)+"</td>"
+    +"<td style='color:var(--muted)'>"+esc(r.state||"—")+"</td>"
+    +"<td class='num'>"+r.runs+"</td><td class='num'><b>"+r.reruns+"</b></td></tr>").join("")
+    ||"<tr><td colspan='5' style='color:var(--muted)'>no PR-linked runs in this period</td></tr>";
+  $("#actUserRows").innerHTML=d.users.map(u=>
+    "<tr><td>"+esc(u.actor)+"</td><td class='num'>"+u.runs+"</td><td class='num'>"+(u.is_bot?"<b>"+u.reruns+"</b>":u.reruns)+"</td><td>"+(u.is_bot?"🤖":"")+"</td></tr>").join("")
+    ||"<tr><td colspan='4' style='color:var(--muted)'>no data</td></tr>";
+}
+function renderActDaily(d){
+  if(!d.days.length){$("#actDaily").innerHTML="";return;}
+  const W=Math.max(700,d.days.length*3+100),H=140,pad={l:46,r:14,t:10,b:22};
+  const maxV=Math.max(1,...d.daily.flatMap(r=>[r.runs,r.reruns]));
+  const lin=v=>v/maxV*(H-pad.t-pad.b);
+  const gw=(W-pad.l-pad.r)/d.days.length;
+  let s="<svg width='100%' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  for(let g=1;g<=3;g++){const v=maxV*g/3,y=H-pad.b-lin(v);
+    s+="<line class='gridline' x1='"+pad.l+"' y1='"+y.toFixed(1)+"' x2='"+(W-pad.r)+"' y2='"+y.toFixed(1)+"'/>"
+      +"<text x='"+(pad.l-6)+"' y='"+(y+3).toFixed(1)+"' text-anchor='end'>"+Math.round(v)+"</text>";}
+  [["runs","#8b949e"],["reruns","#f85149"]].forEach(([k,col])=>{
+    const pts=d.daily.map((r,i)=>(pad.l+i*gw+gw/2).toFixed(1)+","+(H-pad.b-lin(r[k])).toFixed(1));
+    s+="<polyline fill='none' stroke='"+col+"' stroke-width='1.6' points='"+pts.join(" ")+"'></polyline>";});
+  d.daily.forEach((r,i)=>{
+    s+="<rect x='"+(pad.l+i*gw).toFixed(1)+"' y='"+pad.t+"' width='"+Math.max(1,gw).toFixed(1)+"' height='"+(H-pad.t-pad.b)+"' fill='transparent'><title>"+d.days[i]+"\nruns: "+r.runs+"\nreruns: "+r.reruns+" (bot "+r.reruns_bot+" / human "+r.reruns_human+")</title></rect>";});
+  const li=[0,Math.floor(d.days.length/2),d.days.length-1];
+  li.forEach(i=>{s+="<text x='"+(pad.l+i*gw)+"' y='"+(H-6)+"'>"+d.days[i]+"</text>";});
+  s+="</svg>";$("#actDaily").innerHTML=s;}
+const CCKEYS=["master_commits","pr_commits","force_pushes","ci_reports","restart_push"];
+const CCCOLS={master_commits:"#58a6ff",pr_commits:"#a371f7",force_pushes:"#f85149",ci_reports:"#39c5cf",restart_push:"#d29922"};
+const CCLABELS={master_commits:"master commits",pr_commits:"PR push commits",force_pushes:"PR force pushes",ci_reports:"CI run reports",restart_push:"restart-by-push (master-sync/empty commits)"};
+async function loadCommitCI(p){
+  const my=seqOf("cc");
+  const d=await api("/api/commit_ci",{from:p.from,to:p.to,top:Math.min(+p.top||30,50),
+    include_backports:$("#ccBp").checked?"0":"1",
+    bots:p.bots,bot_patterns:p.bot_patterns});
+  if(my!==_seq.cc)return;
+  const sum=k=>d.daily.reduce((a,r)=>a+r[k],0);
+  $("#ccLegend").innerHTML=CCKEYS.map(k=>
+    "<span class='sw' style='background:"+CCCOLS[k]+"'></span>"+CCLABELS[k]+" · "+sum(k).toLocaleString()).join(" &nbsp;&nbsp; ")
+    +(d.backports_excluded?" · <b>backport/release PRs excluded</b>":"")
+    +(d.period_truncated?" · <b>period over 3650 d — showing the last 3650</b>":"")
+    +(d.report_start&&d.period[0]<d.report_start?" · <b>CI run reports start "+d.report_start+"</b>":"");
+  renderCcDaily(d);
+  $("#ccRows").innerHTML=d.top_prs.map(r=>
+    "<tr><td><a href='https://github.com/ClickHouse/ClickHouse/pull/"+r.pr_number+"' target='_blank' rel='noopener'>#"+r.pr_number+"</a></td>"
+    +"<td style='max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.title)+"'>"+esc(r.title)+"</td>"
+    +"<td style='color:var(--muted)'>"+esc(r.state||"—")+"</td>"
+    +"<td class='num'"+(r.capped?" title='GitHub caps the commit list at 250/PR - count truncated'":"")+">"+r.commits+(r.capped?" ⚠":"")+"</td>"
+    +"<td class='num'>"+r.force_pushes+"</td><td class='num'>"+r.retr+"</td><td class='num'><b>"+r.triggers+"</b></td><td class='num'>"+r.reports+"</td></tr>").join("")
+    ||"<tr><td colspan='8' style='color:var(--muted)'>no PR commits in this period yet</td></tr>";
+}
+function renderCcDaily(d){
+  if(!d.days.length){$("#ccDaily").innerHTML="";return;}
+  const W=Math.max(700,d.days.length*3+100),H=170,pad={l:46,r:14,t:10,b:22};
+  const maxV=Math.max(1,...d.daily.flatMap(r=>CCKEYS.map(k=>r[k])));
+  const lin=v=>v/maxV*(H-pad.t-pad.b);
+  const gw=(W-pad.l-pad.r)/d.days.length;
+  let s="<svg width='100%' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  for(let g=1;g<=3;g++){const v=maxV*g/3,y=H-pad.b-lin(v);
+    s+="<line class='gridline' x1='"+pad.l+"' y1='"+y.toFixed(1)+"' x2='"+(W-pad.r)+"' y2='"+y.toFixed(1)+"'/>"
+      +"<text x='"+(pad.l-6)+"' y='"+(y+3).toFixed(1)+"' text-anchor='end'>"+Math.round(v)+"</text>";}
+  /* one line per series - 4 bars/day at 1-2px were unreadable (review #cian) */
+  CCKEYS.forEach(k=>{
+    const pts=d.daily.map((r,i)=>(pad.l+i*gw+gw/2).toFixed(1)+","+(H-pad.b-lin(r[k])).toFixed(1));
+    s+="<polyline fill='none' stroke='"+CCCOLS[k]+"' stroke-width='1.6' points='"+pts.join(" ")+"'></polyline>";});
+  /* per-day hover target with all four values */
+  d.daily.forEach((r,i)=>{
+    s+="<rect x='"+(pad.l+i*gw).toFixed(1)+"' y='"+pad.t+"' width='"+Math.max(1,gw).toFixed(1)+"' height='"+(H-pad.t-pad.b)+"' fill='transparent'><title>"+d.days[i]+"\n"+CCKEYS.map(k=>CCLABELS[k]+": "+r[k]).join("\n")+"</title></rect>";});
+  const li=[0,Math.floor(d.days.length/2),d.days.length-1];
+  li.forEach(i=>{s+="<text x='"+(pad.l+i*gw).toFixed(1)+"' y='"+(H-6)+"'>"+d.days[i]+"</text>";});
+  s+="</svg>";$("#ccDaily").innerHTML=s;}
+function renderCiDaily(d){
+  if(!d.days.length){$("#ciDaily").innerHTML="";return;}
+  const W=Math.max(700,d.days.length*3+100),H=120,pad={l:40,r:60,t:8,b:22};
+  const maxV=Math.max(1,...d.daily);
+  const sq=v=>Math.sqrt(v/maxV)*(H-pad.t-pad.b);
+  let s="<svg width='100%' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  s+="<text x='"+(pad.l-6)+"' y='"+(H-pad.b-sq(maxV)+4)+"' text-anchor='end'>"+maxV+"</text>";
+  const bw=(W-pad.l-pad.r)/d.daily.length;
+  d.daily.forEach((v,i)=>{const h=sq(v);
+    s+="<rect x='"+(pad.l+i*bw).toFixed(1)+"' y='"+(H-pad.b-h).toFixed(1)+"' width='"+Math.max(1,bw-1).toFixed(1)+"' height='"+h.toFixed(1)+"' fill='#f85149'><title>"+d.days[i]+": "+v+"</title></rect>";});
+  const li=[0,Math.floor(d.daily.length/2),d.daily.length-1];
+  li.forEach(i=>{s+="<text x='"+(pad.l+i*bw)+"' y='"+(H-6)+"'>"+d.days[i]+"</text>";});
+  s+="</svg>";$("#ciDaily").innerHTML=s;}
+function renderCiHeat(d){
+  const wrap=$("#ciHeat");
+  if(!d.users.length){wrap.innerHTML="<div class='status'>no CI triggers in this period</div>";return;}
+  const labelW=170,cellH=16,gap=1;
+  const nD=d.days.length;
+  const availW=Math.max(300,(wrap.clientWidth||900))-labelW-10;
+  const cw=Math.max(3,Math.min(16,Math.floor(availW/nD)-gap));
+  const W=labelW+nD*(cw+gap)+10,H=d.users.length*(cellH+gap)+34;
+  const maxC=Math.max(1,...d.matrix.flat());
+  let s="<svg width='"+W+"' height='"+H+"' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  let lastM="";
+  d.days.forEach((ds,i)=>{const m=ds.slice(0,7);
+    if(m!==lastM){s+="<text x='"+(labelW+i*(cw+gap))+"' y='10'>"+m+"</text>";lastM=m;}});
+  d.users.forEach((u,r)=>{const y=16+r*(cellH+gap);
+    s+="<text x='"+(labelW-6)+"' y='"+(y+cellH-4)+"' text-anchor='end'>"+esc(u.author)+" ("+u.total+")</text>";
+    d.matrix[r].forEach((c,i)=>{const x=labelW+i*(cw+gap);
+      if(c){const op=(0.15+0.85*Math.sqrt(c/maxC)).toFixed(2);
+        s+="<rect x='"+x+"' y='"+y+"' width='"+cw+"' height='"+cellH+"' rx='2' fill='#f85149' fill-opacity='"+op+"'><title>"+esc(u.author)+" · "+d.days[i]+": "+c+"</title></rect>";}
+      else{s+="<rect x='"+x+"' y='"+y+"' width='"+cw+"' height='"+cellH+"' rx='2' fill='#21262d'><title>"+esc(u.author)+" · "+d.days[i]+": 0</title></rect>";}});});
+  s+="</svg>";
+  wrap.innerHTML="<div style='overflow-x:auto'>"+s+"</div>";}
+
+/* ---------- facets ---------- */
+async function loadFacets(){
+  try{const d=await api("/api/facets",filt());
+    const sel=$("#labelSel");const cur=sel.value;
+    sel.innerHTML="<option value=''>all labels</option>"+d.labels.map(l=>
+      "<option value='"+esc(l.name)+"'"+(l.name===cur?" selected":"")+">"+esc(l.name)+" ("+l.count+")</option>").join("");}catch(e){}}
+
+/* ---------- shared automation list (review #6) ---------- */
+const BOTS_DEFAULT="groeneai\nlocadex-agent\nclickgapai";
+function botsList(){try{const v=localStorage.getItem("ghGraphBots");
+  return v===null?BOTS_DEFAULT:v;}catch(e){return BOTS_DEFAULT;}}
+function botParams(){return {bots:$("#botsChk").checked?"1":"0",
+  bot_patterns:botsList().split("\n").map(s=>s.trim()).filter(Boolean).join(",")};}
+$("#botsChk").onchange=()=>{state.offset=0;refresh();};
+$("#botsEdit").onclick=()=>{$("#botsTa").value=botsList();
+  $("#botsModal").classList.remove("hidden");};
+$("#botsCancel").onclick=()=>$("#botsModal").classList.add("hidden");
+$("#botsSave").onclick=()=>{try{localStorage.setItem("ghGraphBots",$("#botsTa").value);}catch(e){}
+  $("#botsModal").classList.add("hidden");state.offset=0;refresh();};
+
+/* ---------- csv export menu ---------- */
+$("#csvBtn").onclick=e=>{e.stopPropagation();$("#csvMenu").classList.toggle("hidden");};
+document.addEventListener("click",()=>$("#csvMenu").classList.add("hidden"));
+
+/* ---------- refresh ---------- */
+/* deep links: tab/mode/filters/focus live in the URL hash, so a view can
+   be shared and survives reload (review #shell) */
+function stateToHash(){const p=[];
+  if(curTab!=="graph")p.push("t="+curTab);
+  if(state.mode!=="authors")p.push("m="+state.mode);
+  if(state.kind!=="all")p.push("k="+state.kind);
+  if(state.st!=="all")p.push("s="+state.st);
+  if(state.label)p.push("lab="+encodeURIComponent(state.label));
+  if(state.author)p.push("au="+encodeURIComponent(state.author));
+  if(state.from)p.push("fr="+state.from);
+  if(state.to)p.push("to="+state.to);
+  if(state.q)p.push("q="+encodeURIComponent(state.q));
+  if(state.focus)p.push("fo="+encodeURIComponent(state.focus));
+  return p.length?"#"+p.join("&"):"";}
+function syncHash(){const h=stateToHash();
+  if(h!==location.hash)
+    history.replaceState(null,"",h||location.pathname+location.search);}
+function readHash(){const h=location.hash.slice(1);if(!h)return;
+  const p=new URLSearchParams(h);
+  const t=p.get("t");
+  if(t&&["graph","search","timeline","analytics","cian"].includes(t))curTab=t;
+  const m=p.get("m");
+  if(m&&["authors","closes","retrigger"].includes(m))state.mode=m;
+  const k=p.get("k");
+  if(k&&["all","issue","pr"].includes(k))state.kind=k;
+  const s=p.get("s");
+  if(s&&["all","open","closed","merged"].includes(s))state.st=s;
+  state.label=p.get("lab")||"";
+  state.author=p.get("au")||"";
+  state.from=p.get("fr")||"";
+  state.to=p.get("to")||"";
+  state.q=p.get("q")||"";
+  state.focus=p.get("fo")||"";
+  activateTab(curTab);
+  $("#authorIn").value=state.author;$("#qIn").value=state.q;
+  $("#fromIn").value=state.from;$("#toIn").value=state.to;}
+window.addEventListener("hashchange",()=>{readHash();state.offset=0;refresh();});
+$("#shareBtn").onclick=async()=>{
+  const url=location.href;
+  try{await navigator.clipboard.writeText(url);
+    $("#navStatus").textContent="link copied to clipboard";}
+  catch(e){$("#navStatus").textContent=url;}};
+
+async function refresh(){
+  $("#navStatus").textContent="loading…";
+  syncHash();
+  drawActiveChips();
+  try{
+    loadFacets();  /* facet counts follow the active filters (review #search) */
+    if(curTab==="graph")await loadGraph();
+    else if(curTab==="search")await loadSearch();
+    else if(curTab==="timeline")await loadTimeline();
+    else if(curTab==="cian")await loadCIAnalytics();
+    else {await loadAnalytics();loadInsights();}
+    $("#navStatus").textContent="ClickHouse/ClickHouse · issues + PRs";
+  }catch(e){$("#navStatus").textContent="error: "+e.message;}}
+async function init(){
+  readHash();
+  $("#cmpTo").value=isoLocal(new Date());
+  $("#cmpFrom").value=isoLocal(new Date(Date.now()-29*864e5));
+  drawChips();
+  updateModeUI();
+  document.querySelectorAll("#tab-search th.srt").forEach(th=>{
+    th.onclick=()=>{const c=th.dataset.sort;
+      if(state.sort===c)state.sortdir=state.sortdir==="desc"?"asc":"desc";
+      else{state.sort=c;state.sortdir="desc";}
+      state.offset=0;updateSortArrows();loadSearch();};});
+  updateSortArrows();
+  await loadFacets();
+  await refresh();
+  window.addEventListener("resize",()=>{if(!sim)draw();});}
+init();
+</script>
+</body>
+</html>
