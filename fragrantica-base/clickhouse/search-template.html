@@ -1506,6 +1506,66 @@ let pushedDetail = 0;
    deepLinkBase remembers it, closeDetail arms noReopen so the hashchange
    handler swaps that entry for the filter view instead of reopening it */
 let deepLinkBase = null, noReopen = null, noReopenTo = '';
+function drawEgoGraph(d, box){
+  const W = 560, H = 430, cx = W / 2, cy = H / 2;
+  const hop = {};
+  d.edges.forEach(e => { if(hop[e.b] == null || e.hop < hop[e.b]) hop[e.b] = e.hop; });
+  const rings = {};
+  d.nodes.forEach(n => { if(n.id !== d.anchor){ const h = hop[n.id] || 1; (rings[h] = rings[h] || []).push(n); } });
+  const pos = { [d.anchor]: {x: cx, y: cy} };
+  Object.keys(rings).forEach(h => {
+    const list = rings[h], R = (+h === 1 ? 130 : 245);
+    list.forEach((n, i) => {
+      const a = (i / list.length) * Math.PI * 2 - Math.PI / 2;
+      pos[n.id] = {x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R};
+    });
+  });
+  const css = getComputedStyle(document.documentElement);
+  const accent = (css.getPropertyValue('--accent') || '#5fb3b3').trim();
+  const textC = (css.getPropertyValue('--text') || '#dce3ec').trim();
+  const muted = (css.getPropertyValue('--muted') || '#8b96a5').trim();
+  box.innerHTML = '';
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  cv.style.maxWidth = '100%'; cv.style.height = 'auto'; cv.style.cursor = 'pointer';
+  box.appendChild(cv);
+  const g = cv.getContext('2d');
+  d.edges.forEach(e => {
+    const a = pos[e.a], b = pos[e.b]; if(!a || !b) return;
+    g.strokeStyle = e.kind === 'content' ? muted : accent;
+    g.globalAlpha = e.kind === 'content' ? 0.5 : 0.75;
+    g.setLineDash(e.kind === 'content' ? [5, 4] : []);
+    g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  });
+  g.globalAlpha = 1; g.setLineDash([]);
+  d.nodes.forEach(n => {
+    const p = pos[n.id]; if(!p) return;
+    const anchor = n.id === d.anchor;
+    g.beginPath(); g.arc(p.x, p.y, anchor ? 17 : 12, 0, Math.PI * 2);
+    g.fillStyle = anchor ? accent : '#3a4656'; g.fill();
+    g.strokeStyle = accent; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = textC; g.font = (anchor ? '600 ' : '') + '11px -apple-system, sans-serif';
+    g.textAlign = 'center';
+    const label = (n.brand ? n.brand + ' ' : '') + (n.name || '');
+    g.fillText(label.length > 26 ? label.slice(0, 25) + '…' : label, p.x, p.y + (anchor ? 32 : 26));
+    if(n.rating != null){ g.fillStyle = muted; g.font = '10px -apple-system, sans-serif'; g.fillText('★ ' + (+n.rating).toFixed(2), p.x, p.y + (anchor ? 45 : 39)); }
+  });
+  const note = document.createElement('div');
+  note.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px';
+  note.textContent = d.source === 'content' ? 'no community votes yet — neighbours by shared accords (dashed)'
+    : d.source === 'mixed' ? 'community votes + composition fallback (dashed)'
+    : 'community “smells like” votes';
+  box.appendChild(note);
+  cv.addEventListener('click', ev => {
+    const r = cv.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (W / r.width), y = (ev.clientY - r.top) * (H / r.height);
+    let best = null, bd = 20;
+    d.nodes.forEach(n => { const p = pos[n.id]; if(!p) return;
+      const dd = Math.hypot(p.x - x, p.y - y); if(dd < bd){ bd = dd; best = n; } });
+    if(best && best.id !== d.anchor) openDetail(best.id);
+  });
+}
 var _detGen = 0;
 function loadDetailExtras(pid, drift){
   const gen = ++_detGen;
@@ -1540,6 +1600,11 @@ function loadDetailExtras(pid, drift){
     if(gen !== _detGen || !d || !d.notes || !d.notes.length) return;
     show('ntBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">How often reviewers mention each listed note (community pyramids are unverified).</div>' +
       d.notes.map(n => '<span class="chip" title="' + n.mentions + ' review mention(s)">' + esc(n.note) + ' · ' + n.mentions + '</span>').join(' '));
+  }).catch(() => {});
+  fetch('/api/ego_graph?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d) return;
+    const box = $('egoBox');
+    if(box) drawEgoGraph(d, box);
   }).catch(() => {});
   const loadReviews = q => fetch('/api/reviews?id=' + pid + '&limit=20' + (q ? '&q=' + encodeURIComponent(q) : ''))
     .then(r => r.ok ? r.json() : null).then(d => {
@@ -1703,6 +1768,7 @@ function renderDetail(d){
         '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
       '</div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
+    '<div class="dsec"><h3>🕸 Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
     '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
     '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +

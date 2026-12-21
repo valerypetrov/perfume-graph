@@ -4526,6 +4526,58 @@ def build_gift(seeds, gender='', budget=''):
                      for ov, _, r in scored[:12]]}
 
 
+def build_ego_graph(pid, depth=2, per_hop=12, node_cap=60):
+    """Dynamic ego graph around one perfume: BFS over 'reminds' edges (both
+    directions, Wilson-ranked). Perfumes with no (or too few) community
+    edges get composition-similarity neighbours instead, so even the least
+    popular perfume gets a real graph, not an empty one."""
+    if not ch(f"SELECT id FROM fragrances WHERE id = {int(pid)}"):
+        return None
+    edges, seen, frontier = [], {int(pid)}, [int(pid)]
+    for hop in range(1, depth + 1):
+        cand = {}
+        for u in frontier:
+            rows = ch(f"""SELECT oid, up, down FROM (
+                SELECT similar_id AS oid, up_votes AS up, down_votes AS down
+                FROM fragrance_similar WHERE id = {u} AND kind = 'reminds'
+                UNION ALL
+                SELECT id AS oid, up_votes AS up, down_votes AS down
+                FROM fragrance_similar WHERE similar_id = {u} AND kind = 'reminds')""")
+            for r in rows:
+                if r['oid'] in seen or r['oid'] == u:
+                    continue
+                w = _wilson(r['up'], r['down'])
+                if r['oid'] not in cand or w > cand[r['oid']][3]:
+                    cand[r['oid']] = (u, r['up'], r['down'], w)
+        ranked = sorted(cand.items(), key=lambda kv: (-kv[1][3], -kv[1][1], kv[0]))[:per_hop]
+        nxt = []
+        for oid, (u, up, down, w) in ranked:
+            if len(seen) >= node_cap:
+                break
+            seen.add(oid)
+            nxt.append(oid)
+            edges.append({'a': u, 'b': oid, 'up': up, 'down': down,
+                          'kind': 'reminds', 'hop': hop})
+        if not nxt:
+            break
+        frontier = nxt
+    # too few community neighbours at hop 1 -> augment with composition sim
+    if sum(1 for e in edges if e['hop'] == 1 and e['kind'] == 'reminds') < 4:
+        for r in content_similar(pid, topk=per_hop):
+            if r['id'] in seen:
+                continue
+            seen.add(r['id'])
+            edges.append({'a': int(pid), 'b': r['id'], 'up': 0, 'down': 0,
+                          'kind': 'content', 'hop': 1, 'sc': r.get('sc')})
+    kinds = {e['kind'] for e in edges}
+    source = 'content' if kinds == {'content'} else 'mixed' if len(kinds) > 1 else 'votes'
+    ids = ','.join(map(str, sorted(seen)))
+    nodes = ch(f"SELECT id, brand, name, year, rating_avg AS rating, "
+               f"family_norm AS family, toString(direction) AS dir "
+               f"FROM fragrances WHERE id IN ({ids})")
+    return {'anchor': int(pid), 'nodes': nodes, 'edges': edges, 'source': source}
+
+
 def get_perfume(pid):
     return _bounded('d:%d' % pid, 600, lambda: build_perfume(pid))
 
@@ -4855,6 +4907,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(200, json.dumps(_bounded('nbr' + pid, TTL,
                                      lambda p=int(pid): get_neighbors(p)), ensure_ascii=False))
+            elif path == '/api/ego_graph':
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                pid = (qs.get('id') or [''])[0]
+                if not _dig(pid):
+                    self._send(400, json.dumps({'error': 'bad id'}))
+                    return
+                try:
+                    depth = max(1, min(3, int((qs.get('depth') or ['2'])[0])))
+                except ValueError:
+                    depth = 2
+                if not _id_exists(int(pid)):
+                    self._send(404, json.dumps({'error': 'unknown id'}))
+                    return
+                d = _bounded('ego:' + pid + ':' + str(depth), TTL,
+                             lambda: build_ego_graph(int(pid), depth))
+                if d is None:
+                    self._send(404, json.dumps({'error': 'not found'}))
+                else:
+                    self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/similar_batch':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = (qs.get('ids') or [''])[0].split(',')
