@@ -3496,7 +3496,20 @@ async function expandNode(id, btn){
     const d = await (await fetch('/api/neighbors?id=' + id)).json();
     const cx = nodeById[id];
     if(!cx){ btn.textContent = 'node gone'; return; }
-    if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
+    if(!d.nodes || !d.nodes.length){
+      /* no community edges: build the neighbourhood from ClickHouse
+         composition similarity instead of showing an empty graph */
+      try{
+        const eg = await (await fetch('/api/ego_graph?id=' + id + '&depth=1')).json();
+        if(eg && eg.nodes && eg.nodes.length){
+          d = { nodes: eg.nodes.filter(n => n.id !== id).map(n =>
+                  [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
+                   [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
+                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0]) };
+        }
+      }catch(e2){}
+      if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; return; }
+    }
     const ekey = e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a;
     /* Claude review P2 #12: initGraph rebuilds `edges` but adj keeps the
        expanded sat edges — dedupe against adj[id] (dyn mode keeps its own

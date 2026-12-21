@@ -772,15 +772,29 @@ function doSearch(reset){
   }).then(d => {
     if(seq !== searchSeq) return;
     if(d.error) throw new Error(d.error);
-    total = d.total;
-    lastNoteVariants = d.noteVariants || [];   // review-5: show what nvar expanded to
-    lastDidYouMean = d.didYouMean || [];       // review-7 #6: 'sauvge' -> nearest names
-    rows = reset ? d.rows : rows.concat(d.rows);
-    $('grid').classList.remove('loading');
-    $('grid').setAttribute('aria-busy', 'false');
-    if(reset) kbIdx = -1;   // review: j/k must not remember a position from the old result set
-    renderHead(); renderGrid(reset);
-    if(reset) loadStats();
+    const applyResults = (d, relaxed) => {
+      if(seq !== searchSeq) return;
+      total = d.total;
+      lastNoteVariants = d.noteVariants || [];   // review-5: show what nvar expanded to
+      lastDidYouMean = d.didYouMean || [];       // review-7 #6: 'sauvge' -> nearest names
+      rows = reset ? d.rows : rows.concat(d.rows);
+      $('grid').classList.remove('loading');
+      $('grid').setAttribute('aria-busy', 'false');
+      if(reset) kbIdx = -1;   // review: j/k must not remember a position from the old result set
+      renderHead(); renderGrid(reset);
+      if(reset) loadStats();
+      if(relaxed) $('resSub').textContent = 'no matches above ' + F.mv + ' votes — showing all votes';
+    };
+    /* unpopular perfumes (few votes) are hidden by the default mv=100 gate;
+       a text search that finds nothing retries without it */
+    if(reset && F.q && !d.total && +F.mv > 0){
+      const p2 = new URLSearchParams(params()); p2.set('mv', '0');
+      fetch('/api/search?' + p2.toString()).then(r => r.json()).then(d2 => {
+        if(d2 && d2.total) applyResults(d2, true); else applyResults(d, false);
+      }).catch(() => applyResults(d, false));
+      return;
+    }
+    applyResults(d, false);
   }).catch(e => {
     if(seq !== searchSeq) return;
     $('grid').classList.remove('loading');
@@ -1507,14 +1521,15 @@ let pushedDetail = 0;
    handler swaps that entry for the filter view instead of reopening it */
 let deepLinkBase = null, noReopen = null, noReopenTo = '';
 function drawEgoGraph(d, box){
-  const W = 560, H = 430, cx = W / 2, cy = H / 2;
+  window.__egoLast = d;   // test hook: last ego payload drawn
+  const W = 560, H = 470, cx = W / 2, cy = H / 2;
   const hop = {};
   d.edges.forEach(e => { if(hop[e.b] == null || e.hop < hop[e.b]) hop[e.b] = e.hop; });
   const rings = {};
   d.nodes.forEach(n => { if(n.id !== d.anchor){ const h = hop[n.id] || 1; (rings[h] = rings[h] || []).push(n); } });
   const pos = { [d.anchor]: {x: cx, y: cy} };
   Object.keys(rings).forEach(h => {
-    const list = rings[h], R = (+h === 1 ? 130 : 245);
+    const list = rings[h], R = (+h === 1 ? 125 : 195);
     list.forEach((n, i) => {
       const a = (i / list.length) * Math.PI * 2 - Math.PI / 2;
       pos[n.id] = {x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R};
