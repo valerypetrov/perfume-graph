@@ -317,7 +317,9 @@ def test_similar_batch_and_winner_row_sql():
     from opposite directions."""
     assert '_edge_rank(' in inspect.getsource(gs.get_similar_batch)
     src = open(gs.__file__, encoding='utf-8').read()
-    assert src.count('max_by((up_votes, down_votes)') == 2
+    # winner-row sites: build_perfume carousel, dupes(), build_similar_ex (was 2,
+    # a third legitimate site landed with the ego graph — count drift, not a regression)
+    assert src.count('max_by((up_votes, down_votes)') == 3
 
 
 def test_fingerprint_hashes_nulls():
@@ -391,3 +393,50 @@ def test_content_similar_mapping():
 def test_content_similar_empty():
     gs.ch = FakeCH([])
     assert gs.content_similar(999999) == []
+
+
+# ---- pairwise similarity (gift finder redesign) ----
+
+def _mkrow(**kw):
+    base = dict(id=1, brand='B', name='N', year=2000, gender='male', dir='woody',
+                top_notes=[], middle_notes=[], base_notes=[], flat_notes=[],
+                accords=[], rating=4.0, votes=1000,
+                rating_hist={'1': 10, '2': 10, '3': 20, '4': 30, '5': 30},
+                lo=3.0, si=2.0, pv=3.5, seasons={}, daypart={})
+    base.update(kw)
+    return gs._pair_prep(base, {'n': 1000, 'mu': 4.0, 'lo_mu': 3.2, 'si_mu': 2.28,
+                                'notes': {}, 'accords': {}})
+
+
+def test_pair_content_symmetric_and_self_is_one():
+    kw = dict(top_notes=['Bergamot'], middle_notes=['Jasmine'],
+              base_notes=['Musk'], accords=['floral', 'musky'],
+              seasons={'winter': 25, 'spring': 25, 'summer': 25, 'autumn': 25},
+              daypart={'day': 25, 'night': 25})
+    a, b = _mkrow(**kw), _mkrow(**kw)
+    assert gs.pair_content(a, b)[0] == pytest.approx(gs.pair_content(b, a)[0])
+    assert gs.pair_content(a, b)[0] == pytest.approx(1.0)
+
+
+def test_pair_content_flat_vs_tiered_gets_cross_tier_credit():
+    a = _mkrow(flat_notes=['Birch'], accords=['woody'])
+    b = _mkrow(base_notes=['Birch'], accords=['woody'])
+    score, parts = gs.pair_content(a, b)
+    assert 0.0 < parts['notes'] < 1.0   # 0.8 cross-tier credit, not 1.0, not 0
+
+
+def test_pair_note_aliases_exact_only():
+    assert gs._pair_note('oak moss') == gs._pair_note('Oakmoss')
+    assert gs._pair_note('rose') != gs._pair_note('rosemary')
+
+
+def test_pair_fuse_volume_and_negative_votes():
+    assert gs.pair_fuse(0.3, 6000, 900) > gs.pair_fuse(0.3, 19, 1)
+    assert gs.pair_fuse(0.5, 1284, 2446) < 0.5   # Khamrah / Angels' Share
+    assert gs.pair_fuse(0.4, 0, 0) == 0.4        # no edge = unknown, no penalty
+
+
+def test_pair_content_missing_data_capped():
+    a = _mkrow()                                # no notes, no accords
+    b = _mkrow(top_notes=['Bergamot'], base_notes=['Musk'], accords=['fresh'])
+    assert gs.pair_content(a, b)[0] < 0.4       # neutral priors, never renormalised

@@ -61,7 +61,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
 </nav>
 <header>
   <h1>🎁 Gift finder</h1>
-  <div class="sub">pick perfumes the recipient already likes (up to 5), then get crowd-pleaser picks with strong ratings. Budget uses the community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0 (low score = expensive).</div>
+  <div class="sub">pick perfumes the recipient already likes (up to 5), then get picks that match them and few people dislike. Value uses the community price-value score (value for money, not a price): great &gt; 4.0 · fair 3.0–4.0 · pricey for what it is &lt; 3.0 (low score = expensive relative to quality).</div>
 </header>
 <main>
   <div class="card">
@@ -74,7 +74,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     <div id="seedChips" style="margin-top:10px"></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center">
       <label>Gender <select id="giftGender"><option value="">any</option><option value="female">female</option><option value="male">male</option><option value="unisex">unisex</option></select></label>
-      <label>Budget <select id="giftBudget"><option value="">any</option><option value="luxury">luxury</option><option value="mid">mid</option><option value="budget">budget</option></select></label>
+      <label>Value for money <select id="giftBudget"><option value="">any</option><option value="budget">great (&gt; 4.0)</option><option value="mid">fair (3.0–4.0)</option><option value="luxury">pricey for what it is (&lt; 3.0)</option></select></label>
       <button id="giftGo">Find gifts</button>
     </div>
   </div>
@@ -175,16 +175,36 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         $('giftGo').disabled = false;
         if(my !== giftSeq) return;   // U68: a newer request owns the results
         if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
+        $('giftCard').querySelector('h2').textContent = d.mode === 'popular' ? 'Community favourites for gifting' : 'Picks for them';
         $('giftBody').innerHTML = (d.rows || []).length
-          ? '<div style="overflow-x:auto"><table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Pyramid (top/mid/base)</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
+          ? '<div style="overflow-x:auto"><table><thead><tr><th>Gift</th><th>Why this</th><th>Safe?</th><th>Value</th></tr></thead><tbody>' +
             d.rows.map(function(r){
-              var py = r.pyramid || {};
-              return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a></td>' +
-                '<td>' + (r.year || '–') + '</td><td>★ ' + (+r.rating).toFixed(2) + '</td><td>' + (r.votes != null ? r.votes.toLocaleString() : '–') + '</td>' +
-                '<td>' + (py.top || 0) + ' / ' + (py.mid || 0) + ' / ' + (py.base || 0) + ' <span style="color:var(--muted)">(of ' + (r.pyramid_match || 0) + ' shared)</span></td>' +
-                '<td>' + r.accord_match + '</td><td>' + (r.pv != null ? (+r.pv).toFixed(2) : '–') + '</td></tr>';
+              var m = r.match || {}, why;
+              if(r.kind === 'voted' && m.name){
+                var ev = (r.shared_notes || []).slice(0, 3).map(function(n){ return esc(n.n); }).join(', ');
+                if(!ev) ev = (r.shared_accords || []).slice(0, 3).join(', ');
+                why = '<strong>People say it smells like ' + esc(m.brand) + ' ' + esc(m.name) + '</strong>' +
+                  (m.up != null ? ' (' + m.up.toLocaleString() + ' agree, ' + m.down.toLocaleString() + ' disagree)' : '') +
+                  (ev ? '. Shares ' + ev + '.' : '.');
+              } else if(r.kind === 'style' && m.name){
+                var ev2 = (r.shared_notes || []).slice(0, 3).map(function(n){ return esc(n.n); }).join(', ');
+                if(!ev2) ev2 = (r.shared_accords || []).slice(0, 3).join(', ');
+                why = '<strong>Similar style to ' + esc(m.brand) + ' ' + esc(m.name) + '</strong>' +
+                  (ev2 ? '. Shares ' + ev2 + '.' : '.');
+              } else {
+                why = 'Highly rated crowd-pleaser.';
+              }
+              var word = r.kind === 'popular' ? 'Crowd favourite'
+                : (r.score >= 0.65 ? 'Strong' : r.score >= 0.5 ? 'Good' : 'Loose');
+              var safe = r.kind === 'popular' ? 'Low risk'
+                : (r.low_risk ? 'Low risk' : 'Sample first') + ': ' + Math.round((r.low_share || 0) * 100) + '% rated 1–2★';
+              return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
+                ' <span style="color:var(--muted)">' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span></td>' +
+                '<td><span style="color:var(--muted)">' + word + '</span> — ' + why + '</td>' +
+                '<td>' + safe + '<br><span style="color:var(--muted)">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() : '–') + '</span></td>' +
+                '<td>' + (r.pv != null ? (+r.pv).toFixed(2) + ' / 5' : '–') + '</td></tr>';
             }).join('') + '</tbody></table></div>'
-          : '<span style="color:var(--muted)">No picks for this combination — widen the budget or gender.</span>';
+          : '<span style="color:var(--muted)">No picks for this combination — widen the value or gender filters.</span>';
       }).catch(function(){
         $('giftGo').disabled = false;
         if(my === giftSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>';

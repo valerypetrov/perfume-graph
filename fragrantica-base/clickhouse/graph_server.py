@@ -1884,6 +1884,7 @@ NOTE_ALIASES = {
     'Agarwood (Oud)': ('oud', 'agarwood'),
     'Cedar': ('cedarwood',),
     'Vanilla': ('vanille',),
+    'Oakmoss': ('oak moss',),
 }
 # shrunk-lift constant: (c+k·p)/(n+k) pulls tiny-sample lifts toward 1
 _LIFT_K = 10
@@ -4500,43 +4501,310 @@ def build_discovery_set(ids, n=5):
     return {'picks': picked}
 
 
-def build_gift(seeds, gender='', budget=''):
-    """F10: crowd-pleaser picks — accord overlap + note-pyramid overlap
-    (top/middle/base, per position) with the recipient's likes, high rating,
-    optional gender/budget. Pyramid outranks accords: structure beats theme."""
-    liked, pyr = set(), {'top': set(), 'mid': set(), 'base': set()}
-    _pos = {'top': 'top_notes', 'mid': 'middle_notes', 'base': 'base_notes'}
-    for r in _shelf_rows(seeds):
-        liked |= set(r.get('accords') or [])
-        for pos, col in _pos.items():
-            pyr[pos] |= {str(n).lower() for n in (r.get(col) or [])}
-    w = [_TROLL_GATE, 'rating_avg IS NOT NULL', 'ifNull(rating_votes,0) >= 100']
-    if gender in ('female', 'male', 'unisex'):
-        w.append(f"gender = '{gender}'")
-    if budget == 'luxury':
-        w.append('price_value_avg < 3.0')
-    elif budget == 'mid':
-        w.append('price_value_avg >= 3.0 AND price_value_avg <= 4.0')
-    elif budget == 'budget':
-        w.append('price_value_avg > 4.0')
-    rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, "
-              f"ifNull(rating_votes,0) AS votes, accords, price_value_avg AS pv, "
-              f"top_notes, middle_notes, base_notes "
-              f"FROM fragrances WHERE {' AND '.join(w)} "
-              f"ORDER BY rating_avg DESC LIMIT 200")
-    scored = []
-    for r in rows:
-        if seeds and r['id'] in seeds:
+# ---- pairwise perfume similarity (gift finder; shared by compare later) ----
+_PAIR_COLS = ("id, brand, name, ifNull(year,0) AS year, toString(gender) AS gender, "
+              "toString(direction) AS dir, top_notes, middle_notes, base_notes, flat_notes, "
+              "accords, rating_avg AS rating, ifNull(rating_votes,0) AS votes, rating_hist, "
+              "longevity_avg AS lo, sillage_avg AS si, price_value_avg AS pv, seasons, daypart")
+
+_TIERS = (('top', 'top_notes'), ('mid', 'middle_notes'),
+          ('base', 'base_notes'), ('flat', 'flat_notes'))
+
+
+def _pair_note(x):
+    """Canonical lower-cased note key (reviewed alias table only, never stems)."""
+    x = x.strip().lower()
+    return (_note_canon(x) or x).lower()
+
+
+def _pair_idf():
+    def build():
+        n = ch("SELECT count() AS n, avg(rating_avg) AS mu, "
+               "avg(longevity_avg) AS lo_mu, avg(sillage_avg) AS si_mu FROM fragrances")[0]
+        notes = {}
+        for r in ch(f"SELECT lowerUTF8(x) AS x, uniqExact(id) AS c FROM (SELECT id, "
+                    f"arrayJoin({_NOTE_ARR}) AS x FROM fragrances) GROUP BY x"):
+            k = _pair_note(r['x'])
+            notes[k] = max(notes.get(k, 0), r['c'])
+        accords = {}
+        for r in ch("SELECT lowerUTF8(x) AS x, uniqExact(id) AS c FROM "
+                    "(SELECT id, arrayJoin(accords) AS x FROM fragrances) GROUP BY x"):
+            accords[r['x']] = max(accords.get(r['x'], 0), r['c'])
+        return {'n': n['n'], 'mu': n['mu'], 'lo_mu': n['lo_mu'], 'si_mu': n['si_mu'],
+                'notes': notes, 'accords': accords}
+    return cached('pair_idf', build)
+
+
+def _pair_prep(r, idf):
+    """Attach comparison vectors to one _PAIR_COLS row (mutates r)."""
+    w = lambda c: math.log(1 + idf['n'] / (1 + c))
+    tiers, disp = {}, {}
+    for t, col in _TIERS:
+        for x in r.pop(col) or []:
+            if x.strip():
+                k = _pair_note(x)
+                tiers.setdefault(k, set()).add(t)
+                disp.setdefault(k, x.strip())
+    r['tiers'] = tiers
+    r['disp'] = disp
+    r['nw'] = {x: w(idf['notes'].get(x, 0)) for x in tiers}
+    r['nsum'] = sum(r['nw'].values())
+    aw = {}
+    for i, x in enumerate(r.get('accords') or []):
+        k = x.strip().lower()
+        if k and k not in aw:
+            aw[k] = w(idf['accords'].get(k, 0)) * (1 - 0.09 * i)
+    r['aw'] = aw
+    r['anorm'] = math.sqrt(sum(v * v for v in aw.values()))
+
+    def shares(m, keys):
+        q = [float((m or {}).get(k) or 0) for k in keys]
+        tot = sum(q)
+        return [v / tot for v in q] if tot >= 20 else None
+    r['sea'] = shares(r.pop('seasons'), SEASON_KEYS)
+    r['dp'] = shares(r.pop('daypart'), DAYPART_KEYS)
+    h = r.pop('rating_hist') or {}
+    hist = [int(h.get(k) or 0) for k in '12345']
+    r['low'] = (hist[0] + hist[1]) / (sum(hist) or 1)
+    r['shrunk'] = ((r['votes'] * (r['rating'] or 0) + 150 * idf['mu'])
+                   / (r['votes'] + 150))
+    r['lo_mu'], r['si_mu'] = idf['lo_mu'], idf['si_mu']
+    return r
+
+
+def pair_content(a, b):
+    """0..1 composition similarity. Missing blocks get a neutral prior;
+    renormalising instead lifts perfumes with no notes to the top."""
+    notes, acc, wear = 0.05, 0.35, 0.7
+    if a['tiers'] and b['tiers']:
+        sh = sum((1.0 if a['tiers'][n] & b['tiers'][n] else 0.8) * a['nw'][n]
+                 for n in a['tiers'].keys() & b['tiers'].keys())
+        den = a['nsum'] + b['nsum'] - sh
+        if den > 0:
+            notes = sh / den
+    if a['anorm'] and b['anorm']:
+        acc = (sum(a['aw'][x] * b['aw'][x] for x in a['aw'].keys() & b['aw'].keys())
+               / (a['anorm'] * b['anorm']))
+    if a['sea'] and b['sea'] and a['dp'] and b['dp']:
+        wear = (0.6 * sum(map(min, a['sea'], b['sea']))
+                + 0.4 * sum(map(min, a['dp'], b['dp'])))
+    def d(v, m):
+        return m if v is None else v
+    perf = 1 - min(1, (abs(d(a['lo'], a['lo_mu']) - d(b['lo'], b['lo_mu'])) / 1.5
+                       + abs(d(a['si'], a['si_mu']) - d(b['si'], b['si_mu'])) / 1.2) / 2)
+    return (0.5 * notes + 0.3 * acc + 0.15 * wear + 0.05 * perf,
+            {'notes': notes, 'accords': acc, 'wear': wear, 'perf': perf})
+
+
+def pair_fuse(c, up, down):
+    """Fuse a content score with a community 'reminds' edge (either direction)."""
+    if not up + down:
+        return c
+    ev = (_wilson(max(up, down), min(up, down))
+          * min(1, math.log1p(up + down) / math.log1p(1000)))
+    return 1 - (1 - c) * (1 - 0.6 * ev) if up > down else c * (1 - 0.5 * ev)
+
+
+def _gift_pool():
+    def build():
+        idf = _pair_idf()
+        return [_pair_prep(r, idf) for r in ch(
+            f"SELECT {_PAIR_COLS} FROM fragrances WHERE ifNull(rating_votes,0) >= 300 "
+            f"AND rating_avg >= 3.6 AND {_TROLL_GATE} AND {_NOT_FLAGGED}")]
+    return cached('gift_pool', build)
+
+
+def _seed_edges(seed_ids):
+    """'reminds' edges touching the seeds, keyed (seed_id, other_id), max per pair."""
+    out = {}
+    if not seed_ids:
+        return out
+    ids = ','.join(map(str, seed_ids))
+    for r in ch(f"SELECT id, similar_id, up_votes AS up, down_votes AS down "
+                f"FROM fragrance_similar WHERE kind = 'reminds' "
+                f"AND (id IN ({ids}) OR similar_id IN ({ids}))"):
+        if r['id'] in seed_ids and r['similar_id'] not in seed_ids:
+            k = (r['id'], r['similar_id'])
+        elif r['similar_id'] in seed_ids and r['id'] not in seed_ids:
+            k = (r['similar_id'], r['id'])
+        else:
             continue
-        pm = {pos: len({str(n).lower() for n in (r.get(col) or [])} & pyr[pos])
-              for pos, col in _pos.items()}
-        scored.append((sum(pm.values()), len(set(r.get('accords') or []) & liked), r, pm))
-    scored.sort(key=lambda t: (-t[0], -t[1], -t[2]['rating']))
-    return {'rows': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
-                      'year': r['year'], 'rating': r['rating'],
-                      'votes': r['votes'], 'pv': r['pv'], 'accord_match': ov,
-                      'pyramid_match': py, 'pyramid': pm}
-                     for py, ov, r, pm in scored[:12]]}
+        if k not in out or (r['up'] + r['down'], r['up']) > (out[k][0] + out[k][1], out[k][0]):
+            out[k] = (r['up'], r['down'])
+    return out
+
+
+def _gift_ok(c, gender, budget, seed_ids):
+    if c['id'] in seed_ids or c['votes'] < 500 or c['low'] > 0.18:
+        return False
+    if gender == 'unisex':
+        if c['gender'] != 'unisex':
+            return False
+    elif gender in ('female', 'male') and c['gender'] not in (gender, 'unisex'):
+        return False
+    if budget == 'luxury' and not (c['pv'] is not None and c['pv'] < 3.0):
+        return False
+    if budget == 'mid' and not (c['pv'] is not None and 3.0 <= c['pv'] <= 4.0):
+        return False
+    if budget == 'budget' and not (c['pv'] is not None and c['pv'] > 4.0):
+        return False
+    return True
+
+
+def _gift_line(c):
+    return (c['brand'] or '').lower(), ((c['name'] or '').strip().split(' ')[0].lower())
+
+
+def _gift_evidence(seed, cand):
+    shared = sorted((n for n in seed['tiers'].keys() & cand['tiers'].keys()),
+                    key=lambda n: -seed['nw'][n])[:4]
+    order = ('top', 'mid', 'base', 'flat')
+    def tier_of(tiers, n):
+        for t in order:
+            if t in tiers[n]:
+                return t
+        return 'flat'
+    notes = [{'n': cand['disp'].get(n) or seed['disp'].get(n) or n,
+              'seed_tier': tier_of(seed['tiers'], n),
+              'tier': tier_of(cand['tiers'], n)} for n in shared]
+    accs = sorted((x for x in seed['aw'].keys() & cand['aw'].keys()),
+                  key=lambda x: -seed['aw'][x])[:4]
+    return notes, accs
+
+
+def _gift_pick(scored, seed_p):
+    remaining = list(scored)
+    picks, seen_brand, seen_line, seed_picks, voted = [], {}, {}, {}, 0
+    per_seed_cap = -(-12 // max(1, len(seed_p))) + 1  # ceil(12/seeds) + 1
+    maxsim = {}
+    while remaining and len(picks) < 12:
+        best_i, best_adj = None, None
+        for i, item in enumerate(remaining):
+            c, s = item['c'], item['best'][1]
+            if seen_brand.get(c['brand'], 0) >= 2 or seen_line.get(_gift_line(c), 0) >= 1:
+                continue
+            if seed_picks.get(s['id'], 0) >= per_seed_cap:
+                continue
+            e = item['best'][4]
+            if e and e[0] > e[1] and voted >= 8:
+                continue
+            adj = item['score'] - 0.25 * maxsim.get(id(item), 0.0)
+            if best_adj is None or adj > best_adj:
+                best_i, best_adj = i, adj
+        if best_i is None:
+            break
+        item = remaining.pop(best_i)
+        c, best = item['c'], item['best']
+        picks.append(item)
+        seen_brand[c['brand']] = seen_brand.get(c['brand'], 0) + 1
+        seen_line[_gift_line(c)] = 1
+        seed_picks[best[1]['id']] = seed_picks.get(best[1]['id'], 0) + 1
+        if best[4] and best[4][0] > best[4][1]:
+            voted += 1
+        for r in remaining:
+            v = pair_content(c, r['c'])[0]
+            if v > maxsim.get(id(r), 0.0):
+                maxsim[id(r)] = v
+    out = []
+    for item in picks:
+        c, best = item['c'], item['best']
+        sim, s, content, parts, e = best
+        notes, accs = _gift_evidence(s, c)
+        pm = {pos: len({n for n in s['tiers'] if pos in s['tiers'][n]}
+                       & {n for n in c['tiers'] if pos in c['tiers'][n]})
+              for pos in ('top', 'mid', 'base')}
+        out.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'],
+                    'year': c['year'], 'gender': c['gender'],
+                    'rating': c['rating'], 'votes': c['votes'], 'pv': c['pv'],
+                    'score': round(item['score'], 3),
+                    'low_share': round(c['low'], 3), 'low_risk': c['low'] <= 0.12,
+                    'kind': 'voted' if e and e[0] > e[1] else 'style',
+                    'match': {'id': s['id'], 'brand': s['brand'], 'name': s['name'],
+                              'up': e[0] if e else None, 'down': e[1] if e else None},
+                    'shared_notes': notes, 'shared_accords': accs,
+                    'parts': {k: round(v, 3) for k, v in parts.items()},
+                    'pyramid': pm, 'pyramid_match': sum(pm.values()),
+                    'accord_match': len(accs)})
+    return out
+
+
+def _gift_popular(pool):
+    cand = [c for c in pool if c['votes'] >= 2000 and c['low'] <= 0.12]
+    cand.sort(key=lambda c: (-c['shrunk'], -c['votes'], c['id']))
+    picks, deferred = [], []
+    seen_brand, seen_line, seen_dir, last_g = {}, {}, {}, None
+    def ok(c):
+        return (seen_brand.get(c['brand'], 0) < 2 and seen_line.get(_gift_line(c), 0) < 1
+                and seen_dir.get(c['dir'], 0) < 3)
+    for c in cand:
+        if len(picks) >= 12:
+            break
+        if not ok(c):
+            continue
+        if c['gender'] == last_g and len(cand) > 12:
+            deferred.append(c)
+            continue
+        picks.append(c)
+        seen_brand[c['brand']] = seen_brand.get(c['brand'], 0) + 1
+        seen_line[_gift_line(c)] = 1
+        seen_dir[c['dir']] = seen_dir.get(c['dir'], 0) + 1
+        last_g = c['gender']
+    for c in deferred:
+        if len(picks) >= 12:
+            break
+        if ok(c):
+            picks.append(c)
+            seen_brand[c['brand']] = seen_brand.get(c['brand'], 0) + 1
+            seen_line[_gift_line(c)] = 1
+            seen_dir[c['dir']] = seen_dir.get(c['dir'], 0) + 1
+    return {'mode': 'popular', 'pool': len(cand), 'rows': [
+        {'id': c['id'], 'brand': c['brand'], 'name': c['name'], 'year': c['year'],
+         'gender': c['gender'], 'rating': c['rating'], 'votes': c['votes'],
+         'pv': c['pv'], 'score': round(c['shrunk'], 3),
+         'low_share': round(c['low'], 3), 'low_risk': True, 'kind': 'popular'}
+        for c in picks]}
+
+
+def build_gift(seeds, gender='', budget=''):
+    """Gift picks: full-pool pairwise similarity (notes/accords/wear/perf,
+    fused with community 'reminds' votes), safety-gated and diversified.
+    Returns None when seeds were supplied but none exist."""
+    idf = _pair_idf()
+    seed_set = set(seeds)
+    if seeds:
+        rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances "
+                  f"WHERE id IN ({','.join(map(str, seeds))})")
+        if not rows:
+            return None
+        seed_p = [_pair_prep(r, idf) for r in rows]
+        edges = _seed_edges(seed_set)
+    else:
+        seed_p, edges = [], {}
+    pool = [c for c in _gift_pool() if _gift_ok(c, gender, budget, seed_set)]
+    if not seed_p:
+        return _gift_popular(pool)
+    seed_genders = {s['gender'] for s in seed_p if s['gender'] in ('female', 'male')}
+    scored = []
+    for c in pool:
+        sims, best = [], None
+        for s in seed_p:
+            content, parts = pair_content(s, c)
+            e = edges.get((s['id'], c['id']))
+            sim = pair_fuse(content, *e) if e else content
+            sims.append(sim)
+            if best is None or sim > best[0]:
+                best = (sim, s, content, parts, e)
+        fit = 0.7 * max(sims) + 0.3 * (sum(sims) / len(sims))
+        qual = min(1.0, max(0.0, (c['shrunk'] - 3.6) / 0.8))
+        gf = 1.0
+        if not gender and len(seed_genders) == 1:
+            g0 = next(iter(seed_genders))
+            if c['gender'] in ('female', 'male') and c['gender'] != g0:
+                gf = 0.85
+        scored.append({'c': c, 'score': fit * (0.8 + 0.2 * qual) * gf,
+                       'best': best})
+    scored.sort(key=lambda t: (-t['score'], -t['c']['votes'], t['c']['id']))
+    return {'mode': 'seeded', 'pool': len(pool), 'rows': _gift_pick(scored[:150], seed_p)}
 
 
 def build_ego_graph(pid, depth=2, per_hop=12, node_cap=60):
@@ -5339,10 +5607,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         budget not in ('', 'luxury', 'mid', 'budget'):
                     self._send(400, json.dumps({'error': 'bad gender/budget'}))
                     return
-                self._send(200, json.dumps(
-                    _bounded('gift:' + json.dumps([sorted(seeds), gender, budget]), TTL,
-                             lambda: build_gift(seeds, gender, budget)),
-                    ensure_ascii=False))
+                res = _bounded('gift2:' + json.dumps([sorted(seeds), gender, budget]), TTL,
+                               lambda: build_gift(seeds, gender, budget))
+                if res is None:
+                    self._send(404, json.dumps({'error': 'unknown perfume id'}))
+                    return
+                self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/timeline':
                 self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')
@@ -5879,6 +6149,10 @@ def prewarm():
         cached('analytics', build_analytics)
     except Exception as e:
         print('prewarm analytics warning:', e)
+    try:
+        _gift_pool()
+    except Exception as e:
+        print('prewarm gift warning:', e)
 
 
 if __name__ == '__main__':
