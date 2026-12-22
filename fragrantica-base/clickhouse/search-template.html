@@ -69,7 +69,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .sugdrop .it:hover,.sugdrop .it.hov{background:var(--row-hov)}
 .sugdrop .it .cnt{color:var(--muted);font-size:11px}
 #resetAll{width:100%;padding:7px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);font-size:13px}
-#resetAll:hover{border-color:var(--bad);color:var(--bad)}
+#resetAll:hover{border-color:var(--bad);color:#cb7369}
 
 /* ---- results ---- */
 #resultsHead{display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}
@@ -327,7 +327,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .sp-item .sp-name:hover{color:var(--accent)}
 .sp-item .sp-del{cursor:pointer;color:var(--muted);border:none;background:none;font-size:13px;padding:2px 4px}
 .sp-item .sp-del:hover{color:#e06c75}
-.sp-note{color:var(--muted);font-size:11px;margin-top:8px}
+.sp-note{color:var(--muted);font-size:12px;margin-top:8px}
 .sp-empty{color:var(--muted);font-size:12.5px;padding:6px 2px}
 /* ── unified top nav ── */
 </style>
@@ -358,7 +358,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   <input id="q" type="search" placeholder="Search brand, perfume or note…" aria-label="Search perfumes" title="e.g. amber, Chanel, vanilla" autocomplete="off">
   <select id="sort" title="Sort by" aria-label="Sort results">
     <option value="best">Best match</option>
-    <option value="rating" title="Only rating-eligible releases: ≥1 rating vote and ≥60% own-or-had votes (anti-troll) — entries with no votes at all are excluded">Top rated</option>
+    <option value="rating" title="Only rating-eligible releases: ≥1 rating vote and ≥60% own-or-had votes — entries with no votes at all are excluded">Top rated</option>
     <option value="loved">Community loved</option>
     <option value="votes">Most voted</option>
     <option value="popularity">Most popular</option>
@@ -428,7 +428,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
         <button type="button" class="chip" data-allergen="Lavender" title="Exclude lavender">lavender-free</button>
         <button type="button" class="chip" data-allergen="Coumarin" title="Exclude coumarin">coumarin-free</button>
       </div>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">Presets exclude the named note only — full formulas are not listed. Not medical advice.</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">Presets exclude the named note only — full formulas are not listed. Not medical advice.</div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="xaccords"><div class="fhead">No accords<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" aria-label="Exclude accords…" placeholder="Exclude accords…" autocomplete="off"><div class="sugdrop"></div></div>
@@ -448,10 +448,10 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       </div>
     </div>
     <button id="resetAll">Reset all filters</button>
-    <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/></svg> CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
+    <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/></svg> CSV</a><span id="csvTrunc" style="font-size:12px;color:var(--muted);align-self:center"></span></div>
     <div id="activeFilters" class="chips" style="display:none;margin:6px 0" aria-label="Active filters"></div>
     <div id="statsRow" style="display:none"></div>
     <div id="relaxUndo" style="display:none;margin:6px 0;font-size:12.5px;color:var(--muted)"></div>
@@ -1654,7 +1654,7 @@ function loadDetailExtras(pid, drift){
   }
   fetch('/api/flankers?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
-    show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a heuristic grouping.</div>' +
+    show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a best-guess grouping.</div>' +
       '<div class="dsim">' + d.rows.map(s =>
         '<div class="sc" data-id="' + s.id + '" tabindex="0" role="button"><div class="br">' + esc(s.name) + '</div><div class="nm">' + (s.year || '') + '</div>' +
         '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · long ' + (s.lo != null ? (+s.lo).toFixed(2) : '—') + ' · sill ' + (s.si != null ? (+s.si).toFixed(2) : '—') + '</div></div>').join('') + '</div>');
@@ -1780,7 +1780,7 @@ function renderDetail(d){
       (ops.pros || []).map(o => opBar(o, true)).join('') +
       (ops.cons || []).map(o => opBar(o, false)).join('') + '</div>'
     : '';
-  const riskSec = (p.risk ? '<div class="dsec"><h3>🎲 Blind-buy risk</h3>' +
+  const riskSec = (p.risk ? '<div class="dsec"><h3>Blind-buy risk</h3>' +
     '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;flex-wrap:wrap">' +
     (p.risk.safe
       ? '<span style="background:#2e6e4e;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">✓ safe blind buy</span>'
@@ -1818,7 +1818,7 @@ function renderDetail(d){
       voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
     '</div></div>' : '') +
     '<div class="dsec"><h3>Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
-    '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
+    '<div class="dsec" id="driftSec" style="display:none"><h3>Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
     '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
     '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" aria-label="Filter reviews by text" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
@@ -1888,7 +1888,7 @@ function renderDetail(d){
     const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
     const paint = () => {
       const on = read().some(it => it.id === p.id);
-      dw.textContent = on ? '★ Save' : '☆ Save';
+      dw.textContent = on ? '★ Saved' : '☆ Save';
       dw.style.color = on ? 'var(--star)' : '';
       dw.title = on ? 'Remove from watchlist' : 'Add to watchlist';
       dw.setAttribute('aria-pressed', on ? 'true' : 'false');   // U34
@@ -2256,7 +2256,7 @@ function renderCmpTray(){
     '<button id="cmpGo"' + (cmpState.ids.length < 2 ? ' disabled' : '') + '>' +
     (cmpState.ids.length < 2 ? 'pick one more…' : pgIcon('scale') + ' Compare') + '</button>' +
     (cmpState.ids.length === 2
-      ? '<button id="cmpPath" title="Find how these two are connected in the community graph">🧭 Path</button>'
+      ? '<button id="cmpPath" title="Find how these two are connected in the community graph">' + pgIcon('compass') + ' Path</button>'
       : '') +
     '<button id="cmpClr" title="Clear" aria-label="Clear the compare tray">✕</button>';
 }
@@ -2297,7 +2297,7 @@ function openPath(){
 }
 function renderPath(d){
   if(!d.found){
-    $('pathBody').innerHTML = '<h2 style="margin-bottom:10px">🧭 No connection found</h2>' +
+    $('pathBody').innerHTML = '<h2 style="margin-bottom:10px">' + pgIcon('compass') + ' No connection found</h2>' +
       '<p style="color:var(--muted)">These two perfumes are not linked within ' + d.depth +
       ' hops — explored ' + fmt(d.reached) + ' fragrances of the community graph.</p>';
     return;
@@ -2312,7 +2312,7 @@ function renderPath(d){
       '<span class="pnMeta">' + (nd.rating != null ? '★ ' + (+nd.rating).toFixed(2) + ' · ' : '') +
       fmt(nd.rvotes) + ' votes</span></div>';
   }).join('');
-  $('pathBody').innerHTML = '<h2 style="margin-bottom:4px">🧭 Connected!</h2>' +
+  $('pathBody').innerHTML = '<h2 style="margin-bottom:4px">' + pgIcon('compass') + ' Connected!</h2>' +
     '<p style="color:var(--muted);margin-bottom:14px">' + d.depth + ' hop' + (d.depth === 1 ? '' : 's') +
     ' through the community similarity graph — click any perfume to open it.</p>' + rows;
   $('pathBody').querySelectorAll('.pathNode').forEach(el =>
@@ -2819,7 +2819,7 @@ window.addEventListener('hashchange', () => {
 })();
 </script>
 <div id="kbHelp" hidden aria-label="Keyboard shortcuts">
-  <h3>⌨ Keyboard shortcuts</h3>
+  <h2>Keyboard shortcuts</h2>
   <div class="kbr"><kbd>j</kbd><kbd>k</kbd><span>move through results</span></div>
   <div class="kbr"><kbd>Enter</kbd><kbd>s</kbd><span>open details (smells like, opinions…)</span></div>
   <div class="kbr"><kbd>c</kbd><span>add focused perfume to compare</span></div>

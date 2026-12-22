@@ -88,7 +88,7 @@ min-width:32px;min-height:32px;font-size:16px;line-height:1;padding:0 6px;border
 #wlTable.noTrend th:nth-child(4), #wlTable.noTrend td:nth-child(4){display:none}
 .rm{background:none;border:1px solid var(--border);color:var(--muted);border-radius:7px;
 padding:2px 8px;cursor:pointer;font-size:12px}
-.rm:hover{border-color:#c0564a;color:#c0564a}
+.rm:hover{border-color:#c0564a;color:#cb7369}
 .empty{color:var(--muted);padding:26px;text-align:center}
 #loading{padding:40px;text-align:center;color:var(--muted)}
 /* ── unified top nav ── */
@@ -116,7 +116,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   </div>
 </nav>
 <header>
-  <h1>⭐ Watchlist</h1>
+  <h1><svg class="ic" style="vertical-align:-3px" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> Watchlist</h1>
   <div class="sub">Your saved perfumes — stored only in this browser. Share links and recommendations carry item IDs only.</div>
 </header>
 <main>
@@ -182,7 +182,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="feedChips"></div>
   </div>
   <div class="card" id="gapsCard" style="display:none">
-    <h2>🕳 What your shelf is missing</h2>
+    <h2>What your shelf is missing</h2>
     <div id="gapsBody"></div>
   </div>
   <div class="card" id="discCard" style="display:none">
@@ -192,14 +192,14 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   </div>
   <div id="tabJournal" hidden>
   <div class="card" id="blindCard" style="display:none">
-    <h2>🎲 Blind session</h2>
+    <h2>Blind session</h2>
     <div class="hint">shuffle 2–4 shelf items into coded samples — write impressions, reveal the names at once, then rate</div>
     <div id="blindBody"></div>
   </div>
 
   <!-- review-3 feature 1: "For you" row from /api/recommend -->
   <div class="card" id="dnaCard" style="display:none">
-    <h2>🧬 Scent DNA</h2>
+    <h2>Scent DNA</h2>
     <div class="hint">notes and accords weighted by your stars</div>
     <div id="dnaBody"></div>
   </div>
@@ -208,7 +208,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="layerBody"></div>
   </div>
   <div class="card" id="wearLogCard" style="display:none">
-    <h2>📔 Wear log</h2>
+    <h2>Wear log</h2>
     <div class="hint">wears, last worn, ml left and cost per wear — stored in this browser only</div>
     <div id="wearLogBody"></div>
   </div>
@@ -697,10 +697,16 @@ padding:2px 8px;cursor:pointer;font-size:12px}
          carry class="rm" for their styling — without data-id they are not
          Remove buttons, and the branch below ran with a NaN id */
       var idRm = parseInt(t.dataset.id, 10);
+      var gone = load().filter(function(it){ return it.id === idRm; })[0];
       save(load().filter(function(it){ return it.id !== idRm; }));
       render();
       /* review-7: both cards are shelf-derived — a removal must refresh them */
       buildForYou(load()); buildDiff(load());
+      /* critique F6: removals are undoable for 8s — the shelf is the core asset */
+      if(gone) wlToast('Removed ' + (gone.brand ? gone.brand + ' — ' : '') + gone.name, function(){
+        var back = load(); back.unshift(gone); save(back);
+        render(); buildForYou(back); buildDiff(back);
+      });
       return; }
     if(t.classList.contains('x') && t.dataset.id){
       var id2 = parseInt(t.dataset.id, 10);
@@ -722,6 +728,29 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       }
       return; }
   });
+
+  /* critique F6: undo toast for shelf removals — self-contained, role=status */
+  function wlToast(msg, undoFn){
+    var t = document.getElementById('wlToast');
+    if(!t){
+      t = document.createElement('div'); t.id = 'wlToast';
+      t.setAttribute('role', 'status');
+      t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);color:var(--text);padding:10px 14px;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.4);font-size:13px;z-index:400;max-width:calc(100vw - 32px)';
+      document.body.appendChild(t);
+    }
+    if(wlToast._t) clearTimeout(wlToast._t);
+    t.innerHTML = '';
+    var s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
+    function hide(){ t.style.display = 'none'; }
+    if(undoFn){
+      var b = document.createElement('button'); b.textContent = 'Undo';
+      b.style.cssText = 'padding:4px 10px;border-radius:7px;border:1px solid var(--accent);background:none;color:var(--accent);cursor:pointer;font-size:13px;flex:0 0 auto';
+      b.onclick = function(){ hide(); undoFn(); };
+      t.appendChild(b);
+    }
+    t.style.display = 'flex';
+    wlToast._t = setTimeout(hide, undoFn ? 8000 : 2500);
+  }
 
   /* review-3: ratings were frozen at add time — refresh them from the API in
      the background and patch only the rating cells (no re-render, no flash).

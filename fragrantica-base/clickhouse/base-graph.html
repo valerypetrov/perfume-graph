@@ -298,7 +298,11 @@ var PG_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M20 13A8.5 8.5 0 1 1 11 4a6.5 6.5 0 0 0 9 9z"/>'
+  moon: '<path d="M20 13A8.5 8.5 0 1 1 11 4a6.5 6.5 0 0 0 9 9z"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M2 20h20"/>',
+  hourglass: '<path d="M5 2h14M5 22h14M7 2v3.5L12 12l-5 6.5V22M17 2v3.5L12 12l5 6.5V22"/>'
 };
 function pgIcon(name, size){
   size = size || 16;
@@ -878,7 +882,7 @@ function pgSparkMini(hist){
         <option value="comp" disabled>Layout: composition</option>
       </select>
       <div class="lbl">Explore</div>
-      <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
+      <button id="luckyBtn" style="margin-top:6px;width:100%"><svg class="ic" style="vertical-align:-3px" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg> Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
       <button id="famClearBtn" style="display:none;margin-top:6px;width:100%;color:var(--accent)" title="Leave the family view">✕ Clear family view</button>
@@ -3072,7 +3076,7 @@ function renderPathBar(d){
     bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:64px;z-index:84;display:none;max-width:min(920px,94vw);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35);overflow-x:auto;white-space:nowrap;font-size:12.5px';
     (document.getElementById('bottomDock') || document.body).appendChild(bar);
   }
-  let html = '<span style="color:var(--muted);margin-right:8px">🧭 ' + d.depth + ' hop' + (d.depth===1?'':'s') + ':</span>';
+  let html = '<span style="color:var(--muted);margin-right:8px">' + pgIcon('compass') + ' ' + d.depth + ' hop' + (d.depth===1?'':'s') + ':</span>';
   d.path.forEach((nd, i) => {
     if(i > 0){
       html += '<span style="color:var(--muted);margin:0 6px">⤳ ' +
@@ -3606,8 +3610,8 @@ function renderCmpTray(){
     (state.compare.length >= 2
       ? '<button id="cmpGo" style="margin-left:6px">Compare</button>' +
         (state.compare.length === 2
-          ? '<button id="cmpPath" title="Find how these two are connected in the community graph" style="margin-left:4px">🧭 Path</button>'
-          : '<span style="color:var(--muted);margin-left:6px;font-size:11.5px">🧭 Path: pick 2</span>')
+          ? '<button id="cmpPath" title="Find how these two are connected in the community graph" style="margin-left:4px">' + pgIcon('compass') + ' Path</button>'
+          : '<span style="color:var(--muted);margin-left:6px;font-size:11.5px">' + pgIcon('compass') + ' Path: pick 2</span>')
       : '<span style="color:var(--muted);margin-left:6px">pick one more…</span>') +
     '<button id="cmpClear" title="Clear" aria-label="Clear comparison" style="margin-left:4px">✕</button>';
   t.querySelectorAll('.cmpSlot').forEach(el => el.onclick = () => toggleCompare(+el.dataset.id));
@@ -3630,7 +3634,7 @@ function fetchPath(a, b){
   const body = document.getElementById('pathBody');
   const opts = document.getElementById('pathOpts');
   if(body) body.innerHTML =
-    '<h3 style="margin:0 0 10px">🧭 searching the community graph…</h3>';
+    '<h3 style="margin:0 0 10px">' + pgIcon('compass') + ' searching the community graph…</h3>';
   if(opts) opts.style.display = 'flex';
   fetch('/api/path?a=' + a + '&b=' + b + kinds)
     // review-4 #graph: surface the JSON error body instead of a raw "HTTP 404"
@@ -3643,7 +3647,7 @@ function fetchPath(a, b){
       const ov = document.getElementById('pathOv');
       const pb = document.getElementById('pathBody');
       if(!d.found){
-        if(pb) pb.innerHTML = '<h3 style="margin:0 0 8px">🧭 No connection found</h3>' +
+        if(pb) pb.innerHTML = '<h3 style="margin:0 0 8px">' + pgIcon('compass') + ' No connection found</h3>' +
           '<p style="color:var(--muted);font-size:13px">Not linked within ' + d.depth +
           ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.' +
           ((ro && ro.checked) ? ' Try with co-likes bridges included.' : '') + '</p>';
@@ -5150,7 +5154,7 @@ applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
    the status/snapshot probes that would hit file:///api/ */
 if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
   var _lb = document.getElementById('luckyBtn');
-  if(_lb){ _lb.disabled = true; _lb.title = 'Random picks need the live server — the artifact embeds the graph only'; _lb.textContent = '🎲 Lucky (needs server)'; }
+  if(_lb){ _lb.disabled = true; _lb.title = 'Random picks need the live server — this offline copy can\'t fetch new results.'; _lb.textContent = 'Lucky (needs server)'; }
   var _qi = document.getElementById('q');
   /* review-7: the artifact embeds the top perfumes — local search needs no
      server; hide the control that would fetch file:///api/families */

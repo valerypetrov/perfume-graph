@@ -28,7 +28,11 @@ var PG_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M20 13A8.5 8.5 0 1 1 11 4a6.5 6.5 0 0 0 9 9z"/>'
+  moon: '<path d="M20 13A8.5 8.5 0 1 1 11 4a6.5 6.5 0 0 0 9 9z"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M2 20h20"/>',
+  hourglass: '<path d="M5 2h14M5 22h14M7 2v3.5L12 12l-5 6.5V22M17 2v3.5L12 12l5 6.5V22"/>'
 };
 function pgIcon(name, size){
   size = size || 16;
