@@ -9,7 +9,7 @@
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
---muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 a{color:var(--accent)}
@@ -123,10 +123,10 @@ svg text{fill:var(--muted);font-size:11px}
       <div class="hint">noses sharing credits with this perfumer — ranked by shared works, with sample releases behind each count</div>
       <div style="overflow-x:auto"><table id="collabsTable"></table></div>
     </div>
-    <div class="card" id="collHistCard" style="display:none">
+    <div class="card" id="collHistCard" style="display:none;grid-column:1/-1">
       <h2>Collection history</h2>
       <div class="hint">releases grouped by collection — year, concentration and first perfumer per edition; unsorted editions kept separate</div>
-      <div id="collHistBody"></div>
+      <div style="overflow-x:auto"><div id="collHistBody"></div></div>
     </div>
   </div>
   <div class="card" id="perfCard" style="display:none">
@@ -197,7 +197,7 @@ function load(){
     fetch('/api/collection_history?brand=' + encodeURIComponent(NAME)).then(r => r.ok ? r.json() : null).then(d => {
       if(!d || !d.groups || !d.groups.length) return;
       $('collHistBody').innerHTML = d.groups.map(g =>
-        '<div style="margin:10px 0"><div class="cmpSec">' + (g.coll ? esc(g.coll) : 'Unsorted / unknown') +
+        '<div style="margin:10px 0"><div style="font-weight:600;margin-bottom:4px">' + (g.coll ? esc(g.coll) : 'Unsorted / unknown') +
         ' · ' + g.n + ' edition' + (g.n > 1 ? 's' : '') +
         (g.y0 ? ' · ' + g.y0 + (g.y1 && g.y1 !== g.y0 ? '–' + g.y1 : '') : '') + '</div>' +
         '<table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
@@ -222,11 +222,9 @@ function load(){
     if(!s.n) throw new Error((KIND === 'brand' ? 'brand' : 'perfumer') + ' not found');
     document.title = (KIND === 'brand' ? 'House: ' : 'Perfumer: ') + d.name + ' — Fragrantica Graph';
     $('bTitle').textContent = (KIND === 'brand' ? '🏛 House: ' : '🧪 Perfumer: ') + d.name;
+    /* UX Step 8: the stat tiles below already show count, avg rating and
+       years — the subtitle keeps only what they don't */
     $('bSub').textContent = fmt(s.n) + ' perfumes' +
-      (s.avg_r != null ? ' · avg ★ ' + (+s.avg_r).toFixed(2) : '') +
-      /* review-7: "Active 2015–2015" — one year is not a range */
-      (s.y0 ? ' · ' + (s.y1 && s.y1 !== s.y0 ? s.y0 + '–' + s.y1 : String(s.y0)) : '') +
-      /* review-7: "sillage 2.4" next to "2.29" — two decimals everywhere */
       (KIND === 'brand' && s.lng ? ' · longevity ' + (+s.lng).toFixed(2) + ' · sillage ' +
         (s.sil != null ? (+s.sil).toFixed(2) : '—') +
         ' · price-value ' + (s.val != null ? (+s.val).toFixed(2) + '/5' : '—') : '');

@@ -10,7 +10,7 @@
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
 /* --dir-* palette lives in shared/pg.css — single source, review-2 C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
---muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#b07d1a}
+--muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;max-width:1000px;margin:0 auto;padding:22px 20px 10px}
@@ -94,6 +94,17 @@ margin:6px 0;text-decoration:none;color:var(--text)}
          width:1px) — the 1px wrapper does, so the document fits 320/390px -->
     <div class="vh"><table id="launchTable"></table></div>
   </div>
+  <div id="decadeGrid">
+    <div class="card" id="accCard" style="display:none">
+      <h2 id="accTitle">Top accords</h2>
+      <div id="accChart"></div>
+    </div>
+    <div class="card" id="notCard" style="display:none">
+      <h2 id="notTitle">Notable launches</h2>
+      <div class="hint">most-voted releases of the decade — click to open</div>
+      <div id="notList"></div>
+    </div>
+  </div>
   <div class="card" id="mixCard" style="display:none">
     <h2>Direction mix per decade</h2>
     <div class="hint">share of each olfactory direction among dated launches · all decades</div>
@@ -125,17 +136,6 @@ margin:6px 0;text-decoration:none;color:var(--text)}
         <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">▼ Fading</div>
         <div id="shiftDown"></div>
       </div>
-    </div>
-  </div>
-  <div id="decadeGrid">
-    <div class="card" id="accCard" style="display:none">
-      <h2 id="accTitle">Top accords</h2>
-      <div id="accChart"></div>
-    </div>
-    <div class="card" id="notCard" style="display:none">
-      <h2 id="notTitle">Notable launches</h2>
-      <div class="hint">most-voted releases of the decade — click to open</div>
-      <div id="notList"></div>
     </div>
   </div>
 </main>

@@ -188,8 +188,18 @@ tr.sel td{background:var(--row-sel)}
   <div id="sidebar">
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
-      <div class="sub" id="subnote"></div>
+      <details class="pg-more" id="aboutDetails"><summary>About this graph</summary><div class="sub" id="subnote"></div></details>
       <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" autocomplete="off">
+      <div id="viewtabs">
+        <button id="tabGraph" class="on">Graph</button>
+        <button id="tabCloud" style="display:none">Cloud</button>
+        <button id="tabTable">Table</button>
+      </div>
+      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
+        <option value="dg">Layout: direction × gender</option>
+        <option value="comp" disabled>Layout: composition</option>
+      </select>
+      <div class="lbl">Explore</div>
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
@@ -222,15 +232,7 @@ tr.sel td{background:var(--row-sel)}
         <option value="year">by year</option>
         <option value="votes">by community votes</option>
       </select>
-      <div id="viewtabs">
-        <button id="tabGraph" class="on">Graph</button>
-        <button id="tabCloud" style="display:none">Cloud</button>
-        <button id="tabTable">Table</button>
-      </div>
-      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
-        <option value="dg">Layout: direction × gender</option>
-        <option value="comp" disabled>Layout: composition</option>
-      </select>
+
       <button id="resetAll" style="margin-top:10px;width:100%">Reset all</button>
       <div class="lbl">Legend</div>
       <div id="legend"></div>
@@ -457,20 +459,21 @@ function nodeColor(p){
 function buildChips(elId, items, set, render){
   const el = document.getElementById(elId);
   el.innerHTML = '';
+  const allOn = set.size === items.length;   // all included = nothing lit (Search semantics)
   items.forEach(it => {
+    const lit = !allOn && set.has(it);
     const c = document.createElement('button');
     c.type = 'button';
-    c.className = 'chip' + (set.has(it) ? ' on' : '');
-    c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
+    c.className = 'chip' + (lit ? ' on' : '');
+    c.setAttribute('aria-pressed', lit ? 'true' : 'false');
     c.innerHTML = render(it);
     if(render._title) c.title = render._title(it);
-    if(set.has(it)) c.style.background = render._color ? render._color(it) : 'var(--accent)';
+    if(lit) c.style.background = render._color ? render._color(it) : 'var(--accent)';
     c.onclick = () => {
-      if(set.has(it)) set.delete(it); else set.add(it);
-      c.classList.toggle('on');
-      c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
-      c.style.background = set.has(it) ? (render._color ? render._color(it) : 'var(--accent)') : '';
-      c.style.color = set.has(it) ? 'var(--on-accent)' : '';
+      if(set.size === items.length){ set.clear(); set.add(it); }        // first click isolates
+      else if(set.has(it)){ set.delete(it); if(!set.size) items.forEach(x => set.add(x)); }  // last off restores all
+      else set.add(it);
+      buildChips(elId, items, set, render);   // repaint the whole row
       applyFilters();
     };
     el.appendChild(c);

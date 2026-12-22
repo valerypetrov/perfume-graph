@@ -399,7 +399,7 @@ fetch('/api/analytics').then(r => {
 // review #9: snapshot diff — new releases / rising want / rating movers.
 // The card stays hidden until two snapshots exist (review: no empty shells).
 fetch('/api/snapshot_diff').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
-  if(!d || !d.ready){ $('diffCard').style.display = ''; $('diffHint').textContent = 'snapshot diff needs a second snapshot'; return; }   // U46: surface the state instead of a hidden card
+  if(!d || !d.ready){ $('diffCard').style.display = 'none'; return; }   // UX: snapshot-only UI hides until 2 snapshots
   $('diffCard').style.display = '';
   $('diffHint').textContent = d.a + ' → ' + d.b + ': ' + fmt(d.new_n) + ' new releases · ' +
     fmt(d.risers_n) + ' rising want · ' + fmt(d.gone_n) + ' gone (scrape gaps possible)';
@@ -413,7 +413,7 @@ fetch('/api/snapshot_diff').then(r => { if(!r.ok) throw new Error('HTTP ' + r.st
     col('Want risers (top 20)', (d.want_risers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: '+' + fmt(x.dw) }))) +
     col('Rating movers (top 20)', (d.rating_movers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: x.r0 + ' → ' + x.r1 + ' (' + (x.dr > 0 ? '+' : '') + x.dr + ')' }))) +
     '</div>';
-}).catch(() => { $('diffCard').style.display = ''; $('diffHint').textContent = 'snapshot diff unavailable'; });   // U46: show the card so the message is visible
+}).catch(() => { $('diffCard').style.display = 'none'; });
 
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
