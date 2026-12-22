@@ -176,10 +176,12 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         if(my !== giftSeq) return;   // U68: a newer request owns the results
         if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
         $('giftBody').innerHTML = (d.rows || []).length
-          ? '<div style="overflow-x:auto"><table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
+          ? '<div style="overflow-x:auto"><table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Pyramid (top/mid/base)</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
             d.rows.map(function(r){
+              var py = r.pyramid || {};
               return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a></td>' +
                 '<td>' + (r.year || '–') + '</td><td>★ ' + (+r.rating).toFixed(2) + '</td><td>' + (r.votes != null ? r.votes.toLocaleString() : '–') + '</td>' +
+                '<td>' + (py.top || 0) + ' / ' + (py.mid || 0) + ' / ' + (py.base || 0) + ' <span style="color:var(--muted)">(of ' + (r.pyramid_match || 0) + ' shared)</span></td>' +
                 '<td>' + r.accord_match + '</td><td>' + (r.pv != null ? (+r.pv).toFixed(2) : '–') + '</td></tr>';
             }).join('') + '</tbody></table></div>'
           : '<span style="color:var(--muted)">No picks for this combination — widen the budget or gender.</span>';

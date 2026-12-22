@@ -4501,11 +4501,15 @@ def build_discovery_set(ids, n=5):
 
 
 def build_gift(seeds, gender='', budget=''):
-    """F10: crowd-pleaser picks — accord overlap with the recipient's likes,
-    high rating, low controversy proxy (vote count), optional gender/budget."""
-    liked = set()
+    """F10: crowd-pleaser picks — accord overlap + note-pyramid overlap
+    (top/middle/base, per position) with the recipient's likes, high rating,
+    optional gender/budget. Pyramid outranks accords: structure beats theme."""
+    liked, pyr = set(), {'top': set(), 'mid': set(), 'base': set()}
+    _pos = {'top': 'top_notes', 'mid': 'middle_notes', 'base': 'base_notes'}
     for r in _shelf_rows(seeds):
         liked |= set(r.get('accords') or [])
+        for pos, col in _pos.items():
+            pyr[pos] |= {str(n).lower() for n in (r.get(col) or [])}
     w = [_TROLL_GATE, 'rating_avg IS NOT NULL', 'ifNull(rating_votes,0) >= 100']
     if gender in ('female', 'male', 'unisex'):
         w.append(f"gender = '{gender}'")
@@ -4516,19 +4520,23 @@ def build_gift(seeds, gender='', budget=''):
     elif budget == 'budget':
         w.append('price_value_avg > 4.0')
     rows = ch(f"SELECT id, brand, name, year, rating_avg AS rating, "
-              f"ifNull(rating_votes,0) AS votes, accords, price_value_avg AS pv "
+              f"ifNull(rating_votes,0) AS votes, accords, price_value_avg AS pv, "
+              f"top_notes, middle_notes, base_notes "
               f"FROM fragrances WHERE {' AND '.join(w)} "
               f"ORDER BY rating_avg DESC LIMIT 200")
     scored = []
     for r in rows:
         if seeds and r['id'] in seeds:
             continue
-        scored.append((len(set(r.get('accords') or []) & liked), r['rating'], r))
-    scored.sort(key=lambda t: (-t[0], -t[1]))
+        pm = {pos: len({str(n).lower() for n in (r.get(col) or [])} & pyr[pos])
+              for pos, col in _pos.items()}
+        scored.append((sum(pm.values()), len(set(r.get('accords') or []) & liked), r, pm))
+    scored.sort(key=lambda t: (-t[0], -t[1], -t[2]['rating']))
     return {'rows': [{'id': r['id'], 'brand': r['brand'], 'name': r['name'],
                       'year': r['year'], 'rating': r['rating'],
-                      'votes': r['votes'], 'pv': r['pv'], 'accord_match': ov}
-                     for ov, _, r in scored[:12]]}
+                      'votes': r['votes'], 'pv': r['pv'], 'accord_match': ov,
+                      'pyramid_match': py, 'pyramid': pm}
+                     for py, ov, r, pm in scored[:12]]}
 
 
 def build_ego_graph(pid, depth=2, per_hop=12, node_cap=60):
