@@ -98,7 +98,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
-    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
+    <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
   </div>
 </nav>
 <header>
@@ -131,7 +131,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
       <div id="wantList"></div>
     </div>
     <div class="card wide" id="trendNowCard">
-      <h2>🔥 Trending now</h2>
+      <h2>Trending now</h2>
       <div class="hint">recent community activity over overall popularity — what's hot right now, not just big · ≥100 rating votes · at most two entries per house</div>
       <div id="trendNowList"></div>
     </div>
@@ -176,7 +176,7 @@ function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function applyTheme(t, save){
   document.body.classList.toggle('light', t === 'light');
-  $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+  $('themeBtn').innerHTML = pgIcon(t === 'light' ? 'moon' : 'sun');
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
 let DATA = null;
@@ -282,7 +282,7 @@ function renderTrendingNow(){
          `<span class="rk">${i + 1}</span>` +
          `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
          `<span class="tr"><span class="fl" style="width:${pct}%"></span></span>` +
-         `<span class="vl">🔥 ${fmt(r.recent)}</span>` +
+         `<span class="vl">recent ${fmt(r.recent)}</span>` +
          `${fiveFlag(r)}${gb(r.rating)}</a>`;
   });
   $('trendNowList').innerHTML = s;
