@@ -3245,8 +3245,9 @@ function renderTrail(){
   let b2 = bar;
   if(!b2){
     b2 = document.createElement('div'); b2.id = 'trailBar';
-    b2.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:83;display:none;max-width:min(94vw,1100px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:12px';
-    (document.getElementById('bottomDock') || document.body).appendChild(b2);
+    b2.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:83;display:none;max-width:min(94vw,1100px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:12px';
+    /* outside #bottomDock: its child rule forces position:static and centers */
+    document.body.appendChild(b2);
   }
   let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
   const last = state.trail.length - 1;
