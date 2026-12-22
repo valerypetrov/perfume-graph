@@ -97,15 +97,12 @@ input:focus,select:focus{border-color:var(--accent)}
 body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .card:hover .cmpAdd{opacity:1}
 .cmpAdd.on{opacity:1;background:var(--sel);border-color:var(--sel);color:var(--sel-text)}
-#dCmp{position:absolute;top:12px;right:48px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
-#dCmp:hover{color:var(--text);background:var(--panel2)}
+.dactions{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.dactions button{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+  border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer}
+.dactions button:hover{border-color:var(--accent)}
+.dactions #dClose{margin-left:auto}
 #dCmp.on{color:var(--sel)}
-/* review-7: share lives on the sheet — the nav 🔗 sits under the overlay */
-#dShare{position:absolute;top:12px;right:82px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
-#dShare:hover{color:var(--text);background:var(--panel2)}
-/* review-3: ☆ had no CSS at all (unstyled button above the header) */
-#dWatch{position:absolute;top:12px;right:116px;font-size:15px;color:var(--muted);padding:4px 8px;border-radius:6px}
-#dWatch:hover{color:var(--text);background:var(--panel2)}
 #cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:480px){#cmpTray .slot{max-width:42vw}}
@@ -177,14 +174,13 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 #overlay{position:fixed;inset:0;background:rgba(5,8,12,.66);z-index:210;display:none;overflow-y:auto;padding:30px 14px}
 #overlay.open{display:block}
 #detail{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
-#dClose{position:absolute;top:12px;right:14px;font-size:20px;color:var(--muted);padding:4px 8px;border-radius:6px}
-#dClose:hover{color:var(--text);background:var(--panel2)}
+
 .dhead{display:flex;gap:18px;margin-bottom:16px}
 .dthumb{flex:0 0 130px;height:172px;border-radius:10px;overflow:hidden;position:relative;background:var(--panel2);display:flex;align-items:center;justify-content:center}
 .dthumb svg{width:44px;height:58px;opacity:.5}
 .dthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
 .dthumb img.ld{opacity:1}
-.dtitle{flex:1;min-width:0;padding-right:150px}   /* review-7: long names touched ☆ ⚖ × at 1440 */
+.dtitle{flex:1;min-width:0}   /* review-7: long names touched ☆ ⚖ × at 1440 */
 .dbrand{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .dname{font-size:24px;font-weight:700;line-height:1.15;margin:2px 0 6px}
 .dbadges{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:8px}
@@ -276,10 +272,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   #cmpTray .slot{max-width:46vw;flex:0 1 auto}
 }
 @media (max-width:560px){.dhead{flex-direction:column}.dthumb{flex:0 0 auto;width:100%;height:200px}#detail{padding:16px}
-  /* review-4 #3: the full-width bottle box painted over ☆ ⚖ × and ← back —
-     lift the buttons above it and push the head below the button row */
-  .dhead{padding-top:40px}
-  #dBack,#dWatch,#dCmp,#dShare,#dClose{z-index:3}}
+}
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
@@ -1733,6 +1726,7 @@ function fillDetailHistory(id){
     const box = document.getElementById('detHist');
     if(!box || curDetailId !== id) return;
     const hist = (h && (h[id] || h[String(id)])) || [];
+    if(hist.length < 2){ const sec = box.closest('.dsec'); if(sec) sec.style.display = 'none'; return; }
     box.innerHTML = pgSparkBlock(hist);
   }).catch(() => {
     const box = document.getElementById('detHist');
@@ -1774,12 +1768,58 @@ function renderDetail(d){
       (ops.pros || []).map(o => opBar(o, true)).join('') +
       (ops.cons || []).map(o => opBar(o, false)).join('') + '</div>'
     : '';
+  const riskSec = (p.risk ? '<div class="dsec"><h3>🎲 Blind-buy risk</h3>' +
+    '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;flex-wrap:wrap">' +
+    (p.risk.safe
+      ? '<span style="background:#2e6e4e;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">✓ safe blind buy</span>'
+      : '<span style="background:#8a6d1a;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">⚠ sample first</span>') +
+    '<span style="color:var(--muted);font-size:12.5px">rating σ ' + p.risk.rstd + ' · ' +
+    Math.round(p.risk.low_share * 100) + '% gave 1–2★ (of ' + fmt(p.risk.votes) + ' histogram votes)</span></div>' +
+    ((p.risk.cons && p.risk.cons.length)
+      ? '<div style="font-size:12.5px;color:var(--muted)">most-upvoted complaints: ' +
+        p.risk.cons.map(esc).join(' · ') + '</div>'
+      : '') +
+    '</div>' : '');
+  const smellsSec = ((d.reminds || []).length
+    ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>'
+    : (!(d.contentLike || []).length ? ''
+      : '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by composition similarity (notes, accords, wear and performance), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>'));
+  const dupesSec = ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
+    (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
+    ' Tier = community price-value score: great value &gt; 4.0 · fair value 3.0–4.0 · expensive for what it is &lt; 3.0; the arrow shows the tier shift.' +
+    '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
+    (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
+      '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
+    '</div>' : '');
+  const moreSec = '<details class="pg-more"><summary>More details</summary>' +
+    '<div class="dsec"><h3>Ratings</h3><div class="dgrid">' +
+      histBox('Rating', p.rating, p.rating_hist, 5) +
+      histBox('Longevity', p.longevity_avg, p.longevity_hist, 5) +
+      histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
+      histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
+    '</div></div>' +
+    '<div class="dsec"><h3>📈 History</h3><div id="detHist" style="font-size:12.5px">loading…</div></div>' +
+    ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
+    '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
+      voteBars('Seasons', p.seasons, SEASONS) +
+      voteBars('Occasion', p.daypart, DAYPARTS) +
+      voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
+    '</div></div>' : '') +
+    '<div class="dsec"><h3>🕸 Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
+    '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
+    '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
+    '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
+    '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" aria-label="Filter reviews by text" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
+    '<div class="dsec" id="langSec" style="display:none"><h3>Performance by reviewer language</h3><div id="langBox"></div></div>' +
+    '<div class="dsec" id="ntSec" style="display:none"><h3>Pyramid notes mentioned by reviewers</h3><div id="ntBox"></div></div>' +
+    '</details>';
   $('detail').innerHTML =
-    '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← back</button>' +
-    '<button id="dWatch" title="Add / remove from watchlist">☆</button>' +
-    '<button id="dCmp" title="Add to compare">⚖</button>' +
-    '<button id="dShare" title="Copy a link to this perfume">🔗</button>' +
-    '<button id="dClose" title="Close">×</button>' +
+    '<div class="dactions">' +
+    '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← Back</button>' +
+    '<button id="dWatch" title="Add / remove from watchlist">☆ Save</button>' +
+    '<button id="dCmp" title="Add to compare">⚖ Compare</button>' +
+    '<button id="dShare" title="Copy a link to this perfume">🔗 Share</button>' +
+    '<button id="dClose" title="Close">× Close</button></div>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
     '<div class="dname">' + esc(p.name) + '</div>' +
@@ -1795,60 +1835,16 @@ function renderDetail(d){
       ((p.people && p.people !== p.rating_votes) ? ' · ' + fmt(p.people) + ' voters' : '') +
       ' · have ' + fmt(p.have || 0) + ' · had ' + fmt(p.had || 0) + ' · want ' + fmt(p.want || 0) + '</span></div>' +
     '</div></div>' +
-    '<div class="dsec"><h3>Ratings</h3><div class="dgrid">' +
-      histBox('Rating', p.rating, p.rating_hist, 5) +
-      histBox('Longevity', p.longevity_avg, p.longevity_hist, 5) +
-      histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
-      histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
-    '</div></div>' +
-    '<div class="dsec"><h3>📈 History</h3><div id="detHist" style="font-size:12.5px">loading…</div></div>' +
-    ((p.risk ? '<div class="dsec"><h3>🎲 Blind-buy risk</h3>' +
-      '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;flex-wrap:wrap">' +
-      (p.risk.safe
-        ? '<span style="background:#2e6e4e;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">✓ safe blind buy</span>'
-        : '<span style="background:#8a6d1a;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">⚠ sample first</span>') +
-      '<span style="color:var(--muted);font-size:12.5px">rating σ ' + p.risk.rstd + ' · ' +
-      Math.round(p.risk.low_share * 100) + '% gave 1–2★ (of ' + fmt(p.risk.votes) + ' histogram votes)</span></div>' +
-      ((p.risk.cons && p.risk.cons.length)
-        ? '<div style="font-size:12.5px;color:var(--muted)">most-upvoted complaints: ' +
-          p.risk.cons.map(esc).join(' · ') + '</div>'
-        : '') +
-      '</div>' : '')) + opSec +
-    ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
-    '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
-      voteBars('Seasons', p.seasons, SEASONS) +
-      voteBars('Occasion', p.daypart, DAYPARTS) +
-      voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
-    '</div></div>' : '') +
+    riskSec + smellsSec +
+    '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
     '<div class="dsec"><h3>Pyramid</h3>' + pyr + '</div>' +
     ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
+    opSec + dupesSec +
+    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
+    ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
+    moreSec +
     '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
-    ((d.reminds || []).length ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
-    ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
-    /* feature #5 (Claude review): no vote-based similarity at all -> fall
-       back to composition similarity with its own label (also-liked edges
-       carry no votes, so they don't block the fallback) */
-    ((d.reminds || []).length || !(d.contentLike || []).length ? '' :
-      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by composition similarity (notes, accords, wear and performance), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>') +
-    '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
-    ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
-      (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
-      ' Tier = community price-value score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0; the arrow shows the tier shift.' +
-      '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
-      /* review-3 feature 4: full grid — the server returns up to 24 gated
-         dupes; the rest collapse behind "show all" */
-      (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
-        '<button id="dupeMore" style="margin-top:8px;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px" onclick="toggleDupes(' + d.dupes.length + ')">show all ' + d.dupes.length + ' ▾</button>' : '') +
-      '</div>' : '') +
-    ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
-    '<div class="dsec"><h3>🕸 Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
-    '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
-    '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
-    '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
-    '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" aria-label="Filter reviews by text" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
-    '<div class="dsec" id="langSec" style="display:none"><h3>Performance by reviewer language</h3><div id="langBox"></div></div>' +
-    '<div class="dsec" id="ntSec" style="display:none"><h3>Pyramid notes mentioned by reviewers</h3><div id="ntBox"></div></div>' +
     '<div class="dfoot">' + ((p.url && p.url.indexOf('https://') === 0) ? '<a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' : '') +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
@@ -1860,7 +1856,7 @@ function renderDetail(d){
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   $('dShare').onclick = () => {
     const u = location.origin + location.pathname + '#/p/' + p.id;
-    const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓'; setTimeout(() => { b.textContent = '🔗'; }, 1200); } };
+    const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓ Copied'; setTimeout(() => { b.textContent = '🔗 Share'; }, 1200); } };
     if(navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(u).then(done, () => showUrlField(u));
     else showUrlField(u);
@@ -1880,7 +1876,7 @@ function renderDetail(d){
     const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
     const paint = () => {
       const on = read().some(it => it.id === p.id);
-      dw.textContent = on ? '★' : '☆';
+      dw.textContent = on ? '★ Save' : '☆ Save';
       dw.style.color = on ? 'var(--star)' : '';
       dw.title = on ? 'Remove from watchlist' : 'Add to watchlist';
       dw.setAttribute('aria-pressed', on ? 'true' : 'false');   // U34
