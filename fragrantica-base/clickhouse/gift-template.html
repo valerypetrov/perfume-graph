@@ -23,8 +23,8 @@ main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
 .card h2{font-size:14px;margin:0 0 4px}
 .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
 input,select{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:8px 11px;font-size:13.5px}
-button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
-button:hover{filter:brightness(1.08)}
+main button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
+main button:hover{filter:brightness(1.08)}
 .pickbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer}
 .pickbtn:hover{border-color:var(--accent);color:var(--accent)}
 .wchip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:3px 10px;margin:2px 3px 2px 0;font-size:12.5px}
@@ -69,7 +69,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     <div class="hint">optional — results work with no seeds too (top-rated crowd-pleasers)</div>
     <div class="sugwrap" style="max-width:420px">
       <input id="seedQ" type="text" role="combobox" aria-expanded="false" aria-controls="seedDrop" aria-autocomplete="list" aria-label="Perfumes they like" placeholder="e.g. Sauvage, Baccarat Rouge…" autocomplete="off" style="width:100%">
-      <div class="sugdrop" id="seedDrop"></div>
+      <div class="sugdrop" id="seedDrop" role="listbox" aria-label="Perfume suggestions"></div>
     </div>
     <div id="seedChips" style="margin-top:10px"></div>
     <div id="seedMsg" aria-live="polite" style="margin-top:6px;color:var(--muted);font-size:12.5px"></div>
@@ -116,7 +116,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   function seedPick(el){
     var id = +el.dataset.id;
     if(seeds.some(function(s){ return s.id === id; })){
-      $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
+      $('seedQ').value = ''; closeDrop(); renderSeeds();
       return;
     }
     if(seeds.length >= 5){
@@ -125,7 +125,11 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     }
     seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
     $('seedMsg').textContent = '';
-    $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
+    $('seedQ').value = ''; closeDrop(); renderSeeds();
+  }
+  function closeDrop(){
+    $('seedDrop').classList.remove('open');
+    $('seedQ').setAttribute('aria-expanded', 'false');
   }
   function seedPaintHi(){
     $('seedDrop').querySelectorAll('.it[data-id]').forEach(function(el, i){
@@ -163,10 +167,26 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     if(e.key === 'ArrowDown'){ e.preventDefault(); seedHi = Math.min(seedHi + 1, rows.length - 1); seedPaintHi(); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); seedHi = Math.max(seedHi - 1, 0); seedPaintHi(); }
     else if(e.key === 'Enter' && seedHi >= 0 && rows[seedHi]){ e.preventDefault(); seedPick(rows[seedHi]); }
-    else if(e.key === 'Escape'){ $('seedDrop').classList.remove('open'); $('seedQ').setAttribute('aria-expanded', 'false'); }
+    else if(e.key === 'Escape'){ closeDrop(); }
   });
   document.addEventListener('click', function(e){
-    if(!e.target.closest('.sugwrap')) $('seedDrop').classList.remove('open');
+    if(!e.target.closest('.sugwrap')) closeDrop();
+  });
+  $('giftBody').addEventListener('click', function(e){
+    var b = e.target.closest('[data-save]');
+    if(!b) return;
+    var KEY = 'pgWatchlist';
+    var read = function(){ try{ var v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(err){ return []; } };
+    var list = read(), id = +b.dataset.save;
+    if(list.some(function(it){ return it.id === id; })){
+      list = list.filter(function(it){ return it.id !== id; });
+      b.textContent = '☆ Save';
+    } else {
+      list.unshift({id: id, brand: b.dataset.brand, name: b.dataset.name, year: +b.dataset.year || 0,
+                    rating: +b.dataset.rating || 0, stars: 0, want: false, added: Date.now()});
+      b.textContent = '★ Saved';
+    }
+    try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(err){}
   });
   var giftSeq = 0;
   $('giftGo').addEventListener('click', function(){
@@ -175,6 +195,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     if(seeds.length) p.set('ids', seeds.map(function(s){ return s.id; }).join(','));
     if($('giftGender').value) p.set('gender', $('giftGender').value);
     if($('giftBudget').value) p.set('budget', $('giftBudget').value);
+    history.replaceState(null, '', p.toString() ? '#/?' + p.toString() : location.pathname + location.search);
     $('giftCard').style.display = 'block';
     $('giftBody').innerHTML = '<span style="color:var(--muted)">loading…</span>';
     $('giftGo').disabled = true;   // U68: no double submits while loading
@@ -185,7 +206,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
         $('giftCard').querySelector('h2').textContent = d.mode === 'popular' ? 'Community favourites for gifting' : 'Picks for them';
         $('giftBody').innerHTML = (d.rows || []).length
-          ? '<div style="overflow-x:auto"><table><thead><tr><th>Gift</th><th>Why this</th><th>Safe?</th><th>Value</th></tr></thead><tbody>' +
+          ? '<div style="display:grid;gap:12px">' +
             d.rows.map(function(r){
               var m = r.match || {}, why;
               if(r.kind === 'voted' && m.name){
@@ -204,20 +225,41 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
               }
               var word = r.kind === 'popular' ? 'Crowd favourite'
                 : (r.score >= 0.65 ? 'Strong' : r.score >= 0.5 ? 'Good' : 'Loose');
-              var safe = r.kind === 'popular' ? 'Low risk'
-                : (r.low_risk ? 'Low risk' : 'Sample first') + ': ' + Math.round((r.low_share || 0) * 100) + '% rated 1–2★';
-              return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
-                ' <span style="color:var(--muted)">' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span></td>' +
-                '<td><span style="color:var(--muted)">' + word + '</span> — ' + why + '</td>' +
-                '<td>' + safe + '<br><span style="color:var(--muted)">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() : '–') + '</span></td>' +
-                '<td>' + (r.pv != null ? (+r.pv).toFixed(2) + ' / 5' : '–') + '</td></tr>';
-            }).join('') + '</tbody></table></div>'
+              var riskTag = r.kind === 'popular' ? '<span class="pg-tag ok">Low risk</span>'
+                : (r.low_risk ? '<span class="pg-tag ok">Low risk</span>' : '<span class="pg-tag warn">Sample first</span>') +
+                  ' <span style="color:var(--muted);font-size:12px">' + Math.round((r.low_share || 0) * 100) + '% rated 1–2★</span>';
+              var valTag = r.pv != null ? '<span class="pg-tag">' + (r.pv > 4.0 ? 'great value' : r.pv >= 3.0 ? 'fair value' : 'expensive for what it is') + ' · ' + (+r.pv).toFixed(2) + '</span>' : '';
+              return '<div style="display:flex;gap:12px;border:1px solid var(--border);border-radius:12px;padding:12px;align-items:flex-start">' +
+                '<img src="https://fimgs.net/mdimg/perfume/m.' + r.id + '.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none">' +
+                '<div style="flex:1;min-width:0">' +
+                  '<a href="/search#/p/' + r.id + '" style="font-weight:600">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
+                  ' <span style="color:var(--muted);font-size:12.5px">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() + ' votes' : '') + ' · ' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span>' +
+                  '<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + riskTag + valTag + '</div>' +
+                  '<div style="font-size:13px;line-height:1.45"><span style="color:var(--muted)">' + word + '</span> — ' + why + '</div>' +
+                '</div>' +
+                '<button type="button" class="pickbtn" data-save="' + r.id + '" data-brand="' + esc(r.brand) + '" data-name="' + esc(r.name) + '" data-year="' + (r.year || 0) + '" data-rating="' + (+r.rating || 0) + '">☆ Save</button>' +
+              '</div>';
+            }).join('') + '</div>'
           : '<span style="color:var(--muted)">No picks for this combination — widen the value or gender filters.</span>';
       }).catch(function(){
         $('giftGo').disabled = false;
         if(my === giftSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>';
       });
   });
+  (function restoreGiftHash(){
+    var q = new URLSearchParams((location.hash || '').replace(/^#\/?/, ''));
+    var g = q.get('gender'); if(g) $('giftGender').value = g;
+    var b = q.get('budget'); if(b) $('giftBudget').value = b;
+    var ids = (q.get('ids') || '').split(',').map(Number).filter(function(x){ return x > 0; }).slice(0, 5);
+    if(!ids.length) return;
+    fetch('/api/perfume_batch?ids=' + ids.join(',')).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if(!d || !d.items) return;
+        seeds = Object.values(d.items).map(function(it){ return {id: it.id, brand: it.brand, name: it.name}; });
+        renderSeeds();
+        $('giftGo').click();
+      }).catch(function(){});
+  })();
 })();
 </script>
 </body>
