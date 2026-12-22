@@ -2591,7 +2591,8 @@ function trailName(id){
 }
 function renderTrail(){
   const bar = document.getElementById('trailBar');
-  if(state.trail.length < 2){ if(bar) bar.style.display = 'none'; return; }
+  const dock = document.getElementById('bottomDock');
+  if(state.trail.length < 2){ if(bar) bar.style.display = 'none'; if(dock) dock.style.bottom = ''; return; }
   let b2 = bar;
   if(!b2){
     b2 = document.createElement('div'); b2.id = 'trailBar';
@@ -2613,6 +2614,7 @@ function renderTrail(){
   html += ' <button id="trailClear" title="Clear trail" style="margin-left:6px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:13px">✕</button>';
   b2.innerHTML = html;
   b2.style.display = 'flex'; b2.style.flexWrap = 'wrap'; b2.style.alignItems = 'center'; b2.style.gap = '2px';
+  if(dock) dock.style.bottom = '84px';   // lift the dock above the trail bar — no overlay
   b2.querySelectorAll('.trChip').forEach(el => {
     el.onclick = () => {
       const i = +el.dataset.i, id = state.trail[i];

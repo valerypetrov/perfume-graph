@@ -26,6 +26,10 @@ input,select{background:var(--panel2);border:1px solid var(--border);color:var(-
 main button{background:var(--accent);color:var(--on-accent);border:none;border-radius:9px;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer}
 main button:hover{filter:brightness(1.08)}
 .pickbtn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:6px 12px;font-size:13px;cursor:pointer}
+.giftName{min-height:2.6em;line-height:1.3}
+@media (max-width:640px){.giftName{min-height:3.9em}}
+.giftTags{min-height:1.9em}
+@media (max-width:640px){.giftTags{min-height:3.2em}}
 .pickbtn:hover{border-color:var(--accent);color:var(--accent)}
 .wchip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:3px 10px;margin:2px 3px 2px 0;font-size:12.5px}
 .wchip button{border:none;background:none;color:var(--muted);padding:0;margin-left:5px;cursor:pointer}
@@ -232,10 +236,10 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
               return '<div style="display:flex;gap:12px;border:1px solid var(--border);border-radius:12px;padding:12px;align-items:flex-start">' +
                 '<img src="https://fimgs.net/mdimg/perfume/m.' + r.id + '.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none">' +
                 '<div style="flex:1;min-width:0;display:flex;flex-direction:column">' +
-                  '<div style="min-height:2.6em;line-height:1.3"><a href="/search#/p/' + r.id + '" style="font-weight:600">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
+                  '<div class="giftName"><a href="/search#/p/' + r.id + '" style="font-weight:600">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
                   ' <span style="color:var(--muted);font-size:12.5px">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() + ' votes' : '') + ' · ' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span></div>' +
-                  '<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + riskTag + valTag + '</div>' +
-                  '<div style="font-size:13px;line-height:1.45;margin-top:auto">' + '<span style="color:var(--muted)">' + word + '</span> — ' + why + '</div>' +
+                  '<div class="giftTags" style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + riskTag + valTag + '</div>' +
+                  '<div style="font-size:13px;line-height:1.45">' + '<span style="color:var(--muted)">' + word + '</span> — ' + why + '</div>' +
                 '</div>' +
                 '<button type="button" class="pickbtn" data-save="' + r.id + '" data-brand="' + esc(r.brand) + '" data-name="' + esc(r.name) + '" data-year="' + (r.year || 0) + '" data-rating="' + (+r.rating || 0) + '">☆ Save</button>' +
               '</div>';
