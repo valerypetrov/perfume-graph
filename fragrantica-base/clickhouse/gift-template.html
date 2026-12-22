@@ -176,13 +176,28 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   document.addEventListener('click', function(e){
     if(!e.target.closest('.sugwrap')) closeDrop();
   });
+  var giftToastEl = null, giftToastT = null;
+  function showToast(msg){
+    if(!giftToastEl){
+      giftToastEl = document.createElement('div');
+      giftToastEl.setAttribute('role', 'status');
+      giftToastEl.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translate(-50%,8px);z-index:120;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:9px 14px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35);opacity:0;transition:opacity .2s ease,transform .2s ease;pointer-events:none;max-width:calc(100vw - 32px)';
+      document.body.appendChild(giftToastEl);
+    }
+    giftToastEl.textContent = msg;
+    giftToastEl.style.opacity = '1';
+    giftToastEl.style.transform = 'translate(-50%,0)';
+    clearTimeout(giftToastT);
+    giftToastT = setTimeout(function(){ giftToastEl.style.opacity = '0'; giftToastEl.style.transform = 'translate(-50%,8px)'; }, 2500);
+  }
   $('giftBody').addEventListener('click', function(e){
     var b = e.target.closest('[data-save]');
     if(!b) return;
     var KEY = 'pgWatchlist';
     var read = function(){ try{ var v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(err){ return []; } };
     var list = read(), id = +b.dataset.save;
-    if(list.some(function(it){ return it.id === id; })){
+    var saved = !list.some(function(it){ return it.id === id; });
+    if(!saved){
       list = list.filter(function(it){ return it.id !== id; });
       b.textContent = '☆ Save';
     } else {
@@ -191,6 +206,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
       b.textContent = '★ Saved';
     }
     try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(err){}
+    showToast(saved ? b.dataset.brand + ' — ' + b.dataset.name + ' — on your shelf' : b.dataset.name + ' — removed from your shelf');
   });
   var giftSeq = 0;
   $('giftGo').addEventListener('click', function(){

@@ -83,6 +83,9 @@ input:focus,select:focus{border-color:var(--accent)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 #grid.loading{opacity:.55;pointer-events:none}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s;position:relative}
+@keyframes cardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card-in{animation:cardIn .24s cubic-bezier(.16,1,.3,1) both}
+@media (prefers-reduced-motion: reduce){.card-in{animation:none}}
 .card:hover,.card:focus-within{z-index:7}
 .card:hover{border-color:var(--accent)}
 .mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s}
@@ -974,10 +977,10 @@ function bar(lbl, v, max, tip){
   return '<div class="cbar"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="lbl"><span>' + lbl + '</span><span>' + (v > 0 ? v.toFixed(1) : '–') + '</span></div>' +
          '<div class="trk"><div class="fill" style="width:' + pct.toFixed(0) + '%"></div></div></div>';
 }
-function cardHtml(p){
+function cardHtml(p, i){
   const rt = p.rating != null ? '<span class="star">★</span> ' + (+p.rating).toFixed(2) : '—';
   const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
-  return '<div class="card" tabindex="0" data-id="' + p.id + '">' +
+  return '<div class="card' + (i != null ? ' card-in' : '') + '" tabindex="0" data-id="' + p.id + '"' + (i != null ? ' style="animation-delay:' + (Math.min(i, 8) * 30) + 'ms"' : '') + '>' +
     '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">' + pgIcon('scale') + '</button>' +
     '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
@@ -1015,7 +1018,7 @@ function loadMlt(g){
 }
 function renderGrid(reset){
   const g = $('grid');
-  if(reset){ rendered = rows.length; mltDone.clear(); g.innerHTML = rows.map(cardHtml).join(''); }
+  if(reset){ rendered = rows.length; mltDone.clear(); g.innerHTML = rows.map((p, i) => cardHtml(p, i)).join(''); }
   else {
     const add = rows.slice(rendered);
     rendered += add.length;
