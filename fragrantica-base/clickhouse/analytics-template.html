@@ -85,7 +85,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
 <body>
 <script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
@@ -160,7 +160,7 @@ background:var(--panel2);border:1px solid var(--border);color:var(--muted);white
     </div>
   </div>
   <div class="card" id="diffCard" style="display:none">
-    <h2>📈 Snapshot diff</h2>
+    <h2>Snapshot diff</h2>
     <div class="hint" id="diffHint">comparing catalogue snapshots…</div>
     <div id="diffBody"></div>
   </div>
@@ -306,8 +306,8 @@ function renderBeasts(){
     s += `<a class="row" href="${esc(searchUrl(r))}">` +
          `<span class="rk">${i + 1}</span>` +
          `<span class="nm"><b>${esc(r.name)}</b> <span class="br">${esc(r.brand)}</span></span>` +
-         `<span class="badge teal">⏱ ${Number(r.lng).toFixed(1)}</span>` +
-         `<span class="badge teal">💨 ${Number(r.sil).toFixed(1)}</span>` +
+         `<span class="badge teal">long ${Number(r.lng).toFixed(1)}</span>` +
+         `<span class="badge teal">sill ${Number(r.sil).toFixed(1)}</span>` +
          `${fiveFlag(r)}${gb(r.rating)}</a>`;
   });
   $('beastList').innerHTML = s;

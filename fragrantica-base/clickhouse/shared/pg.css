@@ -4,6 +4,7 @@
 .topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
   border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
 .tn-brand{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.ic{width:16px;height:16px;vertical-align:-3px;flex:none}
 .tn-brand:hover{color:var(--accent)}
 .tn-links{display:flex;gap:2px;flex-wrap:wrap}
 .tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
@@ -45,11 +46,8 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
    .tn-links to 0px — icon-only brand/Back/Share, links keep a real width */
 @media(max-width:480px){
   .tn-brand{font-size:0;padding:6px 8px}
-  .tn-brand::before{content:'🌸';font-size:16px}
   #navBack,#shareBtn,#savedViewsBtn{font-size:0;padding:6px 8px}
   #navBack::before{content:'←';font-size:15px}
-  #shareBtn::before{content:'🔗';font-size:14px}
-  #savedViewsBtn::before{content:'🔖';font-size:14px}
   .tn-links{min-width:120px}
 }
 /* review-7 #4: at 320 the icon-only right group (160px) + brand + the links'

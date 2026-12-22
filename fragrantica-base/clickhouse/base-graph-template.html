@@ -160,7 +160,7 @@ tr.sel td{background:var(--row-sel)}
 </head>
 <body>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link on" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
@@ -174,8 +174,8 @@ tr.sel td{background:var(--row-sel)}
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
     <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
-    <button class="tn-btn" id="savedViewsBtn" title="Saved views">🔖 Views</button>
-    <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view">🔗 Share</button>
+    <button class="tn-btn" id="savedViewsBtn" title="Saved views"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> Views</button>
+    <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg> Share</button>
   </div>
 </nav>
 <div id="viewsPop" hidden aria-label="Saved views">
@@ -183,7 +183,7 @@ tr.sel td{background:var(--row-sel)}
   <div id="viewsList"></div>
   <div class="sp-note">Saved in this browser only — filters, selection and zoom.</div>
 </div>
-<button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
+<button id="menuBtn" aria-label="Toggle filters" title="Filters"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="app">
   <div id="sidebar">
     <div class="inner">
@@ -2618,7 +2618,7 @@ function renderTrail(){
     /* outside #bottomDock: its child rule forces position:static and centers */
     document.body.appendChild(b2);
   }
-  let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
+  let html = '<span style="color:var(--muted);margin-right:6px">' + pgIcon('route') + ' trail:</span>';
   const last = state.trail.length - 1;
   let shown = 0;
   state.trail.forEach((id, i) => {
@@ -2764,7 +2764,7 @@ function selectPerfume(id){
     <div class="sec" id="detSimsSec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
     <div class="sec"${effSpace() === 'sim' && !(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) ? '' : ' style="display:none"'}><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
-    <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
+    <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? pgIcon('scale') + ' Remove from compare' : pgIcon('scale') + ' Add to compare'}</button></div>
     <div class="sec"><button id="detHops" style="width:100%">👁 Show 1–2 hops</button></div>
     <div class="sec" id="lensSec" style="display:none"><button id="detLens" style="width:100%" title="Radial hop-1/hop-2 view: rings sorted by Wilson score (edge confidence), strongest at 12 o'clock">🧿 Radial lens</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
@@ -2922,7 +2922,7 @@ function renderCmpTray(){
     if(!p){ ensureById(id, renderCmpTray); return ''; }
     return `<button type="button" class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></button>`;
   };
-  t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
+  t.innerHTML = '<span style="color:var(--muted)">' + pgIcon('scale') + ' Compare:</span>' +
     state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
     (state.compare.length >= 2
       ? '<button id="cmpGo" style="margin-left:6px">Compare</button>' +
@@ -2941,7 +2941,7 @@ function renderCmpTray(){
 // resync its compare button label so it never goes stale
 function syncCmpBtn(){
   const cb = document.getElementById('detCompare');
-  if(cb && state.selected != null) cb.textContent = state.compare.includes(state.selected) ? '⚖ Remove from compare' : '⚖ Add to compare';
+  if(cb && state.selected != null) cb.innerHTML = state.compare.includes(state.selected) ? pgIcon('scale') + ' Remove from compare' : pgIcon('scale') + ' Add to compare';
 }
 let pathSeq = 0;   // Claude review P2 #17: a stale /api/path response must not paint
 function fetchPath(a, b){
@@ -3189,7 +3189,7 @@ async function openCompare(){
     `<tr><th scope="row" class="cmpPinL">${label}</th>${Ps.map((p, i) => `<td class="${i === 0 ? 'cmpPinR' : ''}">${fn(p) || '—'}</td>`).join('')}</tr>`;
   document.getElementById('cmpBox').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h2 style="font-size:17px">⚖ Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
+      <h2 style="font-size:17px">Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
       <button id="cmpClose">✕ close</button>
     </div>
     <div class="cmpPagerBar" id="cmpPagerBar"><button id="cmpPrev" aria-label="Previous column">‹ prev</button><button id="cmpNext" aria-label="Next column">next ›</button><span class="cmpPageInd" id="cmpPageInd"></span></div>
@@ -3209,9 +3209,9 @@ async function openCompare(){
       ${row('Accords', p => cEsc(p.acc))}
     </table></div>
     <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords</span></h3><div id="cmpRadar"></div></div>
-    <div class="sec" style="margin-top:16px"><h3>🔗 Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
+    <div class="sec" style="margin-top:16px"><h3>Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
     <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>
-    <div class="sec" style="margin-top:16px"><h3>🎁 Recommendations from this selection</h3>
+    <div class="sec" style="margin-top:16px"><h3>Recommendations from this selection</h3>
       <div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Candidates ranked by how many of your picks share a "smells like" edge with them — uses the first three perfumes of the selection.</div>
       <button id="cmpRec" style="width:100%">Get recommendations</button>
       <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
@@ -4431,7 +4431,7 @@ function applyPendingCam(){
     document.getElementById('viewsLabel').value = '';
     paint();
     btn.textContent = state.view === 'graph' ? '✓ Saved' : '✓ Saved · filters only';
-    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔖 Views'; }, 1400);
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = pgIcon('bookmark') + ' Views'; }, 1400);
   }
   btn.onclick = e => {
     e.stopPropagation();

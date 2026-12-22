@@ -93,7 +93,7 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
 <body>
 <script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
@@ -110,7 +110,7 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
   </div>
 </nav>
 <header>
-  <h1>⚖ House vs House</h1>
+  <h1>House vs House</h1>
   <span class="sub" id="sub">compare up to six houses: releases, direction mix, signature notes, similar houses</span>
 </header>
 <main>
@@ -505,7 +505,7 @@ function run(){
      local view reopens it */
   var ctrlStyle = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px';
   var saveBtn = document.createElement('button');
-  saveBtn.type = 'button'; saveBtn.textContent = '💾 Save view'; saveBtn.style.cssText = ctrlStyle;
+  saveBtn.type = 'button'; saveBtn.innerHTML = pgIcon('save') + ' Save view'; saveBtn.style.cssText = ctrlStyle;
   var savedSel = document.createElement('select');
   savedSel.style.cssText = ctrlStyle; savedSel.title = 'Saved comparison views';
   function savedViews(){

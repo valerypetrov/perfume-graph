@@ -15,6 +15,23 @@ function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
    (status, cloud, dossiers, refresh) get labelled instead of firing doomed
    file:///api/ fetches */
 var PG_OFFLINE = location.protocol === 'file:';
+/* One stroke-icon set for every functional control (craft floor: no emoji icons) */
+var PG_ICONS = {
+  flower: '<circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
+  scale: '<path d="M12 3v18M8 21h8M12 5.5 5.5 7.5M12 5.5l6.5 2"/><path d="M5.5 7.5 2.8 13a3.4 3.4 0 0 0 5.4 0L5.5 7.5zM18.5 7.5 15.8 13a3.4 3.4 0 0 0 5.4 0l-2.7-5.5z"/>',
+  route: '<circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/>',
+  save: '<path d="M5 3h11l5 5v13H5z"/><path d="M8 3v5h8V3M8 21v-7h8v7"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4.2L6 21z"/>',
+  download: '<path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>'
+};
+function pgIcon(name, size){
+  size = size || 16;
+  return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PG_ICONS[name] || '') + '</svg>';
+}
 /* review-7 #4: --nav-h must clear the data-age banner too — it is a sibling
    ABOVE the sticky nav, and offsetHeight (the nav alone) put fixed drawers
    and the graph ☰ underneath banner+nav (✕ Close filters unreachable,
@@ -229,7 +246,7 @@ document.addEventListener('DOMContentLoaded', function(){
   if(!document.getElementById('shareBtn')){
     var sb = document.createElement('button');
     sb.className = 'tn-btn'; sb.id = 'shareBtn';
-    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.textContent = '🔗 Share';
+    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.innerHTML = pgIcon('link') + ' Share';
     var tr = document.querySelector('.tn-right');
     if(tr) tr.appendChild(sb);
   }
@@ -242,7 +259,7 @@ document.addEventListener('DOMContentLoaded', function(){
       var url = location.href;
       var done = function(ok){
         btn.textContent = ok ? '✓ Copied' : 'Copy failed';
-        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.textContent = '🔗 Share'; }, 1600);
+        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.innerHTML = pgIcon('link') + ' Share'; }, 1600);
         if(!ok) showUrlField(url);
       };
       var fallback = function(){
@@ -399,7 +416,7 @@ function pgProfileImport(obj){
       '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
       '<div class="pgrow">' + pgEsc(counts) + '</div>' +
       '<div class="pgrow">' +
-        '<button class="pgbtn" id="pgProfDl">⬇ Download .json</button>' +
+        '<button class="pgbtn" id="pgProfDl">' + pgIcon('download') + ' Download .json</button>' +
         '<button class="pgbtn" id="pgProfImport">⬆ Import .json</button>' +
         '<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none">' +
       '</div>' +
@@ -442,7 +459,7 @@ function pgProfileImport(obj){
     var btn = document.createElement('button');
     btn.id = 'pgProfileBtn';
     btn.type = 'button';
-    btn.textContent = '💾';
+    btn.innerHTML = pgIcon('save', 18);
     btn.title = 'Back up or restore your saved data';
     btn.setAttribute('aria-label', 'Back up or restore your saved data');
     btn.onclick = pgProfileModal;

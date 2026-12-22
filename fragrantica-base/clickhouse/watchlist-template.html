@@ -99,7 +99,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 <body>
 <script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
@@ -140,10 +140,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   <div class="card">
     <h2>Watchlist <span class="hint" id="wlCount"></span>
       <span class="wltools">
-        <button class="pg-btn quiet" id="wlExport" title="Download the list as JSON">⬇ Export</button>
+        <button class="pg-btn quiet" id="wlExport" title="Download the list as JSON"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/></svg> Export</button>
         <button class="pg-btn quiet" id="wlImport" title="Merge a JSON export into this list">⬆ Import</button>
-        <button class="pg-btn quiet" id="wlShare" title="Copy a #ids= share link (carries stars + status)">🔗 Share</button>
-        <button class="pg-btn quiet" id="wlShareIds" title="Copy a #ids= share link with bare IDs only — no stars or status">🔗 IDs only</button>
+        <button class="pg-btn quiet" id="wlShare" title="Copy a #ids= share link (carries stars + status)"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg> Share</button>
+        <button class="pg-btn quiet" id="wlShareIds" title="Copy a #ids= share link with bare IDs only — no stars or status"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg> IDs only</button>
         <input type="file" id="wlFile" accept="application/json,.json" style="display:none">
       </span>
     </h2>
@@ -186,7 +186,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="gapsBody"></div>
   </div>
   <div class="card" id="discCard" style="display:none">
-    <h2>🎁 Discovery set — 5 samples to try</h2>
+    <h2>Discovery set — 5 samples to try</h2>
     <div id="discBody"></div>
   </div>
   </div>
@@ -204,7 +204,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="dnaBody"></div>
   </div>
   <div class="card" id="layerCard" style="display:none">
-    <h2>🧪 Layer on my shelf</h2>
+    <h2>Layer on my shelf</h2>
     <div id="layerBody"></div>
   </div>
   <div class="card" id="wearLogCard" style="display:none">

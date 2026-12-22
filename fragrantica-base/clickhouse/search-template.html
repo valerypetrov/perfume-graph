@@ -296,8 +296,8 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   /* icon-only so logo + sort + three buttons fit one row */
   #randBtn{order:1}
   #filtBtn,#savedBtn{width:38px;padding:0;font-size:0}
-  #filtBtn{order:1}#filtBtn::after{content:"☰";font-size:15px}
-  #savedBtn{order:1}#savedBtn::after{content:"🔖";font-size:15px}
+  #filtBtn{order:1}
+  #savedBtn{order:1}
   #statsRow{flex-wrap:nowrap;overflow-x:auto;gap:10px}
   #statsRow .hst{flex:0 0 auto;width:44vw;max-width:none}
 }
@@ -331,7 +331,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 <body>
 <script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link on" href="/search">Search</a>
@@ -366,8 +366,8 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
   <button class="tbtn" id="wearGoTop" title="Wear today picks">🌤 Wear today</button>
-  <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail">☰ Filters</button>
-  <button class="tbtn" id="savedBtn" title="Saved searches">🔖 Saved</button>
+  <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg> Filters</button>
+  <button class="tbtn" id="savedBtn" title="Saved searches"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> Saved</button>
 </div>
 <div id="nlChips" class="chips" style="margin:8px 0 0;padding:0 16px;display:none" aria-label="Parsed query filters"></div>
 <div id="savedPop" hidden aria-label="Saved searches">
@@ -415,7 +415,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div class="fsec" data-facet="xnotes"><div class="fhead">No notes<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" aria-label="Exclude notes…" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-        <button type="button" class="chip" data-allergen="Oakmoss" title="Exclude oakmoss">🌿 oakmoss-free</button>
+        <button type="button" class="chip" data-allergen="Oakmoss" title="Exclude oakmoss">oakmoss-free</button>
         <button type="button" class="chip" data-allergen="Tonka Bean" title="Exclude tonka bean">tonka-free</button>
         <button type="button" class="chip" data-allergen="Lavender" title="Exclude lavender">lavender-free</button>
         <button type="button" class="chip" data-allergen="Coumarin" title="Exclude coumarin">coumarin-free</button>
@@ -444,7 +444,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 or: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
+    <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/></svg> CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="activeFilters" class="chips" style="display:none;margin:6px 0" aria-label="Active filters"></div>
     <div id="statsRow" style="display:none"></div>
     <div id="relaxUndo" style="display:none;margin:6px 0;font-size:12.5px;color:var(--muted)"></div>
@@ -978,7 +978,7 @@ function cardHtml(p){
   const rt = p.rating != null ? '<span class="star">★</span> ' + (+p.rating).toFixed(2) : '—';
   const notes = [p.top, p.mid].filter(Boolean).join(', ') || p.base || p.flat || '';
   return '<div class="card" tabindex="0" data-id="' + p.id + '">' +
-    '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">⚖</button>' +
+    '<button class="cmpAdd" data-cmp="' + p.id + '" data-label="' + esc(p.brand + ' — ' + p.name) + '" title="Add to compare">' + pgIcon('scale') + '</button>' +
     '<div class="thumb">' + BOTTLE + '<img src="' + thumbUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="cinfo">' +
       '<div class="cbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
@@ -1546,13 +1546,13 @@ function simCard(s, base, basePv, baseId){
     (s.up != null && s.down != null && (s.up + s.down) > 0 ? '<span style="color:var(--muted)" title="' +
       Math.round(100 * s.up / (s.up + s.down)) + '% of voters who link these two agree (▲ up vs ▼ down)">' +
       '· ' + Math.round(100 * s.up / (s.up + s.down)) + '% agree</span>' : '') +
-    (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· 💰 ' + (+s.pv).toFixed(2) + ' ' +
+    (s.pv != null ? '<span style="color:var(--muted)" title="price-value ' + (+s.pv).toFixed(2) + ' — ' + pvTier(s.pv) + ' tier (community score: luxury &lt; 3.0 · mid 3.0–4.0 · budget &gt; 4.0)">· $ ' + (+s.pv).toFixed(2) + ' ' +
       /* review-3 feature 4: luxury → budget arrow when the dupe shifts tier
          relative to the reference perfume */
       (basePv != null && pvTier(s.pv) && pvTier(basePv) && pvTier(s.pv) !== pvTier(basePv)
         ? '<b style="color:var(--accent)">' + pvTier(basePv) + ' → ' + pvTier(s.pv) + '</b>'
         : pvTier(s.pv)) + '</span>' : '') + '</div>' +
-    (s.d_long != null || s.d_sill != null ? '<span style="color:var(--muted)" title="performance vs the original (community averages)">· ⏱ ' +
+    (s.d_long != null || s.d_sill != null ? '<span style="color:var(--muted)" title="performance vs the original (community averages)">· ' +
       (s.d_long != null ? (s.d_long > 0 ? '+' : '') + (+s.d_long).toFixed(2) : '—') + ' long · ' +
       (s.d_sill != null ? (s.d_sill > 0 ? '+' : '') + (+s.d_sill).toFixed(2) : '—') + ' sillage</span>' : '') +
     (s.sn != null ? '<span style="color:var(--muted)" title="shared with this perfume">· ' + s.sn + ' shared notes' +
@@ -1650,7 +1650,7 @@ function loadDetailExtras(pid, drift){
     show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a heuristic grouping.</div>' +
       '<div class="dsim">' + d.rows.map(s =>
         '<div class="sc" data-id="' + s.id + '" tabindex="0" role="button"><div class="br">' + esc(s.name) + '</div><div class="nm">' + (s.year || '') + '</div>' +
-        '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · ⏱ ' + (s.lo != null ? (+s.lo).toFixed(2) : '—') + ' · 🌊 ' + (s.si != null ? (+s.si).toFixed(2) : '—') + '</div></div>').join('') + '</div>');
+        '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · long ' + (s.lo != null ? (+s.lo).toFixed(2) : '—') + ' · sill ' + (s.si != null ? (+s.si).toFixed(2) : '—') + '</div></div>').join('') + '</div>');
   }).catch(() => {});
   fetch('/api/replacements?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
@@ -1663,7 +1663,7 @@ function loadDetailExtras(pid, drift){
   fetch('/api/perf_by_lang?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.langs || !d.langs.length) return;
     show('langBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Per-reviewer longevity/sillage votes, grouped by review language (a weak regional proxy).</div>' +
-      d.langs.map(l => '<div style="display:flex;gap:10px;font-size:12.5px;padding:2px 0"><b style="width:32px">' + esc(l.lang) + '</b><span style="color:var(--muted)">n=' + l.n + '</span><span>⏱ ' + l.longevity + '</span><span>🌊 ' + l.sillage + '</span></div>').join(''));
+      d.langs.map(l => '<div style="display:flex;gap:10px;font-size:12.5px;padding:2px 0"><b style="width:32px">' + esc(l.lang) + '</b><span style="color:var(--muted)">n=' + l.n + '</span><span>long ' + l.longevity + '</span><span>sill ' + l.sillage + '</span></div>').join(''));
   }).catch(() => {});
   fetch('/api/note_trust?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.notes || !d.notes.length) return;
@@ -1789,8 +1789,8 @@ function renderDetail(d){
     ? '<div class="dsec"><h3>Smells like</h3><div class="dsim">' + d.reminds.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>'
     : (!(d.contentLike || []).length ? ''
       : '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by composition similarity (notes, accords, wear and performance), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>'));
-  const dupesSec = ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
-    (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
+  const dupesSec = ((d.dupes || []).length ? '<div class="dsec"><h3>Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
+    (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier ($ ' + (+p.price_value_avg).toFixed(2) + ').' : '') +
     ' Tier = community price-value score: great value &gt; 4.0 · fair value 3.0–4.0 · expensive for what it is &lt; 3.0; the arrow shows the tier shift.' +
     '</div><div class="dsim">' + d.dupes.slice(0, 6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
     (d.dupes.length > 6 ? '<div class="dsim" id="dupeRest" style="display:none">' + d.dupes.slice(6).map(s => simCard(s, p.rating, p.price_value_avg, p.id)).join('') + '</div>' +
@@ -1803,14 +1803,14 @@ function renderDetail(d){
       histBox('Sillage', p.sillage_avg, p.sillage_hist, 4) +
       histBox('Price value', p.price_value_avg, p.price_value_hist, 5) +
     '</div></div>' +
-    '<div class="dsec"><h3>📈 History</h3><div id="detHist" style="font-size:12.5px">loading…</div></div>' +
+    '<div class="dsec"><h3>History</h3><div id="detHist" style="font-size:12.5px">loading…</div></div>' +
     ((p.seasons && Object.keys(p.seasons).length) || (p.community_gender && Object.keys(p.community_gender).length) ?
     '<div class="dsec"><h3>Community</h3><div class="dgrid">' +
       voteBars('Seasons', p.seasons, SEASONS) +
       voteBars('Occasion', p.daypart, DAYPARTS) +
       voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
     '</div></div>' : '') +
-    '<div class="dsec"><h3>🕸 Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
+    '<div class="dsec"><h3>Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
     '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
     '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
@@ -1822,8 +1822,8 @@ function renderDetail(d){
     '<div class="dactions">' +
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← Back</button>' +
     '<button id="dWatch" title="Add / remove from watchlist">☆ Save</button>' +
-    '<button id="dCmp" title="Add to compare">⚖ Compare</button>' +
-    '<button id="dShare" title="Copy a link to this perfume">🔗 Share</button>' +
+    '<button id="dCmp" title="Add to compare">' + pgIcon('scale') + ' Compare</button>' +
+    '<button id="dShare" title="Copy a link to this perfume">' + pgIcon('link') + ' Share</button>' +
     '<button id="dClose" title="Close">× Close</button></div>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
@@ -1846,7 +1846,7 @@ function renderDetail(d){
     ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
     opSec + dupesSec +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
-    ((d.layers || []).length ? '<div class="dsec"><h3>🧪 Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
+    ((d.layers || []).length ? '<div class="dsec"><h3>Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
     moreSec +
     '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
@@ -1861,7 +1861,7 @@ function renderDetail(d){
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   $('dShare').onclick = () => {
     const u = location.origin + location.pathname + '#/p/' + p.id;
-    const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓ Copied'; setTimeout(() => { b.textContent = '🔗 Share'; }, 1200); } };
+    const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓ Copied'; setTimeout(() => { b.innerHTML = pgIcon('link') + ' Share'; }, 1200); } };
     if(navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(u).then(done, () => showUrlField(u));
     else showUrlField(u);
@@ -2247,7 +2247,7 @@ function renderCmpTray(){
       '<span class="slot">' + esc(cmpState.labels[id] || ('perfume #' + id)) +
       '<button class="x" data-id="' + id + '" aria-label="Remove from compare">✕</button></span>').join('') +
     '<button id="cmpGo"' + (cmpState.ids.length < 2 ? ' disabled' : '') + '>' +
-    (cmpState.ids.length < 2 ? 'pick one more…' : '⚖ Compare') + '</button>' +
+    (cmpState.ids.length < 2 ? 'pick one more…' : pgIcon('scale') + ' Compare') + '</button>' +
     (cmpState.ids.length === 2
       ? '<button id="cmpPath" title="Find how these two are connected in the community graph">🧭 Path</button>'
       : '') +
@@ -2379,7 +2379,7 @@ function renderCmp(a, b){
     : noteRow('Notes', a.flat_notes, b.flat_notes);
   const numEq = (x, y) => Math.round((+x || 0) * 10) === Math.round((+y || 0) * 10);
   $('cmpBody').innerHTML =
-    '<h2 style="margin-bottom:14px">⚖ Compare <button id="cmpDiffBtn" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
+    '<h2 style="margin-bottom:14px">Compare <button id="cmpDiffBtn" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
     '<table class="cmpTable"><tr><th></th>' +
       '<td class="cmpName" data-cid="' + a.id + '" tabindex="0" role="button">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
       '<td class="cmpName" data-cid="' + b.id + '" tabindex="0" role="button">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
@@ -2796,7 +2796,7 @@ window.addEventListener('hashchange', () => {
     write(l);
     $('savedLabel').value = '';
     paint();
-    toast('Search saved — 🔖 Saved to restore it');
+    toast('Search saved — use Saved to restore it');
   }
   btn.onclick = e => {
     e.stopPropagation();
