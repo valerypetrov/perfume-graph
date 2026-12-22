@@ -22,7 +22,7 @@ body{background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMa
 h1{font-size:15px;margin-bottom:2px}
 .sub{color:var(--muted);font-size:11px;margin-bottom:10px}
 .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px;padding-top:11px;border-top:1px solid var(--border)}
-input[type=text],select{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px 9px;font-size:13px;outline:none}
+input[type=text],select{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px 9px;font-size:13px}
 input[type=text]:focus,select:focus{border-color:var(--accent)}
 input[type=range]{width:100%;accent-color:var(--accent)}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
@@ -223,7 +223,7 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
 .pgpair.pgfloat{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:85;max-width:min(680px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.35)}
 
 /* feature #10: profile button + export/import modal */
-#pgProfileBtn{position:fixed;right:14px;bottom:14px;z-index:300;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:17px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.85}
+#pgProfileBtn{position:fixed;right:14px;bottom:14px;z-index:90;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:17px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.85}
 #pgProfileBtn:hover{opacity:1}
 .pgprof-ov{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
 .pgprof-card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;max-width:440px;width:calc(100% - 32px);color:var(--text);font-size:13.5px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.4)}
@@ -232,6 +232,32 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
 .pgprof-card .pgmut{color:var(--muted);font-size:12.5px}
 .pgprof-card .pgbtn{background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;margin:2px 4px 2px 0}
 .pgprof-card .pgbtn:hover{border-color:var(--accent)}
+
+/* UX Step 2: small shared component layer. Prefixed pg- everywhere:
+   pages load pg.css both before and after their own <style>, so generic
+   names (.card, table) would collide. Type scale 12/13/14/16/21 px. */
+.pg-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+  border-radius:8px;padding:7px 14px;font-size:13px;line-height:1.2;cursor:pointer}
+.pg-btn:hover{border-color:var(--accent)}
+.pg-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.pg-btn.quiet{background:none}
+.pg-btn[aria-pressed=true]{border-color:var(--accent)}
+.pg-state{padding:28px 16px;text-align:center;color:var(--muted);font-size:13px}
+.pg-state b{display:block;color:var(--text);font-size:14px;margin-bottom:4px}
+.pg-state .pg-btn{margin-top:12px}
+.pg-more{border-top:1px solid var(--border);margin-top:14px}
+.pg-more>summary{cursor:pointer;padding:12px 0;font-size:14px;font-weight:600}
+.pg-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.pg-tag{border:1px solid var(--border);border-radius:999px;padding:2px 9px;font-size:12px}
+.pg-tag.ok{border-color:var(--up);color:var(--up)}
+.pg-tag.warn{border-color:var(--gold);color:var(--gold)}
+body:has(#details.open) #pgProfileBtn, body:has(#rail.open) #pgProfileBtn{display:none}
+[hidden]{display:none !important}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:760px) and (pointer:coarse){
+  input:not([type=range]):not([type=checkbox]),select{font-size:16px !important}
+}
 </style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
    Served at /shared/pg.js to the three live pages; inlined into the
@@ -292,19 +318,12 @@ function checkStatus(d){
       /* review-8: a stale pack warns even with a recent scrape — the old
          30-day gate hid the warning */
       if(days >= 30 || (d.pack && d.pack.stale)){
-        /* review-7 #10: the old partial check compared snapshot_rows with
-           tables.fragrances — the same count(), so it could never fire */
-        ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
-                 ' days old; recent releases may be missing.' +
-                 (d.pack && d.pack.stale
-                   ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
-                   : (d.pack && d.pack.snapshot
-                       ? ' Static pack is ' + (d.pack.age_s != null
-                           ? (d.pack.age_s < 86400 ? 'rebuilt today.'
-                               : Math.max(1, Math.floor(d.pack.age_s / 86400)) + ' days old.')
-                           : 'built ' + d.pack.snapshot + '.')
-                       : '')) +
-                 (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
+        // UX Step 2: short plain text; dismissal persists per scrape date
+        // (the red error banner is never persisted — see xb.onclick)
+        var seenAge = false;
+        try{ seenAge = localStorage.getItem('pgBannerSeen') === String(ageD).slice(0, 10); }catch(e){}
+        if(!seenAge)
+          ageTxt = 'Catalog last updated ' + String(ageD).slice(0, 10) + '. Newer releases may be missing.';
       }
     }
   }
@@ -329,7 +348,10 @@ function checkStatus(d){
     xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
     xb.style.cssText = 'flex:0 0 auto;background:none;border:none;color:inherit;' +
       'font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
-    xb.onclick = function(){ b.remove(); pgSyncNavH(); };
+    xb.onclick = function(){
+      if(!msg){ try{ localStorage.setItem('pgBannerSeen', String(ageD).slice(0, 10)); }catch(e){} }
+      b.remove(); pgSyncNavH();
+    };
     b.appendChild(xb);
     document.body.insertBefore(b, document.body.firstChild);
     pgSyncNavH();   // banner changed the layout — re-publish the clearance
@@ -681,9 +703,9 @@ function pgProfileImport(obj){
     var btn = document.createElement('button');
     btn.id = 'pgProfileBtn';
     btn.type = 'button';
-    btn.textContent = '👤';
-    btn.title = 'Profile export / import (watchlist, saved searches, history, views)';
-    btn.setAttribute('aria-label', 'Profile export / import');
+    btn.textContent = '💾';
+    btn.title = 'Back up or restore your saved data';
+    btn.setAttribute('aria-label', 'Back up or restore your saved data');
     btn.onclick = pgProfileModal;
     document.body.appendChild(btn);
   }
@@ -792,12 +814,12 @@ function pgSparkMini(hist){
   <div class="tn-links">
     <a class="tn-link on" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/gift">Gift</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/compare">Houses</a>
     <a class="tn-link" href="/playground">Playground</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
-    <a class="tn-link" href="/compare">Compare</a>
-    <a class="tn-link" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -809,15 +831,25 @@ function pgSparkMini(hist){
 <div id="viewsPop" hidden aria-label="Saved views">
   <div class="sp-row"><input id="viewsLabel" type="text" placeholder="Name this view…" maxlength="60" aria-label="Saved view name"><button class="tn-btn" id="viewsSave">Save</button></div>
   <div id="viewsList"></div>
-  <div class="sp-note">Saved in this browser only (localStorage) — filters, selection and zoom.</div>
+  <div class="sp-note">Saved in this browser only — filters, selection and zoom.</div>
 </div>
 <button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
 <div id="app">
   <div id="sidebar">
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
-      <div class="sub" id="subnote"></div>
+      <details class="pg-more" id="aboutDetails"><summary>About this graph</summary><div class="sub" id="subnote"></div></details>
       <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" autocomplete="off">
+      <div id="viewtabs">
+        <button id="tabGraph" class="on">Graph</button>
+        <button id="tabCloud" style="display:none">Cloud</button>
+        <button id="tabTable">Table</button>
+      </div>
+      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
+        <option value="dg">Layout: direction × gender</option>
+        <option value="comp" disabled>Layout: composition</option>
+      </select>
+      <div class="lbl">Explore</div>
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
@@ -850,15 +882,7 @@ function pgSparkMini(hist){
         <option value="year">by year</option>
         <option value="votes">by community votes</option>
       </select>
-      <div id="viewtabs">
-        <button id="tabGraph" class="on">Graph</button>
-        <button id="tabCloud" style="display:none">Cloud</button>
-        <button id="tabTable">Table</button>
-      </div>
-      <select id="cloudLayoutSel" style="display:none;margin-top:8px;width:100%" title="Cloud layout mode">
-        <option value="dg">Layout: direction × gender</option>
-        <option value="comp" disabled>Layout: composition</option>
-      </select>
+
       <button id="resetAll" style="margin-top:10px;width:100%">Reset all</button>
       <div class="lbl">Legend</div>
       <div id="legend"></div>
@@ -1085,20 +1109,21 @@ function nodeColor(p){
 function buildChips(elId, items, set, render){
   const el = document.getElementById(elId);
   el.innerHTML = '';
+  const allOn = set.size === items.length;   // all included = nothing lit (Search semantics)
   items.forEach(it => {
+    const lit = !allOn && set.has(it);
     const c = document.createElement('button');
     c.type = 'button';
-    c.className = 'chip' + (set.has(it) ? ' on' : '');
-    c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
+    c.className = 'chip' + (lit ? ' on' : '');
+    c.setAttribute('aria-pressed', lit ? 'true' : 'false');
     c.innerHTML = render(it);
     if(render._title) c.title = render._title(it);
-    if(set.has(it)) c.style.background = render._color ? render._color(it) : 'var(--accent)';
+    if(lit) c.style.background = render._color ? render._color(it) : 'var(--accent)';
     c.onclick = () => {
-      if(set.has(it)) set.delete(it); else set.add(it);
-      c.classList.toggle('on');
-      c.setAttribute('aria-pressed', set.has(it) ? 'true' : 'false');
-      c.style.background = set.has(it) ? (render._color ? render._color(it) : 'var(--accent)') : '';
-      c.style.color = set.has(it) ? 'var(--on-accent)' : '';
+      if(set.size === items.length){ set.clear(); set.add(it); }        // first click isolates
+      else if(set.has(it)){ set.delete(it); if(!set.size) items.forEach(x => set.add(x)); }  // last off restores all
+      else set.add(it);
+      buildChips(elId, items, set, render);   // repaint the whole row
       applyFilters();
     };
     el.appendChild(c);
