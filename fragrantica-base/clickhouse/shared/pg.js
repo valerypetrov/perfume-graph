@@ -57,19 +57,12 @@ function checkStatus(d){
       /* review-8: a stale pack warns even with a recent scrape — the old
          30-day gate hid the warning */
       if(days >= 30 || (d.pack && d.pack.stale)){
-        /* review-7 #10: the old partial check compared snapshot_rows with
-           tables.fragrances — the same count(), so it could never fire */
-        ageTxt = 'Catalog data is from ' + String(ageD).slice(0, 10) + ' — ' + days +
-                 ' days old; recent releases may be missing.' +
-                 (d.pack && d.pack.stale
-                   ? ' Static pack is stale' + (d.pack.snapshot ? ' (built ' + d.pack.snapshot + ')' : '') + '.'
-                   : (d.pack && d.pack.snapshot
-                       ? ' Static pack is ' + (d.pack.age_s != null
-                           ? (d.pack.age_s < 86400 ? 'rebuilt today.'
-                               : Math.max(1, Math.floor(d.pack.age_s / 86400)) + ' days old.')
-                           : 'built ' + d.pack.snapshot + '.')
-                       : '')) +
-                 (d.last_run && d.last_run.ts ? ' Last pipeline run: ' + String(d.last_run.ts).slice(0, 19).replace('T', ' ') + ' UTC.' : '');
+        // UX Step 2: short plain text; dismissal persists per scrape date
+        // (the red error banner is never persisted — see xb.onclick)
+        var seenAge = false;
+        try{ seenAge = localStorage.getItem('pgBannerSeen') === String(ageD).slice(0, 10); }catch(e){}
+        if(!seenAge)
+          ageTxt = 'Catalog last updated ' + String(ageD).slice(0, 10) + '. Newer releases may be missing.';
       }
     }
   }
@@ -94,7 +87,10 @@ function checkStatus(d){
     xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
     xb.style.cssText = 'flex:0 0 auto;background:none;border:none;color:inherit;' +
       'font-size:14px;line-height:1;cursor:pointer;padding:4px 8px';
-    xb.onclick = function(){ b.remove(); pgSyncNavH(); };
+    xb.onclick = function(){
+      if(!msg){ try{ localStorage.setItem('pgBannerSeen', String(ageD).slice(0, 10)); }catch(e){} }
+      b.remove(); pgSyncNavH();
+    };
     b.appendChild(xb);
     document.body.insertBefore(b, document.body.firstChild);
     pgSyncNavH();   // banner changed the layout — re-publish the clearance
@@ -446,9 +442,9 @@ function pgProfileImport(obj){
     var btn = document.createElement('button');
     btn.id = 'pgProfileBtn';
     btn.type = 'button';
-    btn.textContent = '👤';
-    btn.title = 'Profile export / import (watchlist, saved searches, history, views)';
-    btn.setAttribute('aria-label', 'Profile export / import');
+    btn.textContent = '💾';
+    btn.title = 'Back up or restore your saved data';
+    btn.setAttribute('aria-label', 'Back up or restore your saved data');
     btn.onclick = pgProfileModal;
     document.body.appendChild(btn);
   }
