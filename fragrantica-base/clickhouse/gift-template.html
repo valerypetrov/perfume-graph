@@ -231,11 +231,11 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
               var valTag = r.pv != null ? '<span class="pg-tag">' + (r.pv > 4.0 ? 'great value' : r.pv >= 3.0 ? 'fair value' : 'expensive for what it is') + ' · ' + (+r.pv).toFixed(2) + '</span>' : '';
               return '<div style="display:flex;gap:12px;border:1px solid var(--border);border-radius:12px;padding:12px;align-items:flex-start">' +
                 '<img src="https://fimgs.net/mdimg/perfume/m.' + r.id + '.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:52px;height:52px;object-fit:cover;border-radius:8px;flex:none">' +
-                '<div style="flex:1;min-width:0">' +
-                  '<a href="/search#/p/' + r.id + '" style="font-weight:600">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
-                  ' <span style="color:var(--muted);font-size:12.5px">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() + ' votes' : '') + ' · ' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span>' +
+                '<div style="flex:1;min-width:0;display:flex;flex-direction:column">' +
+                  '<div style="min-height:2.6em;line-height:1.3"><a href="/search#/p/' + r.id + '" style="font-weight:600">' + esc(r.brand) + ' — ' + esc(r.name) + '</a>' +
+                  ' <span style="color:var(--muted);font-size:12.5px">★ ' + (+r.rating).toFixed(2) + ' · ' + (r.votes != null ? r.votes.toLocaleString() + ' votes' : '') + ' · ' + (r.year || '–') + ' · ' + esc(r.gender || '') + '</span></div>' +
                   '<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + riskTag + valTag + '</div>' +
-                  '<div style="font-size:13px;line-height:1.45"><span style="color:var(--muted)">' + word + '</span> — ' + why + '</div>' +
+                  '<div style="font-size:13px;line-height:1.45;margin-top:auto">' + '<span style="color:var(--muted)">' + word + '</span> — ' + why + '</div>' +
                 '</div>' +
                 '<button type="button" class="pickbtn" data-save="' + r.id + '" data-brand="' + esc(r.brand) + '" data-name="' + esc(r.name) + '" data-year="' + (r.year || 0) + '" data-rating="' + (+r.rating || 0) + '">☆ Save</button>' +
               '</div>';
