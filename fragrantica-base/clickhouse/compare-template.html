@@ -515,8 +515,11 @@ function run(){
       return v.filter(function(x){ return x && typeof x.name === 'string' && Array.isArray(x.brands) && x.brands.every(function(b){ return typeof b === 'string'; }); });   // U65
     }catch(e){ return []; }
   }
+  var curView = -1;
   function refreshSaved(){
     var vs = savedViews();
+    curView = -1;
+    delBtn.style.display = 'none';
     savedSel.innerHTML = '<option value="">saved views…</option>' + vs.map(function(v, i){
       return '<option value="' + i + '">' + esc(v.name) + '</option>'; }).join('');
     savedSel.style.display = vs.length ? '' : 'none';
@@ -531,15 +534,18 @@ function run(){
   };
   savedSel.onchange = function(){
     var vs = savedViews(), i = +savedSel.value;
+    curView = i;
     if(vs[i]){ setInputs(vs[i].brands); run(); }
     savedSel.value = '';   // U65: re-choosing the same view must fire change again
+    delBtn.style.display = '';
   };
   var delBtn = document.createElement('button');
-  delBtn.className = 'chip'; delBtn.textContent = '✕ delete view'; delBtn.title = 'Delete the selected saved view';
+  delBtn.className = 'btn'; delBtn.textContent = '✕ delete view'; delBtn.title = 'Delete the selected saved view';
+  delBtn.style.display = 'none';
   delBtn.onclick = function(){
-    var vs = savedViews(), i = +savedSel.value;
-    if(!vs[i]) return;
-    vs.splice(i, 1);
+    var vs = savedViews();
+    if(curView < 0 || !vs[curView]) return;
+    vs.splice(curView, 1);
     try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs)); }catch(e){}
     refreshSaved();
   };

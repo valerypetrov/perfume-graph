@@ -1076,9 +1076,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(_m){
       var _ids = _m[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
       var _metaI = metaFromHash();
-      if(!window.confirm('Merge ' + _ids.length + ' item(s) from this share link into your shelf?')){ history.replaceState(null, '', location.pathname + location.search); return; }   // U62: no silent merge
+      if(window.confirm('Merge ' + _ids.length + ' item(s) from this share link into your shelf?')){
+        mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported', _metaI);
+      }   // U62: no silent merge — declining must not skip render() below
       history.replaceState(null, '', location.pathname + location.search);
-      mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported', _metaI);
     }
   }catch(e){}
 
@@ -1090,9 +1091,10 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       if(!_m2) return;
       var _ids2 = _m2[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
       var _meta2 = metaFromHash();
-      if(!window.confirm('Merge ' + _ids2.length + ' item(s) from this share link into your shelf?')){ history.replaceState(null, '', location.pathname + location.search); return; }   // U62
+      if(window.confirm('Merge ' + _ids2.length + ' item(s) from this share link into your shelf?')){
+        mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported', _meta2);
+      }   // U62: no silent merge
       history.replaceState(null, '', location.pathname + location.search);
-      mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported', _meta2);
     }catch(e){}
   });
 

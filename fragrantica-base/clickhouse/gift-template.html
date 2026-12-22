@@ -72,6 +72,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
       <div class="sugdrop" id="seedDrop"></div>
     </div>
     <div id="seedChips" style="margin-top:10px"></div>
+    <div id="seedMsg" aria-live="polite" style="margin-top:6px;color:var(--muted);font-size:12.5px"></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center">
       <label>Gender <select id="giftGender"><option value="">any</option><option value="female">female</option><option value="male">male</option><option value="unisex">unisex</option></select></label>
       <label>Value for money <select id="giftBudget"><option value="">any</option><option value="budget">great (&gt; 4.0)</option><option value="mid">fair (3.0–4.0)</option><option value="luxury">pricey for what it is (&lt; 3.0)</option></select></label>
@@ -114,9 +115,16 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   var seedTimer = null, seedSeq = 0, seedHi = -1, seedItems = [];
   function seedPick(el){
     var id = +el.dataset.id;
-    if(!seeds.some(function(s){ return s.id === id; }) && seeds.length < 5){
-      seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
+    if(seeds.some(function(s){ return s.id === id; })){
+      $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
+      return;
     }
+    if(seeds.length >= 5){
+      $('seedMsg').textContent = '5 perfumes maximum — remove one to add another.';
+      return;
+    }
+    seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
+    $('seedMsg').textContent = '';
     $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
   }
   function seedPaintHi(){

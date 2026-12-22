@@ -1542,7 +1542,7 @@ function drawEgoGraph(d, box){
       pos[n.id] = {x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R};
     });
   });
-  const css = getComputedStyle(document.documentElement);
+  const css = getComputedStyle(document.body);   // light theme lives on body, not :root
   const accent = (css.getPropertyValue('--accent') || '#5fb3b3').trim();
   const textC = (css.getPropertyValue('--text') || '#dce3ec').trim();
   const muted = (css.getPropertyValue('--muted') || '#8b96a5').trim();
@@ -1602,14 +1602,14 @@ function loadDetailExtras(pid, drift){
     if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
     show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a heuristic grouping.</div>' +
       '<div class="dsim">' + d.rows.map(s =>
-        '<div class="sc"><div class="br">' + esc(s.name) + '</div><div class="nm">' + (s.year || '') + '</div>' +
+        '<div class="sc" data-id="' + s.id + '" tabindex="0" role="button"><div class="br">' + esc(s.name) + '</div><div class="nm">' + (s.year || '') + '</div>' +
         '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · ⏱ ' + (s.lo != null ? (+s.lo).toFixed(2) : '—') + ' · 🌊 ' + (s.si != null ? (+s.si).toFixed(2) : '—') + '</div></div>').join('') + '</div>');
   }).catch(() => {});
   fetch('/api/replacements?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
     show('repBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Strongest “smells like” links — reviewers calling a candidate discontinued are flagged.</div>' +
       '<div class="dsim">' + d.rows.map(s =>
-        '<div class="sc"><div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
+        '<div class="sc" data-id="' + s.id + '" tabindex="0" role="button"><div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
         '<div class="vt">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + ' · ▲' + fmt(s.up) + (s.down ? ' ▼' + fmt(s.down) : '') +
         (s.disc_mentions ? ' · ⚠ ' + s.disc_mentions + ' discontinued mention(s)' : '') + '</div></div>').join('') + '</div>');
   }).catch(() => {});
@@ -1851,8 +1851,18 @@ function renderDetail(d){
     };
     paint();
   })();
-  $('detail').querySelectorAll('.dsim .sc').forEach(el =>
-    el.addEventListener('click', e => { if(e.target.closest('[data-pair]')) return; openDetail(+el.dataset.id); }));
+  if(!window.__detailScBound){   // one delegated listener for every .sc card, incl. async flankers
+    window.__detailScBound = true;
+    $('detail').addEventListener('click', e => {
+      const el = e.target.closest('.dsim .sc[data-id]');
+      if(el && !e.target.closest('[data-pair]')) openDetail(+el.dataset.id);
+    });
+    $('detail').addEventListener('keydown', e => {
+      if(e.key !== 'Enter' && e.key !== ' ') return;
+      const el = e.target.closest('.dsim .sc[data-id]');
+      if(el && !e.target.closest('[data-pair]')){ e.preventDefault(); openDetail(+el.dataset.id); }
+    });
+  }
   $('detail').querySelectorAll('[data-pf]').forEach(el =>
     el.addEventListener('click', () => openPerfumer(el.dataset.pf)));
   $('detail').querySelectorAll('[data-brand]').forEach(el =>
@@ -1910,8 +1920,6 @@ function initSimilarEx(p){
       : '<div style="color:var(--muted);font-size:12.5px">' + (parts.length
           ? 'No similar perfumes survive these exclusions and the agreement floor — try loosening one.'
           : 'No community-similar perfumes for this one yet.') + '</div>';
-    list.querySelectorAll('.sc').forEach(el =>
-      el.addEventListener('click', e => { if(e.target.closest('[data-pair]')) return; openDetail(+el.dataset.id); }));
   };
   const go = () => {
     st.family = sF.value; st.brand = sB.value; st.note = sN.value;
