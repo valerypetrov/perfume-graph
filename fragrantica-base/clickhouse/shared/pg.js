@@ -306,8 +306,8 @@ function pgPairHtml(d){
     if(!n) return;
     if(n.shared.length) h += '<div class="pgrow">' + t[1] + ': <b>' + n.shared.map(esc).join(', ') + '</b></div>';
     if(n.aOnly.length || n.bOnly.length)
-      h += '<div class="pgrow pgmut">only ' + esc(A.name) + ': ' + (n.aOnly.join(', ') || '—') +
-        ' · only ' + esc(B.name) + ': ' + (n.bOnly.join(', ') || '—') + '</div>';
+      h += '<div class="pgrow pgmut">only ' + esc(A.name) + ': ' + (n.aOnly.map(esc).join(', ') || '—') +
+        ' · only ' + esc(B.name) + ': ' + (n.bOnly.map(esc).join(', ') || '—') + '</div>';
   });
   var ac = d.accords || {};
   if(ac.shared && ac.shared.length)
@@ -344,7 +344,7 @@ document.addEventListener('click', function(e){
    saved graph views) collected into one JSON file and merged back.
    Merge = dedupe union (by id for watchlist, by content otherwise),
    current items first, per-key caps. */
-var PG_PROFILE_KEYS= [ 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews'];
+var PG_PROFILE_KEYS = ['pgWatchlist', 'pgWearLog', 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews', 'pgCompareViews'];
 function pgProfileRead(key){
   try{ var v = JSON.parse(localStorage.getItem(key)); return (v === undefined) ? null : v; }
   catch(e){ return null; }
@@ -389,23 +389,31 @@ function pgProfileImport(obj){
   function pgProfileModal(){
     var ov = document.createElement('div');
     ov.className = 'pgprof-ov';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', 'Profile export / import');
+    var opener = document.getElementById('pgProfileBtn');
+    function closeOv(){ ov.remove(); if(opener) opener.focus(); }
     var c = pgProfileCollect();
     var counts = PG_PROFILE_KEYS.map(function(k){
       var v = c.data[k];
       return Array.isArray(v) && v.length ? k.replace(/^pg/, '') + ': ' + v.length : null;
     }).filter(Boolean).join(' · ') || 'nothing saved in this browser yet';
-    ov.innerHTML = '<div class="pgprof-card" role="dialog" aria-label="Profile export / import">' +
+    ov.innerHTML = '<div class="pgprof-card">' +
       '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
       '<div class="pgrow">' + pgEsc(counts) + '</div>' +
       '<div class="pgrow">' +
         '<button class="pgbtn" id="pgProfDl">⬇ Download .json</button>' +
-        '<label class="pgbtn">⬆ Import .json<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none"></label>' +
+        '<button class="pgbtn" id="pgProfImport">⬆ Import .json</button>' +
+        '<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none">' +
       '</div>' +
       '<div class="pgrow pgmut" id="pgProfMsg"></div>' +
       '<div class="pgrow"><button class="pgbtn" id="pgProfClose">Close</button></div></div>';
     document.body.appendChild(ov);
-    ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
-    ov.querySelector('#pgProfClose').onclick = function(){ ov.remove(); };
+    ov.addEventListener('click', function(e){ if(e.target === ov) closeOv(); });
+    ov.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ e.stopPropagation(); closeOv(); } });
+    ov.querySelector('#pgProfClose').onclick = closeOv;
+    ov.querySelector('#pgProfImport').onclick = function(){ ov.querySelector('#pgProfFile').click(); };
     ov.querySelector('#pgProfDl').onclick = function(){
       var blob = new Blob([JSON.stringify(pgProfileCollect(), null, 1)], {type:'application/json'});
       var a = document.createElement('a');
@@ -430,6 +438,8 @@ function pgProfileImport(obj){
       };
       rd.readAsText(f);
     };
+    var first = ov.querySelector('#pgProfDl');
+    if(first) first.focus();
   }
   function inject(){
     if(!document.body || document.getElementById('pgProfileBtn')) return;
@@ -444,6 +454,34 @@ function pgProfileImport(obj){
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
   else inject();
+})();
+
+/* U8: keep the theme in sync across tabs and OS appearance changes.
+   Pages still write pgTheme only on user toggle; this listener only
+   reacts (storage events fire in OTHER tabs; the media listener only
+   applies when nothing is saved). */
+(function(){
+  function apply(t){
+    if(t !== 'light' && t !== 'dark') return;
+    if(document.body) document.body.classList.toggle('light', t === 'light');
+    document.documentElement.setAttribute('data-theme', t);
+    var b = document.getElementById('themeBtn');
+    if(b){
+      b.textContent = t === 'light' ? '☾' : '☀';
+      b.setAttribute('aria-pressed', t === 'light' ? 'true' : 'false');
+    }
+  }
+  window.addEventListener('storage', function(e){
+    if(e.key === 'pgTheme' && e.newValue) apply(e.newValue);
+  });
+  if(window.matchMedia){
+    var mq = matchMedia('(prefers-color-scheme: light)');
+    if(mq.addEventListener) mq.addEventListener('change', function(){
+      var saved = null;
+      try{ saved = localStorage.getItem('pgTheme'); }catch(err){}
+      if(!saved) apply(mq.matches ? 'light' : 'dark');
+    });
+  }
 })();
 
 /* feature #12: snapshot-history sparklines — shared by the search detail

@@ -161,7 +161,7 @@ catch(e){ NAME = parts.slice(1).join('/'); }
 // review-3: &mv=0 — Search's default min-votes (100) hid perfumes and made the
 // chip counts disagree with Search (×11 → 9)
 const FACET = KIND === 'brand' ? 'brands' : 'perfumers';
-const FACET_URL = '/search?' + FACET + '=' + encodeURIComponent(NAME) + '&mv=0';
+const FACET_URL = '/search#/?' + FACET + '=' + encodeURIComponent(NAME) + '&mv=0';   // U51: hash form — the bare query-string reader is legacy only
 
 function renderTimeline(tl){
   if(!tl || !tl.length) return;
@@ -170,7 +170,7 @@ function renderTimeline(tl){
   const el0 = $('tlChart');
   const W = Math.max(300, el0.clientWidth || 460), H = 190, PAD = 34, max = Math.max(...tl.map(d => d[1]));
   const bw = (W - PAD) / tl.length;
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Releases per decade">`;
   tl.forEach((d, i) => {
     const h = Math.max(2, (H - 44) * Math.sqrt(d[1] / max));
     const x = 8 + i * bw, y = H - 26 - h;

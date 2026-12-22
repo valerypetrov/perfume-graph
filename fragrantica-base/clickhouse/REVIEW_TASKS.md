@@ -26,11 +26,12 @@ but must NOT run a full rebuild.
 
 ### C1 — Deep links
 - Search page state already lives in the hash as `#/?q=...` (parsed with `location.hash.match(/^#\/\?(.*)$/)`).
-- NEW: `#/?p=<id>` on Search opens the detail overlay for that perfume id. Opening pushes history
+- NEW: `#/p/<id>` on Search opens the detail overlay for that perfume id (canonical form;
+  `#/?p=<id>` is accepted on read as a legacy alias but never written). Opening pushes history
   (so browser Back closes the overlay instead of leaving the page); closing the overlay restores the
   previous hash. A Share button in the detail overlay copies `location.href`.
 - Graph page: `#/p/<id>` selects/focuses that perfume (PARENT implements).
-- Timeline "Notable launches" and Analytics perfume rows link to `/search#/?p=<id>` (ids are
+- Timeline "Notable launches" and Analytics perfume rows link to `/search#/p/<id>` (ids are
   already available: `/api/timeline` decades carry `notable[].id`; analytics rows carry `id`).
 - Analytics ranked-list rows without an id keep `/search#/?q=...` — but the hash form is mandatory:
   `/search#/?q=...`, never `/search?q=...` (Search does not read bare query strings).

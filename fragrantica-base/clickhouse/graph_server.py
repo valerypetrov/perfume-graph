@@ -122,7 +122,8 @@ GENDER_IDX = {'female': 0, 'male': 1, 'unisex': 2}
 # the body hash): served with a snapshot-keyed weak ETag + max-age=600 instead
 # of no-store (review server-misc). Excluded: playground (POST), health, cloud
 # (own etag), export.csv (attachment), desc (own max-age), refresh.
-_CACHE_PATHS = {'/search', '/timeline', '/analytics', '/playground', '/compare',
+_CACHE_PATHS = {'/', '/search', '/timeline', '/analytics', '/playground', '/compare',
+                '/watchlist', '/gift',
                 '/api/search', '/api/result_stats', '/api/facets', '/api/suggest',
                 '/api/perfume', '/api/timeline', '/api/analytics', '/api/note_trend',
                 '/api/note_shifts', '/api/compare_houses',
@@ -3137,7 +3138,9 @@ def build_note_page(name):
 
 
 # ---- snapshot diffs (review #9) ----
-def build_snapshot_diff():
+def build_snapshot_diff(ids=None):
+    # U57: ids= restricts the three lists to a shelf, so "nothing changed"
+    # is computed over the shelf itself, not the catalogue-wide top 20
     """Compare the two most recent catalogue snapshots (fragrance_snapshots):
     new releases, rising 'want' counts, rating movers. Reports ready=False
     until a second scrape has been captured via capture_snapshot.sql."""
@@ -3155,25 +3158,27 @@ def build_snapshot_diff():
     A = f"snapshot_date = toDate('{da}')"
     new_n = ch(f"SELECT count() AS c FROM fragrance_snapshots"
                f" WHERE {B} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})")[0]['c']
+    idf = '' if not ids else ' AND id IN (' + ','.join(str(i) for i in ids) + ')'
+    lim = '' if ids else ' LIMIT 20'
     new = ch(f"SELECT id, brand, name, year, rating_votes AS rv FROM fragrance_snapshots"
-             f" WHERE {B} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})"
-             f" ORDER BY rv DESC, id ASC LIMIT 20")
+             f" WHERE {B}{idf} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})"
+             f" ORDER BY rv DESC, id ASC{lim}")
     risers_n = ch(f"SELECT count() AS c FROM fragrance_snapshots AS b"
                   f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
                   f" WHERE b.{B} AND ifNull(b.want,0) > ifNull(a.want,0)")[0]['c']
     risers = ch(f"SELECT b.id, b.brand, b.name, ifNull(a.want,0) AS w0, ifNull(b.want,0) AS w1,"
                 f" ifNull(b.want,0) - ifNull(a.want,0) AS dw FROM fragrance_snapshots AS b"
                 f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
-                f" WHERE b.{B} AND ifNull(b.want,0) > ifNull(a.want,0)"
-                f" ORDER BY dw DESC, b.id ASC LIMIT 20")
+                f" WHERE b.{B}{idf} AND ifNull(b.want,0) > ifNull(a.want,0)"
+                f" ORDER BY dw DESC, b.id ASC{lim}")
     movers = ch(f"SELECT b.id, b.brand, b.name, a.rating_avg AS r0, b.rating_avg AS r1,"
                 f" b.rating_avg - a.rating_avg AS dr, b.rating_votes AS rv"
                 f" FROM fragrance_snapshots AS b"
                 f" INNER JOIN fragrance_snapshots AS a ON a.id = b.id AND a.{A}"
-                f" WHERE b.{B} AND a.rating_avg IS NOT NULL AND b.rating_avg IS NOT NULL"
+                f" WHERE b.{B}{idf} AND a.rating_avg IS NOT NULL AND b.rating_avg IS NOT NULL"
                 f" AND a.rating_votes >= 50 AND b.rating_votes >= 100"
                 f" AND abs(b.rating_avg - a.rating_avg) >= 0.1"
-                f" ORDER BY abs(b.rating_avg - a.rating_avg) DESC, b.id ASC LIMIT 20")
+                f" ORDER BY abs(b.rating_avg - a.rating_avg) DESC, b.id ASC{lim}")
     gone_n = ch(f"SELECT count() AS c FROM fragrance_snapshots"
                 f" WHERE {A} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {B})")[0]['c']
     out.update({'ready': True, 'a': da, 'b': db, 'new_n': new_n, 'risers_n': risers_n,
@@ -4151,7 +4156,7 @@ def get_force_html():
         # `\/` is a valid JSON escape with identical JS semantics; it neutralizes
         # any literal "</script" in scraped text before it can break out of the tag
         html = tpl.replace('__DATA__', json.dumps(payload, ensure_ascii=False,
-                                                  separators=(',', ':')).replace('</', '<\\/')).encode('utf-8')
+                                                  separators=(',', ':')).replace('</', '<\\/').replace('<!--', '<\\!--')).encode('utf-8')
         # Weak ETag: the same page gzips to different bytes per Accept-Encoding,
         # so a strong validator would lie to one of the two representations.
         etag = 'W/"' + hashlib.sha1(html).hexdigest()[:20] + '"'
@@ -4630,6 +4635,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = gzip.compress(body, 6)
             gzipped = True
         headers = dict(headers or {})
+        # defence in depth on every response (U5): no script-src change —
+        # inline scripts/styles are everywhere, so only frame/base/object
+        # directives, which do not affect them
+        headers.setdefault('X-Content-Type-Options', 'nosniff')
+        headers.setdefault('Referrer-Policy', 'same-origin')
+        headers.setdefault('Content-Security-Policy',
+                           "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
         # review-7: paths that set close_connection still sent keep-alive
         # headers — the client pipelined onto a connection about to drop
         if self.close_connection:
@@ -4755,7 +4767,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path in ('/', '/index.html', '/base-graph.html'):
                 etag, html = get_force_html()
                 self._send(200, html, 'text/html; charset=utf-8',
-                           headers={'ETag': etag, 'Cache-Control': 'public, max-age=300'})
+                           headers={'ETag': etag, 'Cache-Control': 'no-cache'})
             elif path in ('/shared/pg.css', '/shared/pg.js', '/shared/chsql.js'):
                 try:
                     data = open(os.path.join(BASE, 'shared', os.path.basename(path)), 'rb').read()
@@ -5556,8 +5568,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
                                     'Cache-Control': 'no-cache'})
             elif path == '/api/snapshot_diff':
-                self._send(200, json.dumps(
-                    cached('_snapdiff', build_snapshot_diff), ensure_ascii=False))
+                _sids = _parse_ids(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query), cap=2000)   # U57: shelf-scoped diff
+                _sd = (cached('_snapdiff:' + ','.join(str(i) for i in _sids), lambda: build_snapshot_diff(_sids))
+                       if _sids else cached('_snapdiff', build_snapshot_diff))
+                self._send(200, json.dumps(_sd, ensure_ascii=False))
                     # key must NOT start with 'snap': cached() exempts that
                     # prefix from snapshot tagging, which would pin the diff
                     # until the next refresh (audit-2 F3)

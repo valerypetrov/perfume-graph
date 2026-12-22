@@ -387,11 +387,11 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
     <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
     <div class="fsec" id="secExcl"><div class="fhead">Exclude</div>
-      <input id="xbrandIn" type="text" placeholder="brands, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
-      <input id="xperfumerIn" type="text" placeholder="perfumers, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+      <input id="xbrandIn" aria-label="Exclude brands" type="text" placeholder="brands, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+      <input id="xperfumerIn" aria-label="Exclude perfumers" type="text" placeholder="perfumers, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
     </div>
-    <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" type="number" placeholder="from" min="1800"><input id="ymax" type="number" placeholder="to" min="1800"></div></div>
-    <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" type="number" min="0" step="10" style="width:100%"></div>
+    <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" aria-label="Year from" type="number" placeholder="from" min="1800"><input id="ymax" aria-label="Year to" type="number" placeholder="to" min="1800"></div></div>
+    <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" aria-label="Minimum votes" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
       <label>Rating<input id="mr" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
       <label>Longevity<input id="ml" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
@@ -401,19 +401,19 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
       <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
       <div id="nvarInfo" style="display:none;font-size:11px;color:var(--muted);margin:0 0 6px"></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add note…" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="accords"><div class="fhead">Accords<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Add accord…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add accord…" placeholder="Add accord…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="brands"><div class="fhead">Brands<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Add brand…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add brand…" placeholder="Add brand…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="perfumers"><div class="fhead">Perfumers<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Add perfumer…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add perfumer…" placeholder="Add perfumer…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="xnotes"><div class="fhead">No notes<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Exclude notes…" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
         <button type="button" class="chip" data-allergen="Oakmoss" title="Exclude oakmoss">🌿 oakmoss-free</button>
         <button type="button" class="chip" data-allergen="Tonka Bean" title="Exclude tonka bean">tonka-free</button>
@@ -423,12 +423,12 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       <div style="font-size:11px;color:var(--muted);margin-top:4px">Presets exclude the named note only — full formulas are not listed. Not medical advice.</div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="xaccords"><div class="fhead">No accords<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" placeholder="Exclude accords…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Exclude accords…" placeholder="Exclude accords…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" id="secXsay"><div class="fhead">Avoid phrase</div>
       <div style="display:flex;gap:6px;margin-top:6px">
         <select id="xsayKind" aria-label="Phrase kind" style="flex:none;width:auto"><option value="cons">👎 cons</option><option value="pros">👍 pros</option></select>
-        <input id="xsayIn" list="xsayList" placeholder="e.g. cloying…" autocomplete="off" style="flex:1;min-width:0">
+        <input id="xsayIn" aria-label="Exclude opinion phrase" list="xsayList" placeholder="e.g. cloying…" autocomplete="off" style="flex:1;min-width:0">
       </div>
       <datalist id="xsayList"></datalist>
       <div class="chips" id="chXsay" style="margin-top:6px"></div></div>
@@ -443,7 +443,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
-    <div id="resultsHead"><span class="n" id="resN">…</span><span class="sub" id="resSub"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
+    <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
     <div id="statsRow" style="display:none"></div>
     <div id="relaxUndo" style="display:none;margin:6px 0;font-size:12.5px;color:var(--muted)"></div>
     <div id="grid"></div>
@@ -452,7 +452,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   </main>
 </div>
 <div id="overlay" role="dialog" aria-modal="true" aria-label="Perfume details"><div id="detail"></div></div>
-<div id="toast"></div>
+<div id="toast" aria-live="polite"></div>
 
 <script>
 'use strict';
@@ -464,7 +464,7 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false};
-let offset = 0, total = 0, rows = [], searchSeq = 0, facets = null, lastNoteVariants = [], lastDidYouMean = [];
+let offset = 0, total = 0, rows = [], searchSeq = 0, relaxedMv = false, facets = null, lastNoteVariants = [], lastDidYouMean = [];
 /* review-8 feature: empty-result recovery — last applied relaxation + undo */
 let lastRelax = null, relaxKeep = false, relaxSeq = 0, lastRelaxOpts = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
@@ -514,14 +514,14 @@ function asDialog(ov, label){
 function focusEl(el){ if(el) try{ el.focus({preventScroll:true}); }catch(e){} }
 /* review-7: dialogs keep Tab inside themselves and return focus to whatever
    opened them — closing a sheet, Wear log or dossier dropped it on the body */
-let _dlgOpener = null;
+let _dlgStack = [];   // U32: opener stack — nested dialogs restore to their own opener
 function saveFocus(){
   const a = document.activeElement;
   if(a && a.closest && a.closest('[role="dialog"],#overlay')) return;
-  try{ _dlgOpener = a; }catch(e){ _dlgOpener = null; }
+  try{ _dlgStack.push(a); }catch(e){}
 }
 function restoreFocus(){
-  const el = _dlgOpener; _dlgOpener = null;
+  const el = _dlgStack.pop();
   if(el && el.isConnected && el.focus) focusEl(el);
 }
 const _trapped = new WeakSet();
@@ -530,7 +530,7 @@ function trapTab(ov){
   _trapped.add(ov);
   ov.addEventListener('keydown', e => {
     if(e.key !== 'Tab') return;
-    const f = ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+    const f = [...ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null);   // U32: hidden elements must not be trap stops
     if(!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
@@ -622,7 +622,7 @@ const NUM_RANGE = {ymin:[1800,2100], ymax:[1800,2100], mv:[0,10000000],
 function clampNum(k, v){
   const r = NUM_RANGE[k];
   const x = parseFloat(v);
-  if(!r || !isFinite(x)) return DEFAULTS[k] || '';
+  if(!r || !isFinite(x)) return k === 'mv' ? '0' : (DEFAULTS[k] || '');   // U39: clearing min-votes means no floor, not the default 100
   if(x < r[0] || x > r[1]) return String(x);
   // review-9 P1-4: years and wishlist counts are integers — keeping ymin/ymax
   // whole in step with the server, which now rejects decimals on those fields
@@ -644,7 +644,7 @@ function paramsFromRaw(raw){
   });
   return new URLSearchParams(pairs);
 }
-const SORTS = ['best','rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial'];
+const SORTS = ['best','rating','loved','votes','popularity','year','name','longevity','sillage','price','controversial','trending'];
 function readParams(p){
   for(const k in HASH_KEYS){
     const v = p.get(HASH_KEYS[k]);
@@ -730,7 +730,7 @@ function params(){
   /* review-7: the note dossier's position rows arrive as pyr=top/heart/base/other */
   if(F.pyr) p.set('pyr', F.pyr);
   if(F.nvar) p.set('nvar', F.nvar);
-  for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, F[k]);
+  for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, (relaxedMv && k === 'mv') ? '0' : F[k]);   // U28: Show more / CSV must keep the relaxed vote floor
   p.set('sort', F.sort);
   p.set('limit', LIMIT);
   p.set('offset', offset);
@@ -740,6 +740,7 @@ let debTimer = null;
 function scheduleSearch(){ clearTimeout(debTimer); debTimer = setTimeout(() => doSearch(true), 350); }
 function doSearch(reset){
   if(reset){
+    relaxedMv = false;   // U28: a new reset search re-arms the vote-floor fallback
     if(!relaxKeep) lastRelax = null;   // review-8: the undo hint lives one search deep
     relaxKeep = false;
     offset = 0;
@@ -791,7 +792,7 @@ function doSearch(reset){
     if(reset && F.q && !d.total && +F.mv > 0){
       const p2 = new URLSearchParams(params()); p2.set('mv', '0');
       fetch('/api/search?' + p2.toString()).then(r => r.json()).then(d2 => {
-        if(d2 && d2.total) applyResults(d2, true); else applyResults(d, false);
+        if(d2 && d2.total){ relaxedMv = true; applyResults(d2, true); } else applyResults(d, false);
       }).catch(() => applyResults(d, false));
       return;
     }
@@ -952,8 +953,8 @@ function loadMlt(g){
   if(!ids.length) return;
   for(let i = 0; i < ids.length; i += 50){
     const chunk = ids.slice(i, i + 50);
-    chunk.forEach(id => mltDone.add(id));
-    fetch('/api/similar_batch?ids=' + chunk.join(',')).then(r => r.json()).then(d => {
+    fetch('/api/similar_batch?ids=' + chunk.join(',')).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
+      chunk.forEach(id => mltDone.add(id));   // U37: only mark done on a successful load
       for(const [pid, lst] of Object.entries(d)){
         const box = g.querySelector('.mlt[data-mlt="' + pid + '"]');
         if(!box || box.dataset.filled) continue;
@@ -981,6 +982,7 @@ function renderGrid(reset){
   }
   fixLoadedImgs(g);
   loadMlt(g);
+  syncCmpMarks();   // U37: compare marks must repaint after every (re)render
 }
 $('grid').addEventListener('click', e => {
   const ca = e.target.closest('.cmpAdd');
@@ -1028,7 +1030,14 @@ function renderStaticChips(){
     v => F.conc === v,
     v => { F.conc = F.conc === v ? '' : v;
            renderStaticChips(); syncHash(); doSearch(true); });
-  if(!facets) return;
+  /* U29: Season/Daypart need no facet data — render them even if /api/facets failed */
+  chipRow($('chSeason'), SEASONS.map(s => ({v:s, l:s[0].toUpperCase() + s.slice(1)})),
+    v => F.season === v,
+    v => { F.season = F.season === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  chipRow($('chDay'), DAYPARTS.map(s => ({v:s, l:s === 'day' ? 'Daytime' : 'Night'})),
+    v => F.daypart === v,
+    v => { F.daypart = F.daypart === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
+  if(!facets || !Array.isArray(facets.genders) || !Array.isArray(facets.dirs)) return;
   chipRow($('chGender'), facets.genders.map(g => ({v:g.g, l:GENDER_EN[g.g] || g.g, c:g.c})),
     v => F.genders.includes(v),
     v => { F.genders = F.genders.includes(v) ? F.genders.filter(x => x !== v) : F.genders.concat(v);
@@ -1037,12 +1046,6 @@ function renderStaticChips(){
     v => F.dirs.includes(v),
     v => { F.dirs = F.dirs.includes(v) ? F.dirs.filter(x => x !== v) : F.dirs.concat(v);
            renderStaticChips(); syncHash(); doSearch(true); });
-  chipRow($('chSeason'), SEASONS.map(s => ({v:s, l:s[0].toUpperCase() + s.slice(1)})),
-    v => F.season === v,
-    v => { F.season = F.season === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
-  chipRow($('chDay'), DAYPARTS.map(s => ({v:s, l:s === 'day' ? 'Daytime' : 'Night'})),
-    v => F.daypart === v,
-    v => { F.daypart = F.daypart === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
   if(facets.families) chipRow($('chFamily'), facets.families.map(f => ({v:f.n, l:f.n, c:f.c})),
     v => F.family === v,
     v => { F.family = F.family === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
@@ -1087,14 +1090,14 @@ function renderSayChips(){
   if(!box) return;
   if(!sayPhrases){
     sayPhrases = Promise.all([
-      fetch('/api/opinion_phrases?kind=pros').then(r => r.json()),
-      fetch('/api/opinion_phrases?kind=cons').then(r => r.json())
+      fetch('/api/opinion_phrases?kind=pros').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+      fetch('/api/opinion_phrases?kind=cons').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     ]).catch(() => null);
   }
   sayPhrases.then(res => {
     const sec = $('secSay');
     /* review-3 ff1: hide the whole section while the opinions table is empty */
-    if(!res || !Array.isArray(res[0])){ if(sec) sec.style.display = 'none'; return; }
+    if(!res || !Array.isArray(res[0]) || !Array.isArray(res[1])){ if(sec) sec.style.display = 'none'; return; }
     /* review-7: pros-then-cons concat made the default twelve chips all 👍 —
        interleave by count so both kinds appear as they actually rank */
     const pros = res[0].map(o => ({v:'pros:' + o.t, l:'👍 ' + o.t, c:o.c}));
@@ -1218,7 +1221,7 @@ function makeFacet(kind, stateKey){
     if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
     else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
     else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); }
-    else if(e.key === 'Escape'){ e.stopPropagation(); closeDrop(); }   // review-7: phone drawer stayed closed too
+    else if(e.key === 'Escape'){ if(drop.classList.contains('open')){ e.stopPropagation(); closeDrop(); } }   // U33: only swallow Escape while the dropdown is open
   });
   drop.addEventListener('click', e => {
     const it = e.target.closest('.it');
@@ -1349,21 +1352,24 @@ function nlRenderChips(){
   });
 }
 function nlMaybeParse(){
-  (F._nl || []).forEach(nlClear);
-  F._nl = [];
+  // U27: merge with previous plain-language finds instead of clearing them —
+  // a second Enter must not silently drop filters parsed from an earlier query
   const q = $('q').value.trim();
   if(q){
     const r = nlParse(q);
     if(r){
-      F._nl = r.found;
-      r.found.forEach(nlApply);
+      const have = F._nl || [];
+      r.found.forEach(c => {
+        if(!have.some(h => h.facet === c.facet && h.val === c.val)){ have.push(c); nlApply(c); }
+      });
+      F._nl = have;
       F.q = r.rest;
       $('q').value = F.q;
     }
   }
   nlRenderChips();
 }
-$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); nlMaybeParse(); if((F._nl || []).length) syncHash(); doSearch(true); } });
+$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); nlMaybeParse(); syncHash(); doSearch(true); } });
 $('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUser = true; syncHash(); doSearch(true); });
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => {
@@ -1480,7 +1486,7 @@ function simCard(s, base, basePv, baseId){
   const dtxt = (dlt == null || Math.abs(dlt) < 0.05) ? '' :
     '<span style="color:' + (dlt > 0 ? 'var(--up, #4a9d6e)' : 'var(--down, #c0564a)') + ';font-weight:600">' +
     (dlt > 0 ? '↑' : '↓') + Math.abs(dlt).toFixed(2) + '</span>';   // review-7: ▲ meant both rating change and up-votes
-  return '<div class="sc" data-id="' + s.id + '"><div class="thumb">' + BOTTLE +
+  return '<div class="sc" data-id="' + s.id + '" tabindex="0" role="button"><div class="thumb">' + BOTTLE +
     '<img src="' + thumbUrl(s.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="br">' + esc(s.brand) + '</div><div class="nm">' + esc(s.name) + '</div>' +
     '<div class="vt"' + (s.v ? ' title="' + fmt(s.v) + ' community votes link these two' +
@@ -1635,6 +1641,8 @@ function loadDetailExtras(pid, drift){
   loadReviews('');
   const go = $('revGo');
   if(go) go.onclick = () => loadReviews(($('revQ') || {}).value || '');
+  const rq = $('revQ');
+  if(rq) rq.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); loadReviews(rq.value || ''); } });   // U37: Enter searches too
 }
 function openDetail(id, isBack){
   const ov = $('overlay');
@@ -1649,7 +1657,7 @@ function openDetail(id, isBack){
   if(!isBack && !nav){
     /* deepLinkBase stays set through a deep-link session: the entry under our
        push may be the deep-linked one — closeDetail's noReopen guard swaps it */
-    if(location.hash.indexOf('#/p/') !== 0) prevFilterHash = location.hash;
+    if(!/^#\/(?:p\/|\?p=)/.test(location.hash)) prevFilterHash = location.hash;   // U38: both detail forms stay out of the filter hash
     try{ history.pushState({pgD:id}, '', '#/p/' + id); pushedDetail++; }catch(e){}
   }
   $('detail').innerHTML = '<div id="dLoading">loading…</div>';
@@ -1663,6 +1671,7 @@ function openDetail(id, isBack){
     renderDetail(d);
     fillDetailHistory(id);
   }).catch(e => {
+    if(curDetailId !== id) return;   // U30: a stale failure must not close a newer detail
     closeDetail();
     toast('Could not load perfume: ' + (e.message || e));
   });
@@ -1688,7 +1697,7 @@ function renderDetail(d){
     : '<div class="pyr">' + [['Top', p.top_notes], ['Middle', p.middle_notes], ['Base', p.base_notes]].map(([t, ns]) =>
         '<div class="col"><h4>' + t + '</h4>' + ((ns || []).length ? ns.map(n => '<div><a href="/note/' + encodeURIComponent(n) + '">' + esc(n) + '</a></div>').join('') : '<div style="color:var(--muted)">—</div>') + '</div>').join('') + '</div>';
   const accs = (p.accords || []).map((a, i) => '<span class="chip"><b>' + (i + 1) + '</b>' + esc(a) + '</span>').join('');
-  const perf = (p.perfumers || []).map(x => '<span class="chip" data-pf="' + esc(x) + '" style="cursor:pointer" title="Open perfumer profile">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
+  const perf = (p.perfumers || []).map(x => '<span class="chip" data-pf="' + esc(x) + '" tabindex="0" role="button" style="cursor:pointer" title="Open perfumer profile">' + esc(x) + '</span>').join('') || '<span style="color:var(--muted)">unknown</span>';
   // "What people say" — community opinion phrases with vote bars (green pros / red cons)
   const ops = d.opinions || {};
   const opBar = (o, good) => {
@@ -1723,7 +1732,7 @@ function renderDetail(d){
     '<button id="dShare" title="Copy a link to this perfume">🔗</button>' +
     '<button id="dClose" title="Close">×</button>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
-    '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
+    '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
     '<div class="dname">' + esc(p.name) + '</div>' +
     '<div class="dbadges">' +
       '<span class="badge"><span class="dot" style="background:' + dirVar(p.dir) + '"></span>' + esc(DIR_EN[p.dir] || p.dir) + '</span>' +
@@ -1788,10 +1797,10 @@ function renderDetail(d){
     '<div class="dsec" id="driftSec" style="display:none"><h3>📉 Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
     '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
-    '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
+    '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" aria-label="Filter reviews by text" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
     '<div class="dsec" id="langSec" style="display:none"><h3>Performance by reviewer language</h3><div id="langBox"></div></div>' +
     '<div class="dsec" id="ntSec" style="display:none"><h3>Pyramid notes mentioned by reviewers</h3><div id="ntBox"></div></div>' +
-    '<div class="dfoot"><a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' +
+    '<div class="dfoot">' + ((p.url && p.url.indexOf('https://') === 0) ? '<a class="ext" href="' + esc(p.url) + '" target="_blank" rel="noopener">View on Fragrantica ↗</a>' : '') +
     '<span>id ' + p.id + ' · page captured ' + esc(String(p.scraped_at || '').slice(0, 10)) + '</span></div>';
   $('overlay').classList.add('open');
   $('overlay').scrollTop = 0;
@@ -1801,7 +1810,7 @@ function renderDetail(d){
   loadDetailExtras(p.id, d.drift);
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   $('dShare').onclick = () => {
-    const u = location.origin + location.pathname + '#/?p=' + p.id;
+    const u = location.origin + location.pathname + '#/p/' + p.id;
     const done = () => { const b = $('dShare'); if(b){ b.textContent = '✓'; setTimeout(() => { b.textContent = '🔗'; }, 1200); } };
     if(navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(u).then(done, () => showUrlField(u));
@@ -1825,6 +1834,7 @@ function renderDetail(d){
       dw.textContent = on ? '★' : '☆';
       dw.style.color = on ? 'var(--star)' : '';
       dw.title = on ? 'Remove from watchlist' : 'Add to watchlist';
+      dw.setAttribute('aria-pressed', on ? 'true' : 'false');   // U34
     };
     dw.onclick = () => {
       let list = read();
@@ -2061,7 +2071,7 @@ function openPerfumer(name){
           '</div></div>'
         : '') +
       '<div>' + (d.perfumes || []).map(p =>
-        '<div class="pfRow" data-id="' + p.id + '">' +
+        '<div class="pfRow" data-id="' + p.id + '" tabindex="0" role="button">' +
         '<span class="pfName">' + esc(p.brand) + ' — <b>' + esc(p.name) + '</b>' +
         (p.year ? ' <span style="color:var(--muted)">(' + p.year + ')</span>' : '') + '</span>' +
         '<span class="pfMeta">' + (p.rating != null ? '★ ' + (+p.rating).toFixed(2) + ' · ' : '') + fmt(p.rvotes) + ' votes</span></div>').join('') + '</div>';
@@ -2119,7 +2129,7 @@ function openBrand(name){
       sec('Main accords', chips(d.accords)) +
       '<div style="' + SECH + '">Most-voted releases</div>' +
       '<div>' + (d.perfumes || []).map(q =>
-        '<div class="pfRow" data-id="' + q.id + '">' +
+        '<div class="pfRow" data-id="' + q.id + '" tabindex="0" role="button">' +
         '<span class="pfName"><b>' + esc(q.name) + '</b>' +
         (q.year ? ' <span style="color:var(--muted)">(' + q.year + ')</span>' : '') + '</span>' +
         '<span class="pfMeta">' + (q.rating != null ? '★ ' + (+q.rating).toFixed(2) + ' · ' : '') + fmt(q.rvotes) + ' votes</span></div>').join('') + '</div>';
@@ -2151,7 +2161,11 @@ function toggleCmp(id, label){
 function syncCmpMarks(){
   document.querySelectorAll('.cmpAdd').forEach(b => b.classList.toggle('on', cmpState.ids.includes(+b.dataset.cmp)));
   const dc = $('dCmp');
-  if(dc && curDetailId != null) dc.classList.toggle('on', cmpState.ids.includes(curDetailId));
+  if(dc && curDetailId != null){
+    const on = cmpState.ids.includes(curDetailId);
+    dc.classList.toggle('on', on);
+    dc.setAttribute('aria-pressed', on ? 'true' : 'false');   // U34
+  }
 }
 function renderCmpTray(){
   let t = $('cmpTray');
@@ -2209,10 +2223,10 @@ function openPath(){
   $('pathBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">searching the community graph…</div>';
   const a = cmpState.ids[0], b = cmpState.ids[1];
   /* review-7: smells-like by default, like the graph's path dialog */
-  fetch('/api/path?a=' + a + '&b=' + b + '&kinds=reminds').then(r => {
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  }).then(renderPath).catch(e => {
+  fetch('/api/path?a=' + a + '&b=' + b + '&kinds=reminds').then(r => r.json().then(d => {
+    if(!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));   // U37: surface the server's reason, not a bare 404
+    return d;
+  })).then(renderPath).catch(e => {
     $('pathBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>';
   });
 }
@@ -2227,7 +2241,7 @@ function renderPath(d){
     const via = nd.via
       ? '<div class="pathVia">⤳ ' + (nd.via === 'reminds' ? 'smells like' : 'also liked by the same people') + '</div>'
       : '';
-    return via + '<div class="pathNode" data-id="' + nd.id + '">' +
+    return via + '<div class="pathNode" data-id="' + nd.id + '" tabindex="0" role="button">' +
       '<span class="pnName">' + esc(nd.brand) + ' — <b>' + esc(nd.name) + '</b>' +
       (nd.year ? ' <span style="color:var(--muted)">(' + nd.year + ')</span>' : '') + '</span>' +
       '<span class="pnMeta">' + (nd.rating != null ? '★ ' + (+nd.rating).toFixed(2) + ' · ' : '') +
@@ -2309,8 +2323,8 @@ function renderCmp(a, b){
   $('cmpBody').innerHTML =
     '<h2 style="margin-bottom:14px">⚖ Compare <button id="cmpDiffBtn" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
     '<table class="cmpTable"><tr><th></th>' +
-      '<td class="cmpName" data-cid="' + a.id + '">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
-      '<td class="cmpName" data-cid="' + b.id + '">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
+      '<td class="cmpName" data-cid="' + a.id + '" tabindex="0" role="button">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
+      '<td class="cmpName" data-cid="' + b.id + '" tabindex="0" role="button">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
     cmpRow('Year', a.year || 'n.d.', b.year || 'n.d.', (a.year || '') === (b.year || '')) +
     cmpRow('Gender', esc(GENDER_EN[a.gender] || a.gender), esc(GENDER_EN[b.gender] || b.gender), (a.gender || '') === (b.gender || '')) +
     cmpRow('Direction', esc(DIR_EN[a.dir] || a.dir), esc(DIR_EN[b.dir] || b.dir), (a.dir || '') === (b.dir || '')) +
@@ -2437,7 +2451,7 @@ if(typeof ResizeObserver !== 'undefined'){
 function loadStats(){
   const p = new URLSearchParams(params()); p.delete('limit'); p.delete('offset');
   const seq = searchSeq;   // review-9 P2-13: bind the histogram to its search generation
-  fetch('/api/result_stats?' + p.toString()).then(r => r.json()).then(d => {
+  fetch('/api/result_stats?' + p.toString()).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
     if(seq !== searchSeq) return;
     if(!d.total || !d.years.length){ _hstData = null; hstPaint(); return; }
     const ymap = {}; d.years.forEach(x => ymap[x[0]] = x[1]);
@@ -2489,7 +2503,12 @@ function openWear(mode){
     '<button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div>' +
     '<div id="wBody"><div id="dLoading">loading…</div></div>';
   $('wearBox').querySelectorAll('[data-wear-mode]').forEach(b =>
-    b.addEventListener('click', () => openWear(b.dataset.wearMode)));
+    b.addEventListener('click', () => {
+      const m = b.dataset.wearMode;
+      openWear(m);
+      const nb = $('wearBox').querySelector('[data-wear-mode="' + m + '"]');   // U35: keep focus on the clicked tab
+      if(nb) nb.focus();
+    }));
   $('wearBox').querySelector('.wClose').addEventListener('click', closeWear);
   focusEl($('wearBox').querySelector('.wClose'));
   if(mode === 'today') wearTodayBody();
@@ -2499,7 +2518,7 @@ function wearBindRows(){
   $('wBody').querySelectorAll('.wRow').forEach(row => {
     const go = () => { closeWear(); openDetail(+row.dataset.id); };
     row.addEventListener('click', go);
-    row.addEventListener('keydown', e => { if(e.key === 'Enter') go(); });
+    row.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
   });
 }
 /* review-8 P1: per-panel request counter + abort — the wear tabs and the
@@ -2589,9 +2608,10 @@ function kbMove(d){
 }
 $('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
 $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
-$('wearGo').addEventListener('click', () => openWear('today'));
+$('wearGo').addEventListener('click', () => { _wearTemp = null; openWear('today'); });   // U35: a stale temp must not override the season picker
 
 document.addEventListener('keydown', e => {
+  if(e.ctrlKey || e.metaKey || e.altKey) return;   // U36: never hijack browser shortcuts (Cmd+S/R/C…)
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
   const card = document.activeElement && document.activeElement.classList &&
@@ -2603,7 +2623,7 @@ document.addEventListener('keydown', e => {
     return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex');
   });
   const quiet = !typing && !anyOv;
-  if(e.key === '/' && !typing){ e.preventDefault(); $('q').focus(); }
+  if(e.key === '/' && !typing && !anyOv){ e.preventDefault(); $('q').focus(); }
   else if((e.key === 'r' || e.key === 'R') && quiet){ openRandom(); }
   else if(e.key === '?' && !typing){ e.preventDefault(); toggleKbHelp(); }
   else if(quiet && (e.key === 'j' || e.key === 'k')){ e.preventDefault(); kbMove(e.key === 'j' ? 1 : -1); }
@@ -2622,6 +2642,16 @@ document.addEventListener('keydown', e => {
   }
 });
 
+/* U31: drill-down rows (similar cards, perfumer/brand rows, path nodes,
+   compare names) are click-bound divs — give them a keyboard route too */
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target;
+  if(t && t.matches && t.matches('.dsim .sc, .pfRow, .pathNode, .cmpName, [data-pf], .dbrand')){
+    e.preventDefault(); t.click();
+  }
+});
+
 /* ---------- init ---------- */
 readSearch();
 const _pHash = readHash();
@@ -2630,11 +2660,15 @@ const _pHash = readHash();
 if(location.search){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
 applyStateToUI();
 nlMaybeParse();   /* feature #11: a plain-language ?q= becomes chips before the first search */
-fetch('/api/facets').then(r => r.json()).then(f => {
+fetch('/api/facets').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(f => {
+  if(!f || !Array.isArray(f.genders)) throw new Error('bad facets payload');
   facets = f;
   $('baseLine').textContent = fmt(f.total) + ' perfumes · Fragrantica snapshot';
   renderStaticChips();
-}).catch(() => { $('baseLine').textContent = 'Fragrantica base'; });
+}).catch(() => {
+  $('baseLine').textContent = 'facets unavailable — static filters still work; reload to retry';
+  renderStaticChips();   // U29: static rows (season/daypart/concentration) need no facets
+});
 /* A detail deep-link (#/p/<id> — e.g. opened from Timeline/Analytics) must
    survive init: syncHash() would overwrite it, so open it after the search */
 const mDetail = location.hash.match(/^#\/p\/(\d+)$/);
@@ -2696,7 +2730,7 @@ window.addEventListener('hashchange', () => {
     else location.hash = h;
   }
   function save(){
-    if(/^#\/p\//.test(location.hash)){ toast('Close the perfume card to save the search'); return; }
+    if(/^#\/(?:p\/|\?p=)/.test(location.hash)){ toast('Close the perfume card to save the search'); return; }   // U38: both detail forms
     syncHash();
     const label = ($('savedLabel').value || '').trim() || F.q || ('Search · ' + new Date().toLocaleDateString());
     const l = read();

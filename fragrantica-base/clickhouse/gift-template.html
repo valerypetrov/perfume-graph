@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gift finder — Fragrantica Graph</title>
 <link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/shared/pg.css">
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116}
@@ -13,15 +14,7 @@ body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 a{color:var(--accent)}
-.topnav{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px;padding:10px 18px;
-background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
-.tn-brand{font-weight:700;text-decoration:none;color:var(--text);font-size:16px}
-.tn-links{display:flex;gap:6px;flex-wrap:wrap}
-.tn-link{color:var(--muted);text-decoration:none;padding:5px 10px;border-radius:8px;font-size:13.5px}
-.tn-link:hover{color:var(--text)}
-.tn-link.on{color:var(--text);background:var(--panel2)}
-.tn-right{margin-left:auto;display:flex;gap:8px}
-.tn-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 11px;cursor:pointer}
+/* nav styles come from shared/pg.css (U67) */
 header{max-width:1060px;margin:0 auto;padding:22px 20px 6px}
 header h1{font-size:21px;margin:0}
 header .sub{color:var(--muted);font-size:13px;margin-top:4px}
@@ -46,9 +39,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
 td{padding:7px 8px;border-bottom:1px solid var(--border)}
 </style>
-<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 </head>
 <body>
+<script>(function(){try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.body.classList.add('light');}catch(e){}})();</script>
 <nav class="topnav">
   <a class="tn-brand" href="/">🌸 Perfume Graph</a>
   <div class="tn-links">
@@ -75,7 +68,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     <h2>What do they already like?</h2>
     <div class="hint">optional — results work with no seeds too (top-rated crowd-pleasers)</div>
     <div class="sugwrap" style="max-width:420px">
-      <input id="seedQ" type="text" placeholder="e.g. Sauvage, Baccarat Rouge…" autocomplete="off" style="width:100%">
+      <input id="seedQ" type="text" role="combobox" aria-expanded="false" aria-controls="seedDrop" aria-autocomplete="list" aria-label="Perfumes they like" placeholder="e.g. Sauvage, Baccarat Rouge…" autocomplete="off" style="width:100%">
       <div class="sugdrop" id="seedDrop"></div>
     </div>
     <div id="seedChips" style="margin-top:10px"></div>
@@ -87,9 +80,10 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   </div>
   <div class="card" id="giftCard" style="display:none">
     <h2>Safe picks</h2>
-    <div id="giftBody"></div>
+    <div id="giftBody" aria-live="polite"></div>
   </div>
 </main>
+<script src="/shared/pg.js"></script>
 <script>
 (function(){
   function $(id){ return document.getElementById(id); }
@@ -97,7 +91,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function applyTheme(t, save){ document.body.classList.toggle('light', t === 'light');
     if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} } }
-  $('navBack').addEventListener('click', function(){ history.back(); });
+  /* navBack is owned by shared/pg.js (U67) */
   $('themeBtn').addEventListener('click', function(){
     var t = document.body.classList.contains('light') ? 'dark' : 'light';
     applyTheme(t, true); $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
@@ -108,7 +102,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   function renderSeeds(){
     $('seedChips').innerHTML = seeds.map(function(s){
       return '<span class="wchip">' + esc(s.brand) + ' — ' + esc(s.name) +
-        '<button type="button" data-unseed="' + s.id + '" title="remove">×</button></span>';
+        '<button type="button" data-unseed="' + s.id + '" title="remove" aria-label="Remove seed ' + esc(s.brand + ' ' + s.name) + '">×</button></span>';
     }).join('');
     $('seedChips').querySelectorAll('[data-unseed]').forEach(function(b){
       b.addEventListener('click', function(){
@@ -117,55 +111,82 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
       });
     });
   }
-  var seedTimer = null;
+  var seedTimer = null, seedSeq = 0, seedHi = -1, seedItems = [];
+  function seedPick(el){
+    var id = +el.dataset.id;
+    if(!seeds.some(function(s){ return s.id === id; }) && seeds.length < 5){
+      seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
+    }
+    $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
+  }
+  function seedPaintHi(){
+    $('seedDrop').querySelectorAll('.it[data-id]').forEach(function(el, i){
+      el.classList.toggle('hov', i === seedHi);
+      el.setAttribute('aria-selected', i === seedHi ? 'true' : 'false');
+    });
+    $('seedQ').setAttribute('aria-activedescendant', seedHi >= 0 ? 'seedOpt' + seedHi : '');
+  }
   $('seedQ').addEventListener('input', function(){
     var q = $('seedQ').value.trim();
     clearTimeout(seedTimer);
-    if(q.length < 2){ $('seedDrop').classList.remove('open'); return; }
+    if(q.length < 2){ $('seedDrop').classList.remove('open'); $('seedQ').setAttribute('aria-expanded', 'false'); return; }
+    var my = ++seedSeq;
     seedTimer = setTimeout(function(){
       fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8')
         .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-          var list = (d && d.rows) || [];
-          $('seedDrop').innerHTML = list.slice(0, 8).map(function(it){
-            return '<div class="it" data-id="' + it.id + '" data-brand="' + esc(it.brand) +
+          if(my !== seedSeq) return;   // U68: stale responses must not overwrite a newer query
+          seedItems = (d && d.rows) || [];
+          seedHi = -1;
+          $('seedDrop').innerHTML = seedItems.slice(0, 8).map(function(it, i){
+            return '<div class="it" role="option" id="seedOpt' + i + '" aria-selected="false" data-id="' + it.id + '" data-brand="' + esc(it.brand) +
               '" data-name="' + esc(it.name) + '"><span>' + esc(it.brand) + ' — ' + esc(it.name) +
               '</span><span class="cnt">★ ' + (+it.rating).toFixed(2) + '</span></div>';
           }).join('') || '<div class="it"><span style="color:var(--muted)">no matches</span></div>';
           $('seedDrop').classList.add('open');
+          $('seedQ').setAttribute('aria-expanded', 'true');
           $('seedDrop').querySelectorAll('.it[data-id]').forEach(function(el){
-            el.addEventListener('click', function(){
-              var id = +el.dataset.id;
-              if(!seeds.some(function(s){ return s.id === id; }) && seeds.length < 5){
-                seeds.push({id: id, brand: el.dataset.brand, name: el.dataset.name});
-              }
-              $('seedQ').value = ''; $('seedDrop').classList.remove('open'); renderSeeds();
-            });
+            el.addEventListener('click', function(){ seedPick(el); });
           });
         }).catch(function(){});
     }, 200);
   });
+  $('seedQ').addEventListener('keydown', function(e){   // U66: arrows + Enter + Escape
+    var rows = $('seedDrop').querySelectorAll('.it[data-id]');
+    if(e.key === 'ArrowDown'){ e.preventDefault(); seedHi = Math.min(seedHi + 1, rows.length - 1); seedPaintHi(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); seedHi = Math.max(seedHi - 1, 0); seedPaintHi(); }
+    else if(e.key === 'Enter' && seedHi >= 0 && rows[seedHi]){ e.preventDefault(); seedPick(rows[seedHi]); }
+    else if(e.key === 'Escape'){ $('seedDrop').classList.remove('open'); $('seedQ').setAttribute('aria-expanded', 'false'); }
+  });
   document.addEventListener('click', function(e){
     if(!e.target.closest('.sugwrap')) $('seedDrop').classList.remove('open');
   });
+  var giftSeq = 0;
   $('giftGo').addEventListener('click', function(){
+    var my = ++giftSeq;
     var p = new URLSearchParams();
     if(seeds.length) p.set('ids', seeds.map(function(s){ return s.id; }).join(','));
     if($('giftGender').value) p.set('gender', $('giftGender').value);
     if($('giftBudget').value) p.set('budget', $('giftBudget').value);
     $('giftCard').style.display = 'block';
     $('giftBody').innerHTML = '<span style="color:var(--muted)">loading…</span>';
+    $('giftGo').disabled = true;   // U68: no double submits while loading
     fetch('/api/gift?' + p.toString()).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
+        $('giftGo').disabled = false;
+        if(my !== giftSeq) return;   // U68: a newer request owns the results
         if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
         $('giftBody').innerHTML = (d.rows || []).length
-          ? '<table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
+          ? '<div style="overflow-x:auto"><table><thead><tr><th>Perfume</th><th>Year</th><th>Rating</th><th>Votes</th><th>Accord match</th><th>Price-value</th></tr></thead><tbody>' +
             d.rows.map(function(r){
               return '<tr><td><a href="/search#/p/' + r.id + '">' + esc(r.brand) + ' — ' + esc(r.name) + '</a></td>' +
-                '<td>' + (r.year || '–') + '</td><td>★ ' + (+r.rating).toFixed(2) + '</td><td>' + r.votes.toLocaleString() + '</td>' +
+                '<td>' + (r.year || '–') + '</td><td>★ ' + (+r.rating).toFixed(2) + '</td><td>' + (r.votes != null ? r.votes.toLocaleString() : '–') + '</td>' +
                 '<td>' + r.accord_match + '</td><td>' + (r.pv != null ? (+r.pv).toFixed(2) : '–') + '</td></tr>';
-            }).join('') + '</tbody></table>'
+            }).join('') + '</tbody></table></div>'
           : '<span style="color:var(--muted)">No picks for this combination — widen the budget or gender.</span>';
-      }).catch(function(){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; });
+      }).catch(function(){
+        $('giftGo').disabled = false;
+        if(my === giftSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>';
+      });
   });
 })();
 </script>

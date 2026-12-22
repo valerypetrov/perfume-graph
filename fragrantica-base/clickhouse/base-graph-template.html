@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Similarity Graph — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
 <script>try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;--muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--hint-bg:rgba(14,17,22,.7);--row-hov:#1a212b;--row-sel:#22303c;--scroll-hov:#3d4a5e;--zoom-bg:rgba(22,27,35,.92);--tip-bg:rgba(22,27,35,.96)}
@@ -188,7 +189,7 @@ tr.sel td{background:var(--row-sel)}
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
       <div class="sub" id="subnote"></div>
-      <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" aria-describedby="qSuggest" autocomplete="off">
+      <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" autocomplete="off">
       <button id="luckyBtn" style="margin-top:6px;width:100%">🎲 Feeling lucky</button>
       <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
@@ -205,7 +206,7 @@ tr.sel td{background:var(--row-sel)}
       <input type="text" id="noteQ" placeholder="e.g. rose oud — all tokens must match" aria-label="Filter by notes (all tokens must match)">
       <div class="chips" id="noteChips"></div>
       <button type="button" class="chip" id="notesAllBtn" style="display:none;margin-top:6px;color:var(--accent)">Show all notes</button>
-      <div class="sub" id="noteStatus" style="display:none;margin-top:4px"></div>
+      <div class="sub" id="noteStatus" aria-live="polite" style="display:none;margin-top:4px"></div>
       <div id="minVWrap">
         <div class="lbl">Min. votes per edge: <span id="minVVal">2</span></div>
         <input type="range" id="minV" min="2" max="30" value="2" aria-label="Minimum votes">
@@ -234,7 +235,7 @@ tr.sel td{background:var(--row-sel)}
       <div class="lbl">Legend</div>
       <div id="legend"></div>
     </div>
-    <div id="stats">…</div>
+    <div id="stats" aria-live="polite">…</div>
   </div>
   <main>
     <canvas id="graph" tabindex="0" aria-label="Similarity graph — arrow keys walk the radial lens rings, Enter selects"></canvas>
@@ -250,8 +251,8 @@ tr.sel td{background:var(--row-sel)}
     <div id="hint">wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit</div>
     <div id="emptyHint"></div>
     <div id="tooltip"></div>
-    <div id="tablewrap"><div id="tblCount" style="color:var(--muted);font-size:11.5px;padding:2px 4px 8px"></div><table id="tbl"><thead></thead><tbody></tbody></table></div>
-    <div id="details">
+    <div id="tablewrap"><div id="tblCount" aria-live="polite" style="color:var(--muted);font-size:11.5px;padding:2px 4px 8px"></div><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div id="details" role="complementary" aria-labelledby="detName">
       <div class="head">
         <button class="close" id="detClose" aria-label="Close">✕</button>
         <div class="brand" id="detBrand"></div>
@@ -1037,7 +1038,8 @@ function pokeDrift(){ driftUntil = performance.now() + 5000; if(!driftRAF && !do
 function driftLoop(){
   driftRAF = null;
   if(document.hidden || REDUCED_MOTION) return;
-  if(state.view === 'graph' && !simRunning && !camAnimating && !dragNode && !panning && state.hover == null){
+  if(state.view !== 'graph') return;   // U19: the idle exit below lives in the graph branch — re-queueing in Cloud/Table never ends
+  if(!simRunning && !camAnimating && !dragNode && !panning && state.hover == null){
     const _t = performance.now();
     if(_t >= driftUntil) return;                   // idle too long -> stop breathing
     if(_t - driftLast > 32){ driftLast = _t; draw(); }
@@ -1533,7 +1535,7 @@ function showClusterTooltip(mx, my, c){
   tooltip.style.top = Math.min(my + 12, H - 90) + 'px';
   // feature #15: composition clusters name their accord instead of dir×gender
   const title = c.dir >= 0 ? `${DIR_EN[d] || d} × ${GENDER_EN[g] || g}` : (c.label || 'composition');
-  tooltip.innerHTML = `<b>${title}</b>
+  tooltip.innerHTML = `<b>${cEsc(title)}</b>
     <div class="tm">${(c.vcount != null ? c.vcount : c.count).toLocaleString('en-US')} perfumes · click to expand</div>`;
 }
 function cloudUrl(i){
@@ -1842,7 +1844,9 @@ const EXP_COLS = [
 function expCell(v){
   if(v == null) return '';
   const s = Array.isArray(v) ? v.join(', ') : String(v);
-  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  // U23: spreadsheet formula guard (leading =+-@ / tab / CR) + quote CR too
+  const guard = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+  return /[",\n\r]/.test(s) ? '"' + guard.replace(/"/g, '""') + '"' : guard;
 }
 function expDownload(name, text, mime){
   const b = new Blob([text], {type: mime});
@@ -1904,7 +1908,21 @@ canvas.addEventListener('dblclick', e => {
 });
 // review-8 #103: Tab to the canvas, arrows walk the lens rings, Enter selects
 canvas.addEventListener('keydown', e => {
-  if(state.view !== 'graph' || !(lensOn && lensData)) return;
+  if(state.view !== 'graph') return;
+  if(!(lensOn && lensData)){
+    // U12: keyboard zoom/pan when the lens is not active
+    if(e.key === '+' || e.key === '='){ e.preventDefault(); zoomBy(1.25); }
+    else if(e.key === '-'){ e.preventDefault(); zoomBy(0.8); }
+    else if(e.key.startsWith('Arrow')){
+      e.preventDefault();
+      const step = 60;
+      if(e.key === 'ArrowLeft') setCam(target.x + step, target.y, target.k, true);
+      else if(e.key === 'ArrowRight') setCam(target.x - step, target.y, target.k, true);
+      else if(e.key === 'ArrowUp') setCam(target.x, target.y + step, target.k, true);
+      else if(e.key === 'ArrowDown') setCam(target.x, target.y - step, target.k, true);
+    }
+    return;
+  }
   const L = lensData;
   const ids = [L.center].concat(L.ring1.map(n2 => n2.id), L.ring2.map(n2 => n2.id));
   if(e.key === 'ArrowRight' || e.key === 'ArrowLeft'){
@@ -2019,7 +2037,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     hi = -1;   // review-7: typing after ArrowDown must drop the old highlight
     qi.removeAttribute('aria-activedescendant');
     const v = qi.value.trim();
-    if(v.length < 2){ hide(); return; }
+    if(v.length < 2){ seq++; hide(); return; }   // U20: invalidate any in-flight suggest response
     if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
       // review-7: the artifact embeds the perfumes — search them locally
       const items = localSearch(v).slice(0, 8).map(p => ({n: p.name, conc: p.brand, c: p.votes || 0}));
@@ -2035,7 +2053,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     }, 250);
   });
   qi.addEventListener('keydown', e => {
-    if(e.key === 'Escape'){ hide(); e.stopPropagation(); return; }   // review-7: closing the popup must not also deselect
+    if(e.key === 'Escape'){ if(box.style.display === 'block'){ hide(); e.stopPropagation(); } return; }   // U20: only swallow Escape while the popup is open
     if(box.style.display !== 'block') return;
     if(e.key === 'ArrowDown'){ e.preventDefault(); setHi(hi + 1); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); setHi(hi < 0 ? box.querySelectorAll('.sgRow').length - 1 : hi - 1); }
@@ -2468,16 +2486,18 @@ function simsHtml(id){
     .map(e => {
       const o = byId[e.a === id ? e.b : e.a];
       if(sp !== 'sim')
-        return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
+        return `<div class="simrow" data-id="${o.id}" title="shared ${sp === 'acc' ? 'accords' : 'notes'} (IDF-weighted co-occurrence)" tabindex="0"><span>${cEsc(o.brand)} — ${cEsc(o.name)}</span><span class="v">×${Math.round(e.v*10)/10}</span></div>`;
       const dis = e.down > e.up;
-      return `<div class="simrow" data-id="${o.id}" tabindex="0" role="button"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><button data-pair="${id},${o.id}" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0 2px">why</button><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
+      return `<div class="simrow" data-id="${o.id}" tabindex="0"><span>${cEsc(o.brand)} — ${cEsc(o.name)}${dis?' <span title="more down-votes than up-votes" style="opacity:.7">⚡</span>':''}</span><button data-pair="${id},${o.id}" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0 2px">why</button><span class="v${dis?' down':''}">▲${e.up} ▼${e.down}</span></div>`;
     }).join('');
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
     // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
     // would yank the camera back to force coordinates and undo fitLens()
-    el.onclick = e => { if(e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
+    const go = e => { if(e && e.target.closest && e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
+    el.onclick = go;
+    el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } };   // U12: keyboard route into similar rows
   });
 }
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
@@ -2521,7 +2541,7 @@ function ensureById(id, cb, failCb){
      banner already says so, don't fire a doomed file:///api/ fetch */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
   _idPending.set(id, [{cb: cb, failCb: failCb}]);
-  fetch('/api/perfume?id=' + encodeURIComponent(id))
+  fetch('/api/perfume?id=' + encodeURIComponent(id), {signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(15000) : undefined})   // U18: a hung request must not stall the panel forever
     .then(r => r.ok ? r.json() : null)
     .then(d => {
       const waits = _idPending.get(id) || [];
@@ -2651,6 +2671,9 @@ function selectPerfume(id){
   if(!p){
     /* (Claude review P2 #10 moved the cloud handling above — in cloud view an
        id reaching here is one the cloud does not know) */
+    document.getElementById('detName').textContent = 'Loading…';   // U18: show a loading state immediately
+    document.getElementById('detBody').innerHTML = '<p style="color:var(--muted);font-size:13px">Loading…</p>';
+    document.getElementById('details').classList.add('open');
     ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
       () => { if(state.selected === id){
         /* review-5 :25 — obsolete IDs get a clear missing-perfume state
@@ -2668,11 +2691,12 @@ function selectPerfume(id){
     return;
   }
   document.getElementById('details').classList.add('open');
+  { const _dc = document.getElementById('detClose'); if(_dc) _dc.focus(); }   // U11: move focus into the panel
   document.getElementById('detBrand').innerHTML =
     pgLink('/brand/' + encodeURIComponent(p.brand), p.brand, ' title="Open brand dossier" style="color:var(--accent)"');
   document.getElementById('detName').textContent = p.name;
   document.getElementById('detBadges').innerHTML =
-    `${p.year?`<span class="badge">${p.year}</span>`:''}
+    `${Number.isInteger(+p.year)?`<span class="badge">${+p.year}</span>`:''}
      ${p.gender?`<span class="badge" style="border-color:${genVar(p.gender)};color:${genVar(p.gender)}">${GENDER_EN[p.gender]}</span>`:''}
      <span class="badge" style="border-color:${dirVar(p.dir)};color:${dirVar(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</span>
      ${p.family?`<span class="badge">${cEsc(p.family)}</span>`:''}
@@ -2742,7 +2766,12 @@ function selectPerfume(id){
   const expBtn = document.getElementById('detExpand');
   if(expBtn) expBtn.onclick = () => expandNode(p.id, expBtn);
   const cmpBtn = document.getElementById('detCompare');
-  if(cmpBtn) cmpBtn.onclick = () => { toggleCompare(p.id); selectPerfume(p.id); };
+  if(cmpBtn) cmpBtn.onclick = () => {
+    toggleCompare(p.id);
+    // U16: re-selecting the same perfume clears the 1-2 hop highlight and
+    // re-renders the whole panel — just re-label the button instead
+    if(p.id === state.selected) syncCmpBtn(); else selectPerfume(p.id);
+  };
   const hopsBtn = document.getElementById('detHops');
   if(hopsBtn) hopsBtn.onclick = setHoodHL;
   const lensBtn = document.getElementById('detLens');
@@ -2768,6 +2797,7 @@ document.getElementById('detClose').onclick = () => {
   clearHL();            // review-3: closing the panel left the hop highlight on
   writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
   renderNow(); markTableSel();   // review-9 P2-29: shared action — renderNow() dispatches cloud vs graph; draw() is force-only
+  canvas.focus();       // U11: return focus to the canvas on close
 };
 
 // ---------- compare two perfumes side-by-side ----------
@@ -2819,10 +2849,21 @@ function dlgClose(ov){
     }).observe(detEl, {attributes: true, attributeFilter: ['class']});
   }
   const ov = document.createElement('div'); ov.id = 'cmpOverlay';
-  ov.innerHTML = '<div id="cmpBox"></div>'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); document.body.appendChild(ov);
+  ov.innerHTML = '<div id="cmpBox"></div>'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Side-by-side compare'); document.body.appendChild(ov);
   ov.addEventListener('click', e => { if(e.target === ov) closeCompare(); });
 })();
 const cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// U17: one fetch helper that rejects on !ok with the server's error text,
+// so callers never mistake an error object for a data payload
+async function jget(url, opts){
+  const r = await fetch(url, opts);
+  if(!r.ok){
+    let m = 'HTTP ' + r.status;
+    try{ const j = await r.json(); if(j && j.error) m = j.error; }catch(e){}
+    throw new Error(m);
+  }
+  return r.json();
+}
 // P9: the served payload ships no descr/url — fetch the full text + link on open.
 const DESC_CACHE = {};
 function fetchDesc(id, cb){
@@ -2848,7 +2889,7 @@ function renderCmpTray(){
     // review-3 ff10: cmp= ids outside the top-500 render nothing until the
     // catalogue row is fetched — then the tray re-renders with the name
     if(!p){ ensureById(id, renderCmpTray); return ''; }
-    return `<span class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></span>`;
+    return `<button type="button" class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></button>`;
   };
   t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
     state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
@@ -2925,6 +2966,7 @@ function openGraphPath(){
       /* review-5 :64 — edge-kind opt-in, persistent across re-fetches */
       '<label id="pathOpts" style="display:none;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);margin-top:10px;cursor:pointer;border-top:1px solid var(--border);padding-top:10px">' +
       '<input type="checkbox" id="pathRemindsOnly" checked> smells-like edges only (skip co-likes bridges)</label></div>';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Path between perfumes');   // U11
     document.body.appendChild(ov);
     /* Claude review P2 #17: closing the overlay retires the in-flight search */
     ov.addEventListener('click', e => { if(e.target === ov){ pathSeq++; dlgClose(ov); } });
@@ -3104,6 +3146,11 @@ let cmpSeq = 0;   // Claude review P2 #17: a stale compare fetch must not paint
 async function openCompare(){
   if(state.compare.length < 2) return;
   const myCmp = ++cmpSeq;
+  // U21: hash cmp= ids may not be in byId yet — resolve them instead of a silent no-op
+  for(const _id of state.compare.slice(0, 4)){
+    if(!byId[_id]) await new Promise(res => ensureById(_id, res, res));
+    if(myCmp !== cmpSeq) return;
+  }
   const Ps = state.compare.slice(0, 4).map(i => byId[i]).filter(Boolean);
   if(Ps.length < 2) return;
   const ids = Ps.map(p => p.id);
@@ -3149,24 +3196,26 @@ async function openCompare(){
     const myRec = cmpSeq;
     out.innerHTML = '<span style="color:var(--muted);font-size:12.5px">loading…</span>';
     try {
-      const rows = await fetch('/api/recommend?ids=' + ids.join(',')).then(r => r.json());
+      const rows = await jget('/api/recommend?ids=' + ids.join(','));
       if(myRec !== cmpSeq) return;   // Claude review P2 #17: compare was closed/replaced mid-fetch
       const sel = new Set(state.compare);
       const list = (rows || []).filter(r => !sel.has(r.id)).slice(0, 12);
       if(!list.length){ out.innerHTML = '<p style="color:var(--muted);font-size:12.5px">No candidates beyond your selection.</p>'; return; }
       out.innerHTML = list.map(r => {
         const withNames = (r.in || []).map(i => byId[i] ? (byId[i].brand + ' — ' + byId[i].name) : ('#' + i)).join(', ');
-        return `<div class="simrow" data-rid="${r.id}" title="shared with ${cEsc(withNames)}"><span>${cEsc(r.brand)} — ${cEsc(r.name)}${r.year ? ' · ' + r.year : ''}</span><span class="v" title="Wilson ${r.wilson}">★${r.rating} · ▲${r.up} ▼${r.down}</span></div>`;
+        return `<div class="simrow" data-rid="${r.id}" title="shared with ${cEsc(withNames)}" tabindex="0" role="button"><span>${cEsc(r.brand)} — ${cEsc(r.name)}${Number.isInteger(+r.year) ? ' · ' + (+r.year) : ''}</span><span class="v" title="Wilson ${Number.isFinite(+r.wilson) ? +r.wilson : ''}">★${Number.isFinite(+r.rating) ? +r.rating : '—'} · ▲${Number.isInteger(+r.up) ? +r.up : 0} ▼${Number.isInteger(+r.down) ? +r.down : 0}</span></div>`;
       }).join('');
       out.querySelectorAll('[data-rid]').forEach(el => {
-        el.onclick = () => { const oid = +el.dataset.rid; closeCompare(); selectPerfume(oid); centerOn(oid); };
+        const go = () => { const oid = +el.dataset.rid; closeCompare(); selectPerfume(oid); centerOn(oid); };
+        el.onclick = go;
+        el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } };   // U12: keyboard route into recommendations
       });
     } catch(err){ out.innerHTML = '<p style="color:var(--muted)">failed to load: ' + cEsc(String(err)) + '</p>'; }
   };
   drawAccordRadar(Ps);
   drawNotesVenn(Ps);
   try {
-    const lists = await Promise.all(ids.map(i => fetch('/api/neighbors?id=' + i).then(r => r.json())));
+    const lists = await Promise.all(ids.map(i => jget('/api/neighbors?id=' + i)));
     if(myCmp !== cmpSeq) return;   // Claude review P2 #17: compare was closed/replaced mid-fetch
     const selSet = new Set(ids);
     const meta = {};
@@ -3295,10 +3344,10 @@ function renderTable(){
   });
   tbody.innerHTML = vis.map(p =>
     `<tr data-id="${p.id}" class="${p.id===state.selected?'sel':''}">
-      <td>${cEsc(p.brand)}</td><td>${cEsc(p.name)}</td><td>${p.year||'—'}</td>
+      <td>${cEsc(p.brand)}</td><td>${cEsc(p.name)}</td><td>${Number.isInteger(+p.year) ? +p.year : '—'}</td>
       <td>${cEsc(GENDER_EN[p.gender]||p.gender)}</td>
       <td style="color:${dirVar(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</td>
-      <td>${p.rating||'—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
+      <td>${Number.isFinite(+p.rating) ? +p.rating : '—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
   tbody.querySelectorAll('tr').forEach(tr => {
     tr.tabIndex = 0;                                  // review-5: keyboard route into the list
     const act = () => {
@@ -3350,7 +3399,7 @@ function applyNoteFilter(){
   // contain commas); free text = substring tokens (q=)
   const qs = sel.length ? sel.map(n => 'notes=' + encodeURIComponent(n)).join('&')
                         : 'q=' + encodeURIComponent(q);
-  fetch('/api/note_filter?' + qs).then(r => r.json()).then(d => {
+  jget('/api/note_filter?' + qs).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
     const mask = new Uint8Array((d.maxId || 0) + 1);
     for(const id of d.ids) mask[id] = 1;
@@ -3423,7 +3472,7 @@ async function lookupFocus(q, pid){
     return;
   }
   try{
-    const d = await (await fetch('/api/lookup?q=' + encodeURIComponent(q))).json();
+    const d = await jget('/api/lookup?q=' + encodeURIComponent(q));
     if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0]); return; }
     /* review-7 #6: zero-match still gets the ngramDistance hint */
     if(d.didYouMean && d.didYouMean.length)
@@ -3456,7 +3505,7 @@ async function luckyPerfume(){
   if(btn.disabled) return;
   btn.disabled = true; const old = btn.textContent; btn.textContent = '⋯';
   try{
-    const d = await (await fetch('/api/random')).json();
+    const d = await jget('/api/random');
     if(d && d.node){
       // review-5: a pick outside the current filters/base stays visible as a
       // satellite — say so instead of letting it look like a ghost node
@@ -3677,7 +3726,7 @@ function toggleNotesAll(){
     return;
   }
   btn.textContent = 'loading…';
-  fetch('/api/notes?all=1').then(r => r.json()).then(list => {
+  jget('/api/notes?all=1').then(list => {
     notesAllList = list;
     /* review-3: 2592 chips pushed everything below the fold — cap at 60 */
     renderNoteChips(list.slice(0, 60));
@@ -3712,7 +3761,7 @@ function mapDynPayload(d){
 function loadDynRows(q, qs, total, done){
   state.dyn = null; state.dynCapped = false;
   if(!total || total > DYN_MAX){ done(); return; }
-  fetch('/api/note_perfumes?' + qs).then(r => r.json()).then(d => {
+  jget('/api/note_perfumes?' + qs).then(d => {
     if(state.noteQ !== q) return;                     // a newer query won the race
     const { perf, edges, jad } = mapDynPayload(d);
     state.dyn = { perf, edges, adj: jad };
@@ -3726,7 +3775,7 @@ function loadDynRows(q, qs, total, done){
 function famBadge(p){
   const f = DATA.fams && DATA.fams[p.id];
   if(!f) return '';
-  return `<span class="badge" id="detFam" style="border-color:var(--accent);color:var(--accent);cursor:pointer" title="Scent family — community of up-voted &quot;smells like&quot; links, ${f[1]} members. Click to show the family in the graph.">👪 ${cEsc(f[0])}</span>`;
+  return `<button type="button" class="badge" id="detFam" style="border-color:var(--accent);color:var(--accent);cursor:pointer" title="Scent family — community of up-voted &quot;smells like&quot; links, ${f[1]} members. Click to show the family in the graph.">👪 ${cEsc(f[0])}</button>`;
 }
 function syncFamilyUi(){
   const b = document.getElementById('famClearBtn');
@@ -3769,6 +3818,7 @@ function clearFamily(){
 }
 function buildFamOv(){
   const ov = document.createElement('div'); ov.id = 'famOverlay';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Scent families');   // U11
   ov.innerHTML = `<div id="famBox">
     <div class="famHead"><h2>👪 Scent families</h2><button type="button" id="famClose" style="margin-left:auto">✕ close</button></div>
     <div class="famSub" id="famSub" style="margin-bottom:8px">communities of up-voted &quot;smells like&quot; links, named after the most-voted member</div>
@@ -3806,7 +3856,7 @@ function buildNoteChips(){
     if(el) el.innerHTML = '<span style="color:var(--muted);font-size:12px">note filters need the live server</span>';
     return;
   }
-  fetch('/api/notes').then(r => r.json()).then(list => {
+  jget('/api/notes').then(list => {
     if(!Array.isArray(list) || !list.length) return;
     notesTopList = list;
     renderNoteChips(list.slice(0, 12));
@@ -3978,6 +4028,9 @@ function setView(v){
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
   document.getElementById('tabCloud').classList.toggle('on', v==='cloud');
   document.getElementById('tabTable').classList.toggle('on', v==='table');
+  document.getElementById('tabGraph').setAttribute('aria-pressed', v==='graph' ? 'true' : 'false');   // U25
+  document.getElementById('tabCloud').setAttribute('aria-pressed', v==='cloud' ? 'true' : 'false');
+  document.getElementById('tabTable').setAttribute('aria-pressed', v==='table' ? 'true' : 'false');
   // feature #15: the layout selector only makes sense in cloud view
   { const cls = document.getElementById('cloudLayoutSel'); if(cls) cls.style.display = v==='cloud' ? '' : 'none'; }
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
@@ -3995,6 +4048,9 @@ function setView(v){
   clearTimeout(hintEl._fade);
   hintEl._fade = setTimeout(() => { hintEl.style.opacity = '0'; }, 8000);
   buildSidebar();
+  syncSpaceLock();   // U14: setView above resets minVWrap display — re-apply the dyn-space lock
+  const _cr = document.getElementById('cloudRetry');
+  if(_cr && v !== 'cloud') _cr.style.display = 'none';   // U13: retry is cloud-only
   if(v==='cloud'){
     ensureCloud(() => {
       if(state.view!=='cloud') return;
@@ -4006,8 +4062,11 @@ function setView(v){
     });
   } else if(v==='graph'){
     if(_graphDirty) applyFilters();   // P1#1: rebuild the stale/never-built graph (fixes the empty canvas after Cloud)
+    buildLegend(visiblePerfumes());   // U13: Cloud's legend/stats must not survive into the graph view
+    updateStats(visiblePerfumes(), edges);
     if(_viewCam.graph) setCam(_viewCam.graph.x, _viewCam.graph.y, _viewCam.graph.k, true);
     else { target.x = transform.x; target.y = transform.y; target.k = transform.k; draw(); }
+    pokeDrift();   // U19: resume the idle-breathing loop when returning to the graph
   } else {
     renderTable();
   }
@@ -4043,8 +4102,11 @@ function applyTheme(t, save){
 }
 document.getElementById('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-document.getElementById('menuBtn').onclick = () =>
-  document.getElementById('sidebar').classList.toggle('open');
+document.getElementById('menuBtn').onclick = () => {
+  const _sb = document.getElementById('sidebar');
+  _sb.classList.toggle('open');
+  document.getElementById('menuBtn').setAttribute('aria-expanded', _sb.classList.contains('open') ? 'true' : 'false');   // U25
+};
 
 /* ---------- URL state (review #1) ----------
    Filters + selection live in the hash (#/?q=…&sel=…) so any view is shareable.
@@ -4111,7 +4173,7 @@ function writeHashNow(){
 function readGraphHash(){
   // review-7: #/p/<id> (contract C1) was rewritten to #/? by the 600 ms hash
   // poll — accept it as an alias for sel= and normalise the URL
-  const mp = location.hash.match(/^#\/p\/(\d+)$/);
+  const mp = location.hash.match(/^#\/p\/(\d+)\/?$/);   // U22: tolerate a trailing slash
   if(mp){
     try{ history.replaceState(null, '', '#/?sel=' + mp[1]); }
     catch(e){ /* fall through — the match below still fails cleanly */ }
@@ -4130,6 +4192,7 @@ function readGraphHash(){
     state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
+    state.sortKey = 'votes'; state.sortDir = -1;   // U22: sparse hashes must reset sort too
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
     lensOn = false; lensData = null; _hashLens = 0;
     const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
@@ -4140,7 +4203,7 @@ function readGraphHash(){
     // review-7: the sort rides in the URL like everything else
     if(p.has('sort')){
       const sm = get('sort').match(/^([a-z]+)([+-])$/);
-      if(sm){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }
+      if(sm && COLS.some(c => c[0] === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
     }
     if(p.has('q')){
       state.q = get('q').toLowerCase().slice(0, 60);
@@ -4213,6 +4276,7 @@ function applyGraphHashToUI(){
     state.hoodHl = computeHoodHL(state.selected, hoodHops);
     const hb = document.getElementById('detHops');
     if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
+    updateLensVis();   // U15: a hops-only hash link must not leave the Lens button hidden
     draw();
   }
   if(_hashLens && state.hoodHl){                 // review-3 feature 6: restore the lens from the link
@@ -4267,7 +4331,7 @@ function applyPendingCam(){
   const pop = document.getElementById('viewsPop');
   const btn = document.getElementById('savedViewsBtn');
   if(!pop || !btn) return;
-  const read = () => { try{ return JSON.parse(localStorage.getItem(KEY) || '[]'); }catch(e){ return []; } };
+  const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };   // U25: non-array storage must not throw in paint()
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
   // review-9 P2-31: textContent serialization leaves double quotes raw — a
   // saved-view label with a quote could break out of its title attribute

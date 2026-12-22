@@ -195,7 +195,7 @@ svg text{fill:var(--muted);font-size:11px}
       var step = [1, 2, 2.5, 5, 10, 15, 20, 25, 50].filter(function(v){ return v >= rawStep; })[0] || 100;
       var top = step * 4;
       var bw = (W - pad * 2) / ds.length;
-      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img">';
+      var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="Share of launches per decade">';
       for(var g = 0; g <= 4; g++){
         var gy = H - 24 - (H - 44) * (g * step) / top;
         svg += '<line x1="' + pad + '" y1="' + gy.toFixed(1) + '" x2="' + (W - pad) +
@@ -229,7 +229,7 @@ svg text{fill:var(--muted);font-size:11px}
   });
 
   fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
-    return resp.json().then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });
+    return resp.json().catch(function(){ return {}; }).then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });   // U50: non-JSON error bodies must not read as "Network error"
   }).then(function(r){
     if(!r.ok){
       fail(r.d && r.d.error ? r.d.error : 'HTTP ' + r.status);

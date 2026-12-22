@@ -79,8 +79,9 @@ min-width:32px;min-height:32px;font-size:16px;line-height:1;padding:0 6px;border
   /* review-7: the rating showed twice on phone cards — the name line already
      carries "brand · rating" */
   #wlTable td:nth-child(3){display:none}
-  #wlTable td:nth-child(4)::before{content:"My stars: ";color:var(--muted)}
-  #wlTable td:nth-child(5)::before{content:"Status: ";color:var(--muted)}
+  #wlTable td:nth-child(4)::before{content:"Trend: ";color:var(--muted)}
+  #wlTable td:nth-child(5)::before{content:"My stars: ";color:var(--muted)}
+  #wlTable td:nth-child(6)::before{content:"Status: ";color:var(--muted)}
   #wlTable td:last-child{margin-top:8px}
   #wlTable td:last-child .rm{width:100%;padding:8px;font-size:13px}
 }
@@ -250,11 +251,17 @@ padding:2px 8px;cursor:pointer;font-size:12px}
      could carry markup that persists in localStorage and executes on render */
   function safeYear(v){ var y = parseInt(v, 10); return (y >= 1700 && y <= 2200) ? y : null; }   // review-9 P2-12: import pipeline floor is 1700 (catalog has e.g. 4711 / 1792)
   /* Claude review P2 #24: valid JSON that is not an array — treat as empty */
-  function load(){ try{ var v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+  function load(){ try{ var v = JSON.parse(localStorage.getItem(KEY) || '[]'); if(!Array.isArray(v)) return [];
+    return v.filter(function(x){ return x && Number.isInteger(+x.id) && +x.id > 0; }).map(function(x){
+      x.id = +x.id;
+      x.stars = Math.max(0, Math.min(5, Math.round(+x.stars) || 0));   // U54: clamp stars
+      if(typeof x.brand !== 'string') x.brand = '';
+      if(typeof x.name !== 'string') x.name = '';
+      return x; }); }catch(e){ return []; } }
   // review-9 P2-30: noRev keeps background metadata refreshes from bumping
   // _shelfRev — that revision owns the feed/for-you builds, and invalidating an
   // in-flight build without restarting it left the card stuck on "loading…"
-  function save(list, noRev){ if(!noRev) _shelfRev++; try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){} }
+  function save(list, noRev){ if(!noRev) _shelfRev++; try{ localStorage.setItem(KEY, JSON.stringify(list)); return true; }catch(e){ var m = $('addMsg'); if(m) m.textContent = 'storage is full — the change was not saved'; return false; } }   // U62
   /* review-8 P1: shelf revision + feed generations — both feed cards must be
      built from ONE shelf revision, and superseded responses must be dropped */
   var _shelfRev = 0, _fyGen = 0, _smGen = 0, _smOut = [];
@@ -345,51 +352,59 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     renderWearLog(list);
   }
 
+  var _exGen = 0;
   function renderShelfExtras(list){
+    var gen = ++_exGen;   // U59: superseded responses must not paint over a newer shelf
     var cards = ['dnaCard', 'gapsCard', 'layerCard', 'discCard'];
     if(!list.length){ cards.forEach(function(id){ $(id).style.display = 'none'; }); return; }
-    var ids = list.map(function(it){ return it.id; }).join(',');
-    var stars = list.filter(function(it){ return it.stars; }).map(function(it){ return it.id + ':' + it.stars; }).join(',');
+    var idsAll = list.map(function(it){ return it.id; });
+    var ids = idsAll.slice(0, 200);   // U58: server cap is 200 — say so instead of silently truncating
+    var trunc = idsAll.length > 200 ? '<div style="color:var(--muted);font-size:12px">computed from the first 200 items</div>' : '';
+    var starIds = idsAll.slice(0, 200);
+    var stars = list.filter(function(it){ return it.stars && starIds.indexOf(it.id) >= 0; })
+      .map(function(it){ return it.id + ':' + it.stars; }).join(',');
     cards.forEach(function(id){ $(id).style.display = 'block'; });
-    fetch('/api/shelf_dna?ids=' + encodeURIComponent(ids) + (stars ? '&stars=' + encodeURIComponent(stars) : ''))
-      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-        if(!d) return;
-        $('dnaBody').innerHTML =
-          '<div style="margin-bottom:6px"><b>Top notes</b> ' + (d.top_notes || []).map(function(n){ return '<span class="wchip">' + esc(n.note) + ' · ' + n.weight + '</span>'; }).join(' ') + '</div>' +
-          '<div style="margin-bottom:6px"><b>Accords</b> ' + (d.top_accords || []).map(function(a){ return '<span class="wchip">' + esc(a.accord) + ' · ' + a.weight + '</span>'; }).join(' ') + '</div>' +
-          '<div style="color:var(--muted);font-size:12.5px">decades: ' + Object.keys(d.decades || {}).map(function(k){ return k + ' ×' + d.decades[k]; }).join(' · ') +
-          (d.low_notes && d.low_notes.length ? ' · you rate ≤2★: ' + d.low_notes.slice(0, 6).map(esc).join(', ') : '') + '</div>';
-      }).catch(function(){});
-    fetch('/api/shelf_gaps?ids=' + encodeURIComponent(ids))
-      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-        if(!d) return;
-        $('gapsBody').innerHTML =
-          '<div style="margin-bottom:6px">' + (d.checklist || []).map(function(c){ return '<span class="wchip" style="' + (c.have ? '' : 'opacity:.55') + '">' + (c.have ? '✓ ' : '○ ') + esc(c.note) + '</span>'; }).join(' ') + '</div>' +
-          '<div style="font-size:12.5px;color:var(--muted)">missing families: ' + (d.families_missing || []).map(esc).join(', ') + '</div>' +
-          Object.keys(d.suggestions || {}).map(function(f){
-            return '<div style="margin-top:8px"><b>' + esc(f) + '</b> — ' + d.suggestions[f].map(function(s){
-              return '<a href="/search#/p/' + s.id + '">' + esc(s.brand) + ' — ' + esc(s.name) + '</a> ★' + (+s.rating).toFixed(2);
-            }).join(' · ') + '</div>';
-          }).join('');
-      }).catch(function(){});
-    fetch('/api/shelf_layer?ids=' + encodeURIComponent(ids))
-      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-        if(!d) return;
-        $('layerBody').innerHTML = (d.pairs || []).map(function(p){
-          return '<div style="padding:3px 0;font-size:13px"><a href="/search#/p/' + p.a.id + '">' + esc(p.a.name) + '</a> + <a href="/search#/p/' + p.b.id + '">' + esc(p.b.name) + '</a> <span style="color:var(--muted)">(' + esc(p.hint) + ')</span></div>';
-        }).join('') || '<span style="color:var(--muted)">no complementary pairs yet</span>';
-      }).catch(function(){});
-    fetch('/api/discovery_set?ids=' + encodeURIComponent(ids))
-      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-        if(!d) return;
-        $('discBody').innerHTML = (d.picks || []).map(function(p){
-          return '<span class="wchip"><a href="/search#/p/' + p.id + '">' + esc(p.brand) + ' — ' + esc(p.name) + '</a> ★' + (+p.rating).toFixed(2) + '</span>';
-        }).join(' ');
-      }).catch(function(){});
+    ['dnaBody', 'gapsBody', 'layerBody', 'discBody'].forEach(function(b){ $(b).innerHTML = '<span style="color:var(--muted);font-size:12.5px">loading…</span>'; });
+    function fetchCard(url, bodyId, render){
+      fetch(url).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+        if(gen !== _exGen) return;
+        if(!d){ $(bodyId).innerHTML = '<span style="color:var(--muted);font-size:12.5px">failed to load — reload to retry</span>'; return; }
+        $(bodyId).innerHTML = render(d);
+      }).catch(function(){
+        if(gen === _exGen) $(bodyId).innerHTML = '<span style="color:var(--muted);font-size:12.5px">failed to load — reload to retry</span>';
+      });
+    }
+    fetchCard('/api/shelf_dna?ids=' + encodeURIComponent(ids.join(',')) + (stars ? '&stars=' + encodeURIComponent(stars) : ''), 'dnaBody', function(d){
+      return trunc +
+        '<div style="margin-bottom:6px"><b>Top notes</b> ' + (d.top_notes || []).map(function(n){ return '<span class="wchip">' + esc(n.note) + ' · ' + n.weight + '</span>'; }).join(' ') + '</div>' +
+        '<div style="margin-bottom:6px"><b>Accords</b> ' + (d.top_accords || []).map(function(a){ return '<span class="wchip">' + esc(a.accord) + ' · ' + a.weight + '</span>'; }).join(' ') + '</div>' +
+        '<div style="color:var(--muted);font-size:12.5px">decades: ' + Object.keys(d.decades || {}).map(function(k){ return k + ' ×' + d.decades[k]; }).join(' · ') +
+        (d.low_notes && d.low_notes.length ? ' · you rate ≤2★: ' + d.low_notes.slice(0, 6).map(esc).join(', ') : '') + '</div>';
+    });
+    fetchCard('/api/shelf_gaps?ids=' + encodeURIComponent(ids.join(',')), 'gapsBody', function(d){
+      return trunc +
+        '<div style="margin-bottom:6px">' + (d.checklist || []).map(function(c){ return '<span class="wchip" style="' + (c.have ? '' : 'opacity:.55') + '">' + (c.have ? '✓ ' : '○ ') + esc(c.note) + '</span>'; }).join(' ') + '</div>' +
+        '<div style="font-size:12.5px;color:var(--muted)">missing families: ' + (d.families_missing || []).map(esc).join(', ') + '</div>' +
+        Object.keys(d.suggestions || {}).map(function(f){
+          return '<div style="margin-top:8px"><b>' + esc(f) + '</b> — ' + d.suggestions[f].map(function(s){
+            return '<a href="/search#/p/' + s.id + '">' + esc(s.brand) + ' — ' + esc(s.name) + '</a> ★' + (+s.rating).toFixed(2);
+          }).join(' · ') + '</div>';
+        }).join('');
+    });
+    fetchCard('/api/shelf_layer?ids=' + encodeURIComponent(ids.join(',')), 'layerBody', function(d){
+      return trunc + ((d.pairs || []).map(function(p){
+        return '<div style="padding:3px 0;font-size:13px"><a href="/search#/p/' + p.a.id + '">' + esc(p.a.name) + '</a> + <a href="/search#/p/' + p.b.id + '">' + esc(p.b.name) + '</a> <span style="color:var(--muted)">(' + esc(p.hint) + ')</span></div>';
+      }).join('') || '<span style="color:var(--muted)">no complementary pairs yet</span>');
+    });
+    fetchCard('/api/discovery_set?ids=' + encodeURIComponent(ids.join(',')), 'discBody', function(d){
+      return trunc + ((d.picks || []).map(function(p){
+        return '<span class="wchip"><a href="/search#/p/' + p.id + '">' + esc(p.brand) + ' — ' + esc(p.name) + '</a> ★' + (+p.rating).toFixed(2) + '</span>';
+      }).join(' ') || '<span style="color:var(--muted)">no picks yet</span>');
+    });
   }
 
   var WKEY = 'pgWearLog';
-  function wLoad(){ try{ return JSON.parse(localStorage.getItem(WKEY) || '{}'); }catch(e){ return {}; } }
+  function wLoad(){ try{ var v = JSON.parse(localStorage.getItem(WKEY) || '{}'); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }catch(e){ return {}; } }   // U61
   function wSave(v){ try{ localStorage.setItem(WKEY, JSON.stringify(v)); }catch(e){} }
   function renderWearLog(list){
     var card = $('wearLogCard');
@@ -402,38 +417,46 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0;flex-wrap:wrap">' +
         '<span style="flex:1;min-width:160px"><a href="/search#/p/' + it.id + '">' + esc(it.name) + '</a> ' +
         '<span style="color:var(--muted);font-size:12px">' + (w.wears || 0) + ' wears' + (w.last ? ' · last ' + esc(w.last) : '') + cpw + '</span></span>' +
-        '<button type="button" class="pickbtn" data-wear="' + it.id + '">+ wear</button>' +
-        '<label style="font-size:12px;color:var(--muted)">ml left <input type="number" min="0" step="1" value="' + (w.ml || '') + '" data-wml="' + it.id + '" style="width:56px"></label>' +
-        '<label style="font-size:12px;color:var(--muted)">price <input type="number" min="0" step="1" value="' + (w.cost || '') + '" data-wcost="' + it.id + '" style="width:56px"></label></div>';
+        '<button type="button" class="pickbtn" data-wear="' + it.id + '" aria-label="Log a wear of ' + esc(it.name) + '">+ wear</button>' +
+        '<label style="font-size:12px;color:var(--muted)">ml left <input type="number" min="0" step="1" value="' + (w.ml || '') + '" data-wml="' + it.id + '" aria-label="Milliliters left, ' + esc(it.name) + '" style="width:56px"></label>' +
+        '<label style="font-size:12px;color:var(--muted)">price <input type="number" min="0" step="1" value="' + (w.cost || '') + '" data-wcost="' + it.id + '" aria-label="Price, ' + esc(it.name) + '" style="width:56px"></label></div>';
     }).join('');
     $('wearLogBody').querySelectorAll('[data-wear]').forEach(function(b){
       b.addEventListener('click', function(){
         var log = wLoad(), id = b.dataset.wear;
-        log[id] = log[id] || {}; log[id].wears = (log[id].wears || 0) + 1;
-        log[id].last = new Date().toISOString().slice(0, 10); wSave(log); renderWearLog(load());
+        log[id] = log[id] || {}; log[id].wears = Math.max(0, (log[id].wears || 0) + 1);
+        var _d = new Date(); log[id].last = _d.getFullYear() + '-' + String(_d.getMonth() + 1).padStart(2, '0') + '-' + String(_d.getDate()).padStart(2, '0'); wSave(log); renderWearLog(load());   // U61: local date, not UTC
       });
     });
     $('wearLogBody').querySelectorAll('[data-wml]').forEach(function(inp){
-      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wml] = log[inp.dataset.wml] || {}; log[inp.dataset.wml].ml = +inp.value || 0; wSave(log); });
+      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wml] = log[inp.dataset.wml] || {}; log[inp.dataset.wml].ml = Math.max(0, +inp.value || 0); wSave(log); });   // U61: no negatives
     });
     $('wearLogBody').querySelectorAll('[data-wcost]').forEach(function(inp){
-      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wcost] = log[inp.dataset.wcost] || {}; log[inp.dataset.wcost].cost = +inp.value || 0; wSave(log); renderWearLog(load()); });
+      inp.addEventListener('change', function(){ var log = wLoad(); log[inp.dataset.wcost] = log[inp.dataset.wcost] || {}; log[inp.dataset.wcost].cost = Math.max(0, +inp.value || 0); wSave(log); });   // U61: save in place, no re-render focus loss
     });
   }
 
   /* feature #12: snapshot-history sparklines per row — one batched fetch for
      the whole shelf; the compact renderer (pgSparkMini) shows the rating
      trend only, a single snapshot degrades to a dot, no history to a dash. */
+  var _sparkGen = 0;
   function fillSparks(list){
     if(!list.length) return;
-    var ids = list.map(function(it){ return it.id; }).join(',');
-    fetch('/api/history?ids=' + ids).then(function(r){ return r.ok ? r.json() : null; }).then(function(h){
-      if(!h) return;
+    var gen = ++_sparkGen;   // U58/U59: a slow older response must not overwrite newer sparklines
+    var chunks = [];
+    for(var i = 0; i < list.length; i += 50) chunks.push(list.slice(i, i + 50));   // U58: server caps history at 50 ids
+    Promise.all(chunks.map(function(c){
+      return fetch('/api/history?ids=' + c.map(function(it){ return it.id; }).join(','))
+        .then(function(r){ return r.ok ? r.json() : {}; }).catch(function(){ return {}; });
+    })).then(function(parts){
+      if(gen !== _sparkGen) return;
+      var h = {};
+      parts.forEach(function(p){ Object.assign(h, p); });
       document.querySelectorAll('[data-spark]').forEach(function(td){
         var hist = h[td.getAttribute('data-spark')] || [];
         td.innerHTML = pgSparkMini(hist);
       });
-    }).catch(function(){ /* leave the dashes — trends are decorative */ });
+    });
   }
 
   function renderWants(list){
@@ -453,6 +476,8 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function bLoad(){
     try{
       var s = JSON.parse(localStorage.getItem(BKEY) || 'null');
+      if(!s || !Array.isArray(s.ids) || !s.ids.every(function(id){ return Number.isInteger(+id) && +id > 0; })) return null;   // U63: malformed stored session must not brick render()
+      if(!s.impressions || typeof s.impressions !== 'object' || Array.isArray(s.impressions)) s.impressions = {};
       // review-9 P1-2: legacy sessions keyed impressions by positional letter
       // (A/B/C…); removing a sample shifted the letters and reassigned the
       // wrong impressions. Migrate letter keys onto the stable perfume ids.
@@ -517,7 +542,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     var t = ev.target;
     if(t.id === 'blindGo') blindStart();
     else if(t.id === 'blindReveal'){ var s = bLoad(); if(s){ s.revealed = true; bSave(s); } renderBlind(); }
-    else if(t.id === 'blindEnd') bClear();
+    else if(t.id === 'blindEnd'){ if(window.confirm('End the blind session? Impressions will be discarded.')) bClear(); }   // U63
   });
   $('blindBody').addEventListener('input', function(ev){
     var c = ev.target.getAttribute && ev.target.getAttribute('data-imp');
@@ -536,7 +561,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     var out = [], done = 0;
     var perItem = [];
     items.forEach(function(it){
-      fetch('/api/perfume?id=' + it.id).then(function(r){ return r.json(); }).then(function(d){
+      fetch('/api/perfume?id=' + it.id).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(d){   // U63
         var rows = (d.dupes || []).concat((d.reminds || []).slice(0, 4));
         /* review-7: strongest community evidence first — low-vote dupes used
            to head the chips */
@@ -581,14 +606,16 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function mutate(id, fn, kind){
     var list = load(), hit = false, it0 = null;
     list.forEach(function(it){ if(it.id === id){ fn(it); hit = true; it0 = it; } });
-    if(hit) save(list);
+    if(hit && !save(list)) return;
     if(kind === 'stars' && it0){
       syncWidgets('.stars[data-id="' + id + '"]', it0.stars || 0);   // review-9 P2-16
       buildForYou(load());   /* review-8 P1: seeds include Have/≥4★ — recompute */
+      buildFeed(load());     /* U55: the feed build bails on the rev bump — restart it */
     }else if(kind === 'status' && it0){
       syncWidgets('.stbox[data-id="' + id + '"]', itemStatus(it0));   // review-9 P2-16
       renderWants(list);
       buildForYou(load());   /* review-8 P1: Have eligibility changed */
+      buildFeed(load());     /* U55: same rev bump — restart the feed */
     }else{
       render();
     }
@@ -647,6 +674,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         save(lst);
         t.parentElement.remove();
         render();
+        buildForYou(load()); buildDiff(load());   // U60: keep every card fresh, not just the table
       }
       return; }
   });
@@ -732,7 +760,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       $('addMsg').textContent = n[1] + ' ' + n[2] + ' is already on the list'; return;
     }
     list.unshift({id: n[0], brand: n[1], name: n[2], year: n[3], rating: n[13],
-                  stars: 0, want: false, status: null, added: Date.now()});
+                  stars: 0, want: false, status: '', added: Date.now()});   // U60: explicit '' like addb
     save(list);
     $('addQ').value = '';
     $('addPick').innerHTML = '';
@@ -760,14 +788,14 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       var idN = +x.id;   /* review-7: string ids ("10131") from JSON exports
                              used to stay strings — Remove/stars then never
                              matched the numeric ids the handlers parse */
-      if(!(idN > 0) || ids[idN]) return;
+      if(!Number.isInteger(idN) || idN <= 0 || idN >= 1e7 || ids[idN]) return;   // U62: reject floats, Infinity, absurd ids
       ids[idN] = 1; added++;
       var it = {id: idN, brand: x.brand || '', name: x.name || '', year: safeYear(x.year),
-                rating: x.rating != null ? x.rating : null, stars: x.stars || 0,
+                rating: (x.rating != null && isFinite(+x.rating)) ? +x.rating : null, stars: Math.max(0, Math.min(5, Math.round(+x.stars) || 0)),   // U62: clamp imported stars/ratings
                 want: !!x.want, status: (x.status != null ? x.status : null),
                 added: x.added || Date.now()};
       if(meta && meta[idN]){
-        it.stars = meta[idN][0] || 0;
+        it.stars = Math.max(0, Math.min(5, Math.round(+meta[idN][0]) || 0));   // U62: clamp meta stars too
         /* review-8 P1: '' in meta means "status explicitly cleared" — the
            old || null turned it back into "derive from stars" and relit Have */
         it.status = (meta[idN][1] != null ? meta[idN][1] : null);
@@ -792,6 +820,36 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         $('addMsg').appendChild(b);
       }
       buildForYou(load()); buildDiff(load());
+    }
+    /* review-8: 'missing' = the catalog answered (id listed in the batch's
+       missing set); anything else (network throw, 5xx) is 'failed' and stays
+       retryable. Feature #3: one batched PK lookup for the whole set instead
+       of a dossier fetch per item. */
+    function catalogCheck(items, resolve){
+      if(!items.length) return Promise.resolve();
+      var chunks = [];
+      for(var i = 0; i < items.length; i += 1000) chunks.push(items.slice(i, i + 1000));   // U58: perfume_batch caps at 1000 ids
+      return Promise.all(chunks.map(function(chunk){
+        return fetch('/api/perfume_batch?ids=' + encodeURIComponent(chunk.map(function(x){ return x.id; }).join(',')))
+          .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+      })).then(function(resps){
+        var got = {}, miss = {};
+        resps.forEach(function(d){
+          Object.assign(got, d.items || {});
+          (d.missing || []).forEach(function(id){ miss[id] = 1; });
+        });
+        items.forEach(function(it){
+          var p = got[it.id];
+          if(p){
+            list.forEach(function(x){ if(x.id === it.id){
+              x.brand = p.brand || x.brand; x.name = p.name || x.name;
+              x.year = x.year || p.year || null;
+              if(x.rating == null && p.rating != null) x.rating = p.rating; } });
+            resolve(it, 'ok');
+          } else if(miss[it.id]) resolve(it, 'missing');
+          else resolve(it, 'failed');
+        });
+      }).catch(function(){ items.forEach(function(it){ resolve(it, 'failed'); }); });
     }
     /* review-8: 'missing' = the catalog answered (id listed in the batch's
        missing set); anything else (network throw, 5xx) is 'failed' and stays
@@ -880,16 +938,17 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'perfume-graph-watchlist.json';
     document.body.appendChild(a); a.click();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);   // U62: 0ms revoke can cancel the download
   };
   $('wlImport').onclick = function(){ $('wlFile').click(); };
   $('wlFile').onchange = function(){
     var f = this.files && this.files[0]; this.value = '';
     if(!f) return;
+    if(f.size > 5 * 1024 * 1024){ $('addMsg').textContent = 'import failed: file too large (5 MB limit)'; return; }   // U62
     f.text().then(function(t){
       var arr = JSON.parse(t);
       if(!Array.isArray(arr)) throw new Error('not a list');
-      mergeItems(arr, 'imported');
+      mergeItems(arr.slice(0, 500), 'imported');   // U62: cap items like share links
     }).catch(function(e){ $('addMsg').textContent = 'import failed: ' + e.message; });
   };
   $('wlShare').onclick = function(){ shareLink(true); };
@@ -982,15 +1041,13 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   /* review-3 feature 1: shelf vs the two most recent catalogue snapshots —
      hidden until a second snapshot exists (the endpoint reports ready=false) */
   function buildDiff(list){
-    fetch('/api/snapshot_diff').then(function(r){ return r.json(); }).then(function(d){
-      /* Claude review P2 #22: an emptied shelf must HIDE the card — the old
-         early return left the last diff on screen forever */
-      if(!list.length){ $('diffCard').style.display = 'none'; return; }
+    if(!list.length){ $('diffCard').style.display = 'none'; return; }   // U57: emptied shelf hides the card before any fetch
+    fetch('/api/snapshot_diff?ids=' + encodeURIComponent(list.map(function(it){ return it.id; }).join(','))).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(d){
       if(!d) return;
       if(!d.ready){
         /* review-4 #7: say WHY the diff is empty instead of hiding the card */
         $('diffCard').style.display = 'block';
-        $('diffHint').textContent = 'Needs a second snapshot — the diff compares two scrape dates and only one exists so far. It fills in automatically once a new snapshot is captured.';
+        $('diffHint').textContent = d.reason || 'Needs a second snapshot — the diff compares two scrape dates and only one exists so far.';
         $('diffChips').innerHTML = '';
         return;
       }
@@ -1005,7 +1062,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         return '<span class="wchip"><a href="' + detailUrl(h.p.id) + '">' + esc(h.p.brand) + ' ' +
                esc(h.p.name) + '</a><span style="color:var(--muted);font-size:11px">' + esc(h.what) + '</span></span>';
       }).join('') : '<span class="hint">nothing changed on your shelf since ' + d.b + '</span>';
-    }).catch(function(){});
+    }).catch(function(){ $('diffCard').style.display = 'block'; $('diffHint').textContent = 'snapshot diff unavailable'; });   // U57: never a silent dead card
   }
 
   /* review-3 feature 1: a #ids= share link merges into this browser, once */
@@ -1019,6 +1076,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     if(_m){
       var _ids = _m[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
       var _metaI = metaFromHash();
+      if(!window.confirm('Merge ' + _ids.length + ' item(s) from this share link into your shelf?')){ history.replaceState(null, '', location.pathname + location.search); return; }   // U62: no silent merge
       history.replaceState(null, '', location.pathname + location.search);
       mergeItems(_ids.map(function(id){ return {id: +id}; }), 'imported', _metaI);
     }
@@ -1032,6 +1090,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       if(!_m2) return;
       var _ids2 = _m2[1].split(',').filter(function(x){ return +x > 0; }).slice(0, 500);
       var _meta2 = metaFromHash();
+      if(!window.confirm('Merge ' + _ids2.length + ' item(s) from this share link into your shelf?')){ history.replaceState(null, '', location.pathname + location.search); return; }   // U62
       history.replaceState(null, '', location.pathname + location.search);
       mergeItems(_ids2.map(function(id){ return {id: +id}; }), 'imported', _meta2);
     }catch(e){}

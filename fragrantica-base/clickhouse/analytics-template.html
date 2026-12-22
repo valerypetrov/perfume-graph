@@ -180,11 +180,13 @@ function applyTheme(t, save){
   if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} }
 }
 let DATA = null;
-const searchUrl = p => p.id ? '/search#/p/' + p.id : '/search?q=' + encodeURIComponent((p.brand + ' ' + p.name).trim());
+const searchUrl = p => p.id ? '/search#/p/' + p.id : '/search#/?q=' + encodeURIComponent((p.brand + ' ' + p.name).trim());
 const gb = v => v == null ? '' : '<span class="badge gold">⭐ ' + Number(v).toFixed(2) + '</span>';
 
 function renderDirs(){
-  const rows = DATA.directions, max = Math.max(...rows.map(d => d.n));
+  const rows = DATA.directions;
+  if(!rows.length){ $('dirChart').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
+  const max = Math.max(1, ...rows.map(d => d.n));
   let s = '';
   rows.forEach(d => {
     const en = DIR_EN[d.dir] || d.dir, col = 'var(' + (DIR_VAR[en] || '--accent') + ')';
@@ -200,7 +202,7 @@ function renderTrends(){
   /* review-7: fixed W=580 shrank to unreadable labels on phones — size from
      the container like Timeline does */
   const decs = DATA.launch_trends, W = Math.max(240, $('trendChart').clientWidth || 580), H = 210, PAD = 50;
-  const max = Math.max(...decs.map(d => d.n));
+  const max = Math.max(1, ...decs.map(d => d.n));   // U45: empty decades must not produce NaN widths
   const bw = (W - PAD * 2) / decs.length;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   // gridlines at nice round values, positioned on the sqrt scale (same pattern as timeline)
@@ -216,7 +218,7 @@ function renderTrends(){
     const x = PAD + i * bw + bw * 0.18, w = bw * 0.64;
     // sqrt scale (mirrors timeline): pre-2000 decades stay readable next to 60,584
     const tot = Math.max(2, (H - 56) * Math.sqrt(d.n / max));
-    const hf = tot * d.f / d.n, hm = tot * d.m / d.n, hu = tot - hf - hm;
+    const dn = Math.max(1, d.n), hf = tot * d.f / dn, hm = tot * d.m / dn, hu = tot - hf - hm;   // U45: zero-launch decade
     let y = H - 26;
     const lab = `${d.d}s · ${fmt(d.n)} launches — female ${fmt(d.f)} · male ${fmt(d.m)} · unisex ${fmt(d.u)}`;
     const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${lab}</title></rect>`; };
@@ -251,7 +253,9 @@ function renderTrends(){
 }
 
 function renderWanted(){
-  const rows = DATA.most_wanted, max = Math.max(...rows.map(r => r.want));
+  const rows = DATA.most_wanted;
+  if(!rows.length){ $('wantList').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
+  const max = Math.max(1, ...rows.map(r => r.want));
   let s = '';
   rows.forEach((r, i) => {
     const pct = (r.want / max * 100).toFixed(1);
@@ -268,7 +272,9 @@ function renderWanted(){
 // feature #2 (Claude review): the same ratio as sort=trending — recent
 // activity over overall size surfaces what's hot NOW, not the big catalog
 function renderTrendingNow(){
-  const rows = DATA.trending_now, max = Math.max(...rows.map(r => r.recent));
+  const rows = DATA.trending_now;
+  if(!rows.length){ $('trendNowList').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
+  const max = Math.max(1, ...rows.map(r => r.recent));
   let s = '';
   rows.forEach((r, i) => {
     const pct = (r.recent / max * 100).toFixed(1);
@@ -294,6 +300,7 @@ function fiveFlag(r){
 
 function renderBeasts(){
   const rows = DATA.beast_modes;
+  if(!rows.length){ $('beastList').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
   let s = '';
   rows.forEach((r, i) => {
     s += `<a class="row" href="${esc(searchUrl(r))}">` +
@@ -308,6 +315,7 @@ function renderBeasts(){
 
 function renderGems(){
   const rows = DATA.hidden_gems;
+  if(!rows.length){ $('gemList').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
   let s = '';
   rows.forEach((r, i) => {
     s += `<a class="row" href="${esc(searchUrl(r))}">` +
@@ -321,7 +329,9 @@ function renderGems(){
 }
 
 function renderNoses(){
-  const rows = DATA.top_perfumers, max = Math.max(...rows.map(r => r.n));
+  const rows = DATA.top_perfumers;
+  if(!rows.length){ $('noseList').innerHTML = '<div class="hint">no entries</div>'; return; }   // U45
+  const max = Math.max(1, ...rows.map(r => r.n));
   let s = '';
   rows.forEach((r, i) => {
     const pct = (r.n / max * 100).toFixed(1);
@@ -388,22 +398,22 @@ fetch('/api/analytics').then(r => {
 
 // review #9: snapshot diff — new releases / rising want / rating movers.
 // The card stays hidden until two snapshots exist (review: no empty shells).
-fetch('/api/snapshot_diff').then(r => r.json()).then(d => {
-  if(!d.ready) return;
+fetch('/api/snapshot_diff').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
+  if(!d || !d.ready){ $('diffCard').style.display = ''; $('diffHint').textContent = 'snapshot diff needs a second snapshot'; return; }   // U46: surface the state instead of a hidden card
   $('diffCard').style.display = '';
   $('diffHint').textContent = d.a + ' → ' + d.b + ': ' + fmt(d.new_n) + ' new releases · ' +
     fmt(d.risers_n) + ' rising want · ' + fmt(d.gone_n) + ' gone (scrape gaps possible)';
   const col = (title, rows) => rows.length
     ? '<div style="flex:1;min-width:220px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">' + title + '</div>' +
-      rows.map(x => '<div style="padding:3px 0;font-size:12.5px"><a href="/search#/p/' + x.id + '">' +
-        esc(x.brand + ' — ' + x.name) + '</a>' + (x.meta ? ' <span style="color:var(--muted)">' + x.meta + '</span>' : '') + '</div>').join('') + '</div>'
+      rows.map(x => '<div style="padding:3px 0;font-size:12.5px"><a href="/search#/p/' + (Number.isInteger(+x.id) ? +x.id : '') + '">' +
+        esc(x.brand + ' — ' + x.name) + '</a>' + (x.meta ? ' <span style="color:var(--muted)">' + esc(String(x.meta)) + '</span>' : '') + '</div>').join('') + '</div>'
     : '';
   $('diffBody').innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:18px">' +
     col('New releases (top 20)', (d.new || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: x.year ? '(' + x.year + ')' : '' }))) +
     col('Want risers (top 20)', (d.want_risers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: '+' + fmt(x.dw) }))) +
     col('Rating movers (top 20)', (d.rating_movers || []).map(x => ({ id: x.id, brand: x.brand, name: x.name, meta: x.r0 + ' → ' + x.r1 + ' (' + (x.dr > 0 ? '+' : '') + x.dr + ')' }))) +
     '</div>';
-}).catch(() => { $('diffHint').textContent = 'snapshot diff unavailable'; });
+}).catch(() => { $('diffCard').style.display = ''; $('diffHint').textContent = 'snapshot diff unavailable'; });   // U46: show the card so the message is visible
 
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
@@ -411,7 +421,11 @@ $('themeBtn').onclick = () =>
 let _anRt;
 window.addEventListener('resize', () => {
   clearTimeout(_anRt);
-  _anRt = setTimeout(() => { if(DATA) renderTrends(); }, 250);
+  _anRt = setTimeout(() => { if(!DATA) return;
+    const foc = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('aria-label') : null;
+    renderTrends();
+    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // U48: restore focus after rebuild
+  }, 250);
 });
 applyTheme((() => { try{
   var t = localStorage.getItem('pgTheme');

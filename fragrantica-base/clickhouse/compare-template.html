@@ -199,9 +199,11 @@ function attachHousePopup(inp, pop){
     var r = e.target.closest ? e.target.closest('.bhRow') : null;
     if(r){ e.preventDefault(); pick(+r.dataset.i); }
   });
-  document.addEventListener('mousedown', e => {
+  if(pop._docH) document.removeEventListener('mousedown', pop._docH);   // U65: setInputs re-attaches — never stack document listeners
+  pop._docH = function(e){
     if(pop.classList.contains('open') && e.target !== inp && !pop.contains(e.target)) close();
-  });
+  };
+  document.addEventListener('mousedown', pop._docH);
   inp.addEventListener('keydown', e => {
     var isOpen = pop.classList.contains('open');
     if(e.key === 'ArrowDown'){
@@ -386,6 +388,8 @@ function run(){
   if(!brands.length){
     grid.innerHTML = '';
     foot.textContent = '';
+    loading.style.display = 'none';   // U64: a stale in-flight request must not leave "comparing…" up
+    if(_cmpCtl){ try{ _cmpCtl.abort(); }catch(e){} }
     errBox.textContent = 'Type at least one house name.';
     errBox.style.display = 'block';
     return;
@@ -504,7 +508,13 @@ function run(){
   saveBtn.type = 'button'; saveBtn.textContent = '💾 Save view'; saveBtn.style.cssText = ctrlStyle;
   var savedSel = document.createElement('select');
   savedSel.style.cssText = ctrlStyle; savedSel.title = 'Saved comparison views';
-  function savedViews(){ try{ return JSON.parse(localStorage.getItem('pgCompareViews') || '[]'); }catch(e){ return []; } }
+  function savedViews(){
+    try{
+      var v = JSON.parse(localStorage.getItem('pgCompareViews') || '[]');
+      if(!Array.isArray(v)) return [];
+      return v.filter(function(x){ return x && typeof x.name === 'string' && Array.isArray(x.brands) && x.brands.every(function(b){ return typeof b === 'string'; }); });   // U65
+    }catch(e){ return []; }
+  }
   function refreshSaved(){
     var vs = savedViews();
     savedSel.innerHTML = '<option value="">saved views…</option>' + vs.map(function(v, i){
@@ -522,8 +532,19 @@ function run(){
   savedSel.onchange = function(){
     var vs = savedViews(), i = +savedSel.value;
     if(vs[i]){ setInputs(vs[i].brands); run(); }
+    savedSel.value = '';   // U65: re-choosing the same view must fire change again
   };
-  ctrlRow.appendChild(saveBtn); ctrlRow.appendChild(savedSel);
+  var delBtn = document.createElement('button');
+  delBtn.className = 'chip'; delBtn.textContent = '✕ delete view'; delBtn.title = 'Delete the selected saved view';
+  delBtn.onclick = function(){
+    var vs = savedViews(), i = +savedSel.value;
+    if(!vs[i]) return;
+    vs.splice(i, 1);
+    try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs)); }catch(e){}
+    refreshSaved();
+  };
+  savedSel.setAttribute('aria-label', 'Saved comparison views');   // U65
+  ctrlRow.appendChild(saveBtn); ctrlRow.appendChild(savedSel); ctrlRow.appendChild(delBtn);
   refreshSaved();
 })();
 (function(){

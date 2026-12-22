@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>SQL Playground — Fragrantica Graph</title>
+<link rel="icon" href="/favicon.ico">
 <script>try{var t=localStorage.getItem('pgTheme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';if(t==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>
 <link rel="stylesheet" href="/shared/pg.css">
 <style>
@@ -120,18 +121,18 @@ td.num{text-align:right}
       <button id="draftBtn" class="chip" hidden title="Share a link to the edited (not yet run) query">🔗 Share draft</button>
       <button id="csvBtn" class="chip" hidden title="Download the result as CSV">⬇ CSV</button>
       <button id="histBtn" class="chip" title="Recent queries (this browser)">🕘 History</button>
-      <span id="status">⌘/Ctrl + Enter — run · Tab — complete</span>
+      <span id="status" aria-live="polite">⌘/Ctrl + Enter — run · Tab — complete</span>
     </div>
     <div class="row" id="paramBox" hidden style="flex-wrap:wrap;gap:8px;margin-top:6px"></div>
     <div id="histBox" hidden style="margin-top:8px;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel)"></div>
-    <div id="errBox" hidden></div>
+    <div id="errBox" role="alert" hidden></div>
     <div id="schemaBox" hidden>
       <div class="sbl">Tables available for SELECT</div>
       <div id="schemaList"></div>
     </div>
   </section>
   <section id="resultCol">
-    <div id="meta"></div>
+    <div id="meta" aria-live="polite"></div>
     <div id="chart" hidden></div>
     <div id="tableWrap" hidden><table id="res"><thead></thead><tbody></tbody></table></div>
     <div class="note" id="hint">Results appear here. Try a preset above.</div>
@@ -179,10 +180,21 @@ td.num{text-align:right}
      buttons assigned further down the script. */
   try{
     var _qsRun = new URLSearchParams(location.search);
-    if (_qsRun.get('q'))
-      /* review-8 P1: EXPLAIN links carry &explain=1 — a shared plan link
-         must reproduce the plan, not a data run */
-      setTimeout(function(){ run(!!_qsRun.get('explain')); }, 0);
+    var _q = _qsRun.get('q');
+    if(_q){
+      /* U52: a ?q= link auto-runs only for same-origin referrers — a third
+         party must not make a visitor execute an expensive query unprompted */
+      var _ref = document.referrer || '';
+      if(!_ref || _ref.indexOf(location.origin) === 0){
+        setTimeout(function(){ run(!!_qsRun.get('explain')); }, 0);
+      } else {
+        var _rb = document.createElement('button');
+        _rb.className = 'chip'; _rb.textContent = '▶ Run shared query?';
+        _rb.onclick = function(){ _rb.remove(); run(!!_qsRun.get('explain')); };
+        var _runBtn = document.querySelector('#runBtn');
+        if(_runBtn) _runBtn.parentNode.insertBefore(_rb, _runBtn);
+      }
+    }
   }catch(e){}
   // Review-2: the subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
@@ -208,7 +220,7 @@ td.num{text-align:right}
       } else s = String(v);
       // review-3: formula-leading cells (=, +, -, @) were written raw — prefix
       // ' like /api/export.csv so spreadsheets treat them as text
-      if('=+-@'.indexOf(s[0]) >= 0) s = "'" + s;
+      if('=+-@\t\r'.indexOf(s[0]) >= 0) s = "'" + s;   // U53: tab/CR-leading cells too
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
     var lines = [(lastRes.columns || []).map(cell).join(',')];
@@ -308,7 +320,7 @@ td.num{text-align:right}
     thead.innerHTML = ''; tbody.innerHTML = '';
     var tr = document.createElement('tr');
     (res.columns || []).forEach(function(c){
-      var th = document.createElement('th'); th.textContent = c; tr.appendChild(th);
+      var th = document.createElement('th'); th.scope = 'col'; th.textContent = c; tr.appendChild(th);   // U53
     });
     thead.appendChild(tr);
     var rows = res.rows || [];

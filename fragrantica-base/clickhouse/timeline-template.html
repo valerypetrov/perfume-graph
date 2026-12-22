@@ -162,7 +162,7 @@ function renderLaunches(){
   const W = Math.max(320, $('launchChart').clientWidth || 940), H = 240, PAD = 60, decs = DATA.decades;
   const max = Math.max(...decs.map(d => d.n));
   const bw = (W - PAD * 2) / decs.length;
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Launches per decade">`;
   // gridlines at nice round values, positioned on the sqrt scale
   const rawStep = (max || 1) / 4;
   const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
@@ -236,7 +236,7 @@ function renderMix(){
     `<span><i style="background:var(${DIR_VAR[d]})"></i>${d}</span>`).join('');
   const W = Math.max(320, $('mixChart').clientWidth || 940), rowH = 26, decs = DATA.decades;
   const H = decs.length * rowH + 8;
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Direction mix per decade">`;
   decs.forEach((d, i) => {
     const y = 4 + i * rowH;
     const total = DIR_ORDER_EN.reduce((a, k) => a + (d.dirs[
@@ -288,7 +288,7 @@ function renderComplexity(){
   const ymin = Math.max(0, Math.min.apply(null, ys) - 0.4), ymax = Math.max.apply(null, ys) + 0.4;
   const X = d => PAD + (W - PAD * 2) * (d - x0) / (x1 - x0 || 1);
   const Y = v => H - 30 - (H - 56) * (v - ymin) / (ymax - ymin || 1);
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Note complexity per decade">`;
   for(let v = Math.ceil(ymin); v <= ymax; v++){
     const y = Y(v);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
@@ -370,6 +370,8 @@ function ntRenderChips(){
     if(i >= 0) NT_SEL.splice(i, 1);
     else if(NT_SEL.length < 8) NT_SEL.push(n);
     ntRenderChips(); ntLoad(); tlSyncHash();
+    const nb = $('ntChips').querySelector('[data-n="' + n.replace(/"/g, '\\"') + '"]');   // U40: re-render destroys focus — restore it on the same chip
+    if(nb) nb.focus();
   });
   $('ntMore').onclick = () => { NT_MORE = !NT_MORE; ntRenderChips(); };
 }
@@ -386,8 +388,10 @@ function ntLoad(){
   if(!NT_SEL.length){ $('ntChart').innerHTML = ''; $('ntLegend').innerHTML = ''; return; }
   const key = NT_SEL.slice().sort().join(',');
   if(NT_CACHE[key]){ NT_DATA = NT_CACHE[key]; ntRender(); return; }
+  $('ntChart').innerHTML = '<div class="hint">loading…</div>';   // U41: loading state instead of the stale chart
+  $('ntLegend').innerHTML = '';
   fetch('/api/note_trend?notes=' + encodeURIComponent(NT_SEL.join(',')))
-    .then(r => r.json())
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => { if(seq !== NT_SEQ) return; NT_CACHE[key] = d; NT_DATA = d; ntRender(); })
     .catch(() => { if(seq !== NT_SEQ) return; $('ntChart').innerHTML = '<div class="hint">failed to load note trends</div>'; });
 }
@@ -418,7 +422,7 @@ function ntRender(){
   const cols = ntColors();
   const X = y => PAD + (W - PAD * 2) * (y - x0) / (x1 - x0 || 1);
   const Y = v => H - 30 - (H - 56) * v / top;
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Note trend over decades">`;
   for(let i = 0; i <= 4; i++){
     const v = tickStep * i, y = Y(v);
     s += `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="var(--border)" stroke-width="0.6"/>`;
@@ -486,8 +490,8 @@ function loadTimeline(after){
     /* review-7: prefix match — the hash keeps "ylang", the vocabulary stores
        the canonical "Ylang-Ylang", and the exact compare dropped the line
        on every reload */
-    const kept = TL_NOTES.filter(n => !vocab.length ||
-      vocab.some(v => v === n || v.indexOf(n + '-') === 0));
+    const kept = TL_NOTES.filter(n =>
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
     if(kept.length) NT_SEL = kept;
   }
   $('loading').style.display = 'none';
@@ -518,8 +522,8 @@ window.addEventListener('hashchange', () => {
   let tNotes = NT_SEL, notesChanged = false;
   if(TL_NOTES && TL_NOTES.length){
     const vocab = (DATA.note_vocab || []).map(v => String(v[0]).toLowerCase());
-    const kept = TL_NOTES.filter(n => !vocab.length ||
-      vocab.some(v => v === n || v.indexOf(n + '-') === 0));
+    const kept = TL_NOTES.filter(n =>
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
     if(kept.length){ tNotes = kept; notesChanged = true; }
   }
   /* review-7: a year change needs the year-specific notable list — refetch */
@@ -537,20 +541,22 @@ window.addEventListener('hashchange', () => {
 /* review-3 feature 7: rising & fading notes — automatic ranking by the change
    in each note's share of launches per decade (server: /api/note_shifts) */
 function loadShifts(){
-  fetch('/api/note_shifts').then(r => r.json()).then(d => {
+  fetch('/api/note_shifts').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
     if(!d || !d.ready) return;
     $('shiftCard').style.display = '';
     $('shiftHint').textContent = 'change in share of launches, ' + d.d0 + 's → ' + d.d1 +
       's (notes on 100+ launches) — click a note for its page';
-    const row = x =>
-      '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:13px">' +
+    const row = x => {
+      if(x.s0 == null || x.s1 == null || x.d == null) return '';
+      return '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:13px">' +
       '<a href="/note/' + encodeURIComponent(x.note) + '">' + esc(x.note) + '</a>' +
       '<span style="color:var(--muted);white-space:nowrap">' + x.s0.toFixed(1) + '% → ' + x.s1.toFixed(1) + '% · ' +
       '<b style="color:' + (x.d >= 0 ? 'var(--up, #4caf7d)' : 'var(--down, #e07a5f)') + '">' +
       (x.d >= 0 ? '+' : '') + x.d.toFixed(1) + ' pp</b></span></div>';
-    $('shiftUp').innerHTML = d.rising.map(row).join('');
-    $('shiftDown').innerHTML = d.fading.map(row).join('');
-  }).catch(() => {});
+    };
+    $('shiftUp').innerHTML = (d.rising || []).map(row).filter(Boolean).join('');
+    $('shiftDown').innerHTML = (d.fading || []).map(row).filter(Boolean).join('');
+  }).catch(() => { const h = $('shiftHint'); if(h) h.textContent = 'rising/fading notes unavailable'; });
 }
 loadShifts();
 
@@ -562,13 +568,19 @@ $('themeBtn').onclick = () => {
 };
 
 /* review-3: charts size from clientWidth — re-render on resize/rotate */
-let _tlRt;
+let _tlRt, _tlLastW = 0;
 window.addEventListener('resize', () => {
   clearTimeout(_tlRt);
   _tlRt = setTimeout(() => {
     if(!DATA) return;
+    const w = document.documentElement.clientWidth;
+    if(Math.abs(w - _tlLastW) < 20) return;   // U43: URL-bar collapse on phones must not rebuild everything
+    _tlLastW = w;
+    const foc = document.activeElement && document.activeElement.getAttribute
+      ? document.activeElement.getAttribute('aria-label') : null;
     render(); renderComplexity();
     if(NT_DATA) ntRender();
+    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // U43: restore focus after rebuild
   }, 250);
 });
 applyTheme((() => { try{
