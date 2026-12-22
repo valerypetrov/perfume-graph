@@ -2233,57 +2233,76 @@ DETAIL_COLS = """id, url, slug, brand, name, collection, year, gender, family_no
 
 
 def content_similar(pid, topk=6):
-    """Feature #5 (Claude review): composition fallback for the 37% of the
-    catalogue with no "smells like" edge — the panel's similarity section
-    just disappears for them. Same scoring cooc_edges() applies to the
-    top-4500 graph nodes (deduped elements, idf = log(N/(1+bucket)) over
-    the FULL catalogue, top-k per node), computed on the fly: ~140 ms on
-    live CH, and it rides the 600 s dossier cache like everything else."""
-    rows = ch(f"""
+    """Composition fallback for perfumes with no "smells like" edge: SQL
+    accord-IDF retrieval over the full catalogue (top 300), then re-ranked
+    by pair_content (notes/accords/wear/perf, 0..1) instead of the old
+    accord-only IDF sum. Rides the dossier cache like everything else."""
+    topk = max(1, min(int(topk), 50))
+    cand = ch(f"""
         WITH (SELECT count() FROM fragrances) AS N
-        SELECT f.id AS id, f.brand AS brand, f.name AS name, f.year AS year,
-               f.rating_avg AS rating, t.sc AS sc
-        FROM (SELECT x.j AS j, sum(log(N / (1 + c.cnt))) AS sc
-              FROM (SELECT DISTINCT arrayJoin(accords) AS e
-                    FROM fragrances WHERE id = {int(pid)}) AS me
-              INNER JOIN (SELECT DISTINCT id AS j, arrayJoin(accords) AS e
-                          FROM fragrances) AS x USING (e)
-              INNER JOIN (SELECT e, uniqExact(id) AS cnt
-                          FROM (SELECT id, arrayJoin(accords) AS e FROM fragrances)
-                          GROUP BY e) AS c USING (e)
-              WHERE x.j != {int(pid)}
-              GROUP BY j ORDER BY sc DESC, j ASC LIMIT {int(topk)}) AS t
-        INNER JOIN fragrances AS f ON f.id = t.j
-        ORDER BY t.sc DESC, t.j ASC""")
+        SELECT x.j AS j, sum(log(N / (1 + c.cnt))) AS sc
+        FROM (SELECT DISTINCT arrayJoin(accords) AS e
+              FROM fragrances WHERE id = {int(pid)}) AS me
+        INNER JOIN (SELECT DISTINCT id AS j, arrayJoin(accords) AS e
+                    FROM fragrances) AS x USING (e)
+        INNER JOIN (SELECT e, uniqExact(id) AS cnt
+                    FROM (SELECT id, arrayJoin(accords) AS e FROM fragrances)
+                    GROUP BY e) AS c USING (e)
+        WHERE x.j != {int(pid)}
+        GROUP BY j ORDER BY sc DESC, j ASC LIMIT 300""")
+    if not cand:
+        return []
+    ids = list(dict.fromkeys([int(pid)] + [r['j'] for r in cand]))
+    rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances "
+              f"WHERE id IN ({','.join(map(str, ids))})")
+    m = {r['id']: r for r in rows}
+    if int(pid) not in m:
+        return []
+    idf = _pair_idf()
+    anchor = _pair_prep(m[int(pid)], idf)
+    out = []
     for r in rows:
-        r['sc'] = round(r['sc'], 2)
-    return rows
+        if r['id'] == int(pid):
+            continue
+        score, parts = pair_content(anchor, _pair_prep(r, idf))
+        out.append({'id': r['id'], 'brand': r['brand'], 'name': r['name'],
+                    'year': r['year'], 'rating': r['rating'],
+                    'sc': round(score, 2),
+                    'parts': {k: round(v, 3) for k, v in parts.items()}})
+    out.sort(key=lambda r: (-r['sc'], r['id']))
+    return out[:topk]
 
 
 def _shared_counts(pid, ids):
-    """F5: shared note/accord counts between the anchor and each neighbour id
-    (why-similar evidence). One batch query for the anchor + neighbours."""
+    """F5: shared note/accord counts + pair_content evidence between the
+    anchor and each neighbour id (why-similar evidence). One batch query
+    for the anchor + neighbours; sn/sa keep their old meaning, now over
+    canonical notes including flat lists."""
     if not ids:
         return {}
     ids = [int(i) for i in ids]
     qids = list(dict.fromkeys([int(pid)] + ids))  # anchor must be fetched too
-    rows = ch(f"SELECT id, top_notes, middle_notes, base_notes, accords "
-              f"FROM fragrances WHERE id IN ({','.join(map(str, qids))})")
+    rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances "
+              f"WHERE id IN ({','.join(map(str, qids))})")
     m = {r['id']: r for r in rows}
-    a = m.get(pid)
-    if not a:
+    if int(pid) not in m:
         return {}
-    an = set(a.get('top_notes') or []) | set(a.get('middle_notes') or []) \
-        | set(a.get('base_notes') or [])
-    aa = set(a.get('accords') or [])
+    idf = _pair_idf()
+    anchor = _pair_prep(m[int(pid)], idf)
     out = {}
     for i in ids:
-        if i == pid or i not in m:
+        if i == int(pid) or i not in m:
             continue
-        r = m[i]
-        nn = set(r.get('top_notes') or []) | set(r.get('middle_notes') or []) \
-            | set(r.get('base_notes') or [])
-        out[i] = {'sn': len(nn & an), 'sa': len(set(r.get('accords') or []) & aa)}
+        r = _pair_prep(m[i], idf)
+        score, parts = pair_content(anchor, r)
+        shared = sorted((n for n in anchor['tiers'].keys() & r['tiers'].keys()),
+                        key=lambda n: -anchor['nw'][n])[:3]
+        out[i] = {'sn': len(anchor['tiers'].keys() & r['tiers'].keys()),
+                  'sa': len(anchor['aw'].keys() & r['aw'].keys()),
+                  'content': round(score, 3),
+                  'parts': {k: round(v, 3) for k, v in parts.items()},
+                  'shared': [r['disp'].get(n) or anchor['disp'].get(n) or n
+                             for n in shared]}
     return out
 
 
@@ -3228,9 +3247,19 @@ def build_pair(a, b):
         return {'shared': sorted(sa & sb),
                 'aOnly': sorted(sa - sb)[:cap], 'bOnly': sorted(sb - sa)[:cap]}
 
+    _rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances WHERE id IN ({a},{b})")
+    _m = {r['id']: r for r in _rows}
+    content, parts = None, None
+    if a in _m and b in _m:
+        _idf = _pair_idf()
+        content, parts = pair_content(_pair_prep(_m[a], _idf),
+                                      _pair_prep(_m[b], _idf))
     return {'a': {'id': a, 'brand': na.get('brand'), 'name': na.get('name')},
             'b': {'id': b, 'brand': nb.get('brand'), 'name': nb.get('name')},
             'votes': votes,
+            'content': round(content, 3) if content is not None else None,
+            'parts': ({k: round(v, 3) for k, v in parts.items()}
+                      if parts else None),
             'notes': {'top': su(na.get('top_notes'), nb.get('top_notes')),
                       'heart': su(na.get('middle_notes'), nb.get('middle_notes')),
                       'base': su(na.get('base_notes'), nb.get('base_notes'))},
@@ -4480,25 +4509,38 @@ def build_shelf_layer(ids):
 
 
 def build_discovery_set(ids, n=5):
-    """F18: a minimal sample set — greedy max-diversity over top-rated
-    catalogue entries, biased to the shelf's liked accords."""
-    rows = _shelf_rows(ids)
-    liked = set()
-    for r in rows:
-        liked |= set(r.get('accords') or [])
-    cands = ch(f"SELECT id, brand, name, year, rating_avg AS rating, accords "
-               f"FROM fragrances WHERE rating_avg IS NOT NULL "
-               f"AND ifNull(rating_votes,0) >= 100 "
-               f"ORDER BY rating_avg DESC LIMIT 200")
-    picked, covered = [], set()
-    for c in cands:
-        if len(picked) >= n or c['id'] in ids:
-            continue
-        acc = set(c.get('accords') or [])
-        if len(acc & liked) * 2 + len(acc - covered) > 0 or not picked:
-            picked.append(c)
-            covered |= acc
-    return {'picks': picked}
+    """F18: a minimal sample set — greedy fit-vs-diversity over the cached
+    gift pool (well-known, not-widely-disliked) instead of the old
+    top-200-by-rating accord tally; shelf fit via pair_content."""
+    n = max(1, min(int(n), 10))
+    idf = _pair_idf()
+    shelf = []
+    if ids:
+        rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances "
+                  f"WHERE id IN ({','.join(map(str, ids))})")
+        shelf = [_pair_prep(r, idf) for r in rows][:20]
+    shelf_ids = set(ids)
+    pool = [c for c in _gift_pool() if c['id'] not in shelf_ids]
+    short = []
+    for c in pool:
+        fit = max((pair_content(s, c)[0] for s in shelf), default=0.0)
+        short.append((fit, c))
+    short.sort(key=lambda t: (-t[0], -t[1]['shrunk'], t[1]['id']))
+    short = short[:300]
+    picks, picked_rows = [], []
+    while len(picks) < n and short:
+        best, best_key = None, None
+        for fit, c in short:
+            div = 1.0 - max((pair_content(c, p)[0] for p in picked_rows), default=0.0)
+            key = (0.5 * fit + 0.5 * div, c['shrunk'], -c['id'])
+            if best_key is None or key > best_key:
+                best, best_key, best_fit = c, key, fit
+        picks.append({'id': best['id'], 'brand': best['brand'], 'name': best['name'],
+                      'year': best['year'], 'rating': best['rating'],
+                      'content': round(best_fit, 3)})
+        picked_rows.append(best)
+        short = [(f, c) for f, c in short if c['id'] != best['id']]
+    return {'picks': picks}
 
 
 # ---- pairwise perfume similarity (gift finder; shared by compare later) ----

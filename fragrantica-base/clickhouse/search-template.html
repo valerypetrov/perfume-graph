@@ -1575,7 +1575,7 @@ function drawEgoGraph(d, box){
   });
   const note = document.createElement('div');
   note.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px';
-  note.textContent = d.source === 'content' ? 'no community votes yet — neighbours by shared accords (dashed)'
+  note.textContent = d.source === 'content' ? 'no community votes yet — neighbours by composition similarity (dashed)'
     : d.source === 'mixed' ? 'community votes + composition fallback (dashed)'
     : 'community “smells like” votes';
   box.appendChild(note);
@@ -1781,7 +1781,7 @@ function renderDetail(d){
        back to composition similarity with its own label (also-liked edges
        carry no votes, so they don't block the fallback) */
     ((d.reminds || []).length || !(d.contentLike || []).length ? '' :
-      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by shared accords (idf-weighted composition similarity over the full catalogue), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>') +
+      '<div class="dsec"><h3>Similar by composition</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">No community “smells like” votes yet — ranked by composition similarity (notes, accords, wear and performance), not by votes.</div><div class="dsim">' + d.contentLike.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>') +
     '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
     ((d.dupes || []).length ? '<div class="dsec"><h3>💰 Better-value alternatives</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Different brand: voters agree these smell like it (up-votes over down), rate within 0.2, and score better on perceived value.' +
       (p.price_value_avg != null ? ' This one: <b>' + pvTier(p.price_value_avg) + '</b> tier (💰 ' + (+p.price_value_avg).toFixed(2) + ').' : '') +

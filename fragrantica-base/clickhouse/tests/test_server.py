@@ -376,23 +376,58 @@ def test_validator_err_map_covers_497():
 
 # --------------------------------------------- feature #5 composition fallback
 
-def test_content_similar_mapping():
-    fake = FakeCH([('FROM fragrances', [
-        {'id': 10, 'brand': 'B', 'name': 'X', 'year': 2020, 'rating': 4.1, 'sc': 11.7123},
-    ])])
+def _pair_row(**kw):
+    """A raw _PAIR_COLS-shaped row for FakeCH answers."""
+    base = dict(id=1, brand='B', name='N', year=2000, gender='male', dir='woody',
+                top_notes=[], middle_notes=[], base_notes=[], flat_notes=[],
+                accords=[], rating=4.0, votes=1000,
+                rating_hist={'1': 10, '2': 10, '3': 20, '4': 30, '5': 30},
+                lo=3.0, si=2.0, pv=3.5, seasons={}, daypart={})
+    base.update(kw)
+    return base
+
+
+def test_content_similar_reranks_by_pair_content():
+    anchor = _pair_row(id=3, brand='A', name='Anchor', top_notes=['Bergamot'],
+                       base_notes=['Musk'], accords=['fresh', 'musky'])
+    near = _pair_row(id=10, brand='B', name='Near', top_notes=['Bergamot'],
+                     base_notes=['Musk'], accords=['fresh', 'musky'])
+    far = _pair_row(id=11, brand='C', name='Far', top_notes=['Lemon'],
+                    base_notes=['Vanilla'], accords=['sweet'])
+    fake = FakeCH([
+        ('LIMIT 300', [{'j': 11}, {'j': 10}]),          # retrieval order ignored
+        ('id IN', [anchor, near, far]),
+        ('avg(rating_avg)', [{'n': 1000, 'mu': 4.0, 'lo_mu': 3.2, 'si_mu': 2.28}]),
+        ('arrayJoin(arrayConcat', []),                  # note df (empty: all w equal)
+        ('arrayJoin(accords)', []),                     # accord df
+    ])
     gs.ch = fake
     out = gs.content_similar(3)
-    assert out == [{'id': 10, 'brand': 'B', 'name': 'X', 'year': 2020,
-                    'rating': 4.1, 'sc': 11.71}]
-    sql = fake.calls[0]
-    assert 'uniqExact(id)' in sql        # idf bucket counts over full catalogue
-    assert 'DISTINCT' in sql             # deduped elements (cooc_edges parity)
-    assert 'LIMIT 6' in sql              # top-k per node, same as cooc_edges
+    assert [r['id'] for r in out] == [10, 11]           # re-ranked by pair_content
+    assert out[0]['sc'] > out[1]['sc'] and 0 <= out[0]['sc'] <= 1
+    assert 'parts' in out[0] and 'notes' in out[0]['parts']
+    assert any('LIMIT 300' in c for c in fake.calls)
 
 
 def test_content_similar_empty():
     gs.ch = FakeCH([])
     assert gs.content_similar(999999) == []
+
+
+def test_shared_counts_flat_vs_tiered():
+    anchor = _pair_row(id=3, base_notes=['Birch'], accords=['woody'])
+    flat = _pair_row(id=10, flat_notes=['Birch'], accords=['woody'])
+    fake = FakeCH([
+        ('id IN', [anchor, flat]),
+        ('avg(rating_avg)', [{'n': 1000, 'mu': 4.0, 'lo_mu': 3.2, 'si_mu': 2.28}]),
+        ('arrayJoin(arrayConcat', []),
+        ('arrayJoin(accords)', []),
+    ])
+    gs.ch = fake
+    out = gs._shared_counts(3, [10])
+    assert out[10]['sn'] == 1 and out[10]['sa'] == 1
+    assert 0 < out[10]['content'] < 1
+    assert out[10]['shared'] == ['Birch']
 
 
 # ---- pairwise similarity (gift finder redesign) ----
