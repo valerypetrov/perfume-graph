@@ -4978,9 +4978,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     snap = 'x'
                 etag = 'W/"%s-%s"' % (snap, hashlib.md5(body).hexdigest()[:12])
-                # no-cache (not max-age=600): revalidate with the ETag, so a
-                # fixed dossier or a refresh shows up immediately (304s cheap)
-                cache = 'no-cache'
+                # no-store (not no-cache): bfcache restores skip revalidation
+                # entirely, so a fixed page could look unchanged forever
+                cache = 'no-store'
         if etag and not etag.startswith('W/'):
             # review-5 :67 — a strong validator must identify the encoding
             # too: identity and gzip are separate representations of one
@@ -5085,7 +5085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path in ('/', '/index.html', '/base-graph.html'):
                 etag, html = get_force_html()
                 self._send(200, html, 'text/html; charset=utf-8',
-                           headers={'ETag': etag, 'Cache-Control': 'no-cache'})
+                           headers={'ETag': etag, 'Cache-Control': 'no-store'})
             elif path in ('/shared/pg.css', '/shared/pg.js', '/shared/chsql.js'):
                 try:
                     data = open(os.path.join(BASE, 'shared', os.path.basename(path)), 'rb').read()
@@ -5095,7 +5095,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, data,
                                'text/css; charset=utf-8' if path.endswith('.css') else 'text/javascript; charset=utf-8',
                                headers={'ETag': '"pgs-%s"' % hashlib.md5(data).hexdigest()[:12],
-                                        'Cache-Control': 'no-cache'})
+                                        'Cache-Control': 'no-store'})
                 else:
                     self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
