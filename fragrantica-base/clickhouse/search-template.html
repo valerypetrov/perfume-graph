@@ -85,11 +85,12 @@ input:focus,select:focus{border-color:var(--accent)}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;transition:border-color .12s;position:relative}
 .card:hover,.card:focus-within{z-index:7}
 .card:hover{border-color:var(--accent)}
-.mlt{display:none;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.card:hover .mlt,.card:focus-within .mlt{display:flex}
+.mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s}
+.card:hover .mlt{visibility:visible;opacity:1;transition-delay:.4s,0s}
+.card:focus-within .mlt{visibility:visible;opacity:1;transition-delay:0s,0s}
 .mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlt .chip .v{opacity:.55;margin-left:4px}
-.mlt:empty,.card:hover .mlt:empty,.card:focus-within .mlt:empty{display:none}
+.mlt:empty,.card:hover .mlt:empty,.card:focus-within .mlt:empty{visibility:hidden;opacity:0}
 .cmpAdd{position:absolute;top:6px;right:6px;z-index:2;font-size:13px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);opacity:0;transition:opacity .12s}
 .cmpAdd:focus{opacity:1} /* review-3 a11y: invisible ⚖ took Tab focus with no visual */
 .divisive{color:#d99e32}
@@ -282,7 +283,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 /* --- mobile adaptations (D1) --- */
 #statsRow .hst{max-width:100%}
 #statsRow svg{max-width:100%;height:auto}
-@media (hover:none){.mlt{display:flex;position:static;margin-top:6px}.cmpAdd{opacity:.55}}
+@media (hover:none){.mlt{display:flex;visibility:visible;opacity:1;position:static;margin-top:6px}.mlt .chip{font-size:12px;padding:6px 7px}.cmpAdd{opacity:.55}}
 @media (max-width:560px){
   #cmpBox{padding:14px}
   .cmpTable th,.cmpTable td{padding:5px 6px;font-size:12px}
@@ -366,52 +367,53 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <option value="controversial" title="Love-it-or-hate-it: highest rating-distribution spread">Most controversial</option>
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)">🎲</button>
+  <button class="tbtn" id="wearGoTop" title="Wear today picks">🌤 Wear today</button>
   <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail">☰ Filters</button>
   <button class="tbtn" id="savedBtn" title="Saved searches">🔖 Saved</button>
 </div>
-<div id="nlChips" class="chips" style="margin:8px 0 0;display:none" aria-label="Parsed query filters"></div>
+<div id="nlChips" class="chips" style="margin:8px 0 0;padding:0 16px;display:none" aria-label="Parsed query filters"></div>
 <div id="savedPop" hidden aria-label="Saved searches">
   <div class="sp-row"><input id="savedLabel" type="text" placeholder="Name this search…" maxlength="60" aria-label="Saved search name"><button class="tbtn" id="savedSave">Save</button></div>
   <div id="savedList"></div>
-  <div class="sp-note">Saved in this browser only (localStorage) — nothing is uploaded.</div>
-</div>
-<div id="wrap">
-  <aside id="rail">
+  <div class="sp-note">Saved in   <aside id="rail">
     <div id="railClose"><span id="railCount"></span><button class="tbtn" id="railCloseBtn">✕ Close filters</button></div>
+    <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
+      <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
+      <div id="nvarInfo" style="display:none;font-size:11px;color:var(--muted);margin:0 0 6px"></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add note…" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" data-facet="brands"><div class="fhead">Brands<button class="fclear" title="Clear">clear</button></div>
+      <div class="sugwrap"><input class="sugin" aria-label="Add brand…" placeholder="Add brand…" autocomplete="off"><div class="sugdrop"></div></div>
+      <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" id="secGender"><div class="fhead">Gender</div><div class="chips" id="chGender"></div></div>
     <div class="fsec" id="secDir"><div class="fhead">Direction</div><div class="chips" id="chDir"></div></div>
     <div class="fsec" id="secSeason"><div class="fhead">Best season</div><div class="chips" id="chSeason"></div></div>
-    <div class="fsec" id="secConc"><div class="fhead">Concentration</div><div class="chips" id="chConc"></div></div>
     <div class="fsec" id="secDay"><div class="fhead">Occasion</div><div class="chips" id="chDay"></div></div>
-    <div class="fsec" id="secSay"><div class="fhead">People say</div><div class="chips" id="chSay"></div></div>
-    <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
-    <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
-    <div class="fsec" id="secExcl"><div class="fhead">Exclude</div>
-      <input id="xbrandIn" aria-label="Exclude brands" type="text" placeholder="brands, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
-      <input id="xperfumerIn" aria-label="Exclude perfumers" type="text" placeholder="perfumers, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
-    </div>
     <div class="fsec"><div class="fhead">Year</div><div class="row2"><input id="ymin" aria-label="Year from" type="number" placeholder="from" min="1800"><input id="ymax" aria-label="Year to" type="number" placeholder="to" min="1800"></div></div>
-    <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" aria-label="Minimum votes" type="number" min="0" step="10" style="width:100%"></div>
     <div class="fsec"><div class="fhead">Min quality</div><div class="four">
       <label>Rating<input id="mr" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
       <label>Longevity<input id="ml" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
       <label>Sillage<input id="ms" type="number" min="0" max="4" step="0.1" placeholder="0"></label>
       <label>Price value<input id="mpv" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
     </div></div>
-    <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
-      <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
-      <div id="nvarInfo" style="display:none;font-size:11px;color:var(--muted);margin:0 0 6px"></div>
-      <div class="sugwrap"><input class="sugin" aria-label="Add note…" placeholder="Add note…" autocomplete="off"><div class="sugdrop"></div></div>
-      <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec"><div class="fhead">Min votes (have+had+want) — default 100</div><input id="mv" aria-label="Minimum votes" type="number" min="0" step="10" style="width:100%"></div>
+    <details class="pg-more"><summary>More filters</summary>
     <div class="fsec" data-facet="accords"><div class="fhead">Accords<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" aria-label="Add accord…" placeholder="Add accord…" autocomplete="off"><div class="sugdrop"></div></div>
-      <div class="chips" style="margin-top:6px"></div></div>
-    <div class="fsec" data-facet="brands"><div class="fhead">Brands<button class="fclear" title="Clear">clear</button></div>
-      <div class="sugwrap"><input class="sugin" aria-label="Add brand…" placeholder="Add brand…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
     <div class="fsec" data-facet="perfumers"><div class="fhead">Perfumers<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" aria-label="Add perfumer…" placeholder="Add perfumer…" autocomplete="off"><div class="sugdrop"></div></div>
       <div class="chips" style="margin-top:6px"></div></div>
+    <div class="fsec" id="secFamily"><div class="fhead">Family</div><div class="chips" id="chFamily"></div></div>
+    <div class="fsec" id="secConc"><div class="fhead">Concentration</div><div class="chips" id="chConc"></div></div>
+    <div class="fsec" id="secCollection"><div class="fhead">Collection</div><div class="chips" id="chCollection"></div></div>
+    <div class="fsec" id="secSay"><div class="fhead">People say</div><div class="chips" id="chSay"></div></div>
+    </details>
+    <details class="pg-more"><summary>Exclude</summary>
+    <div class="fsec" id="secExcl"><div class="fhead">Exclude</div>
+      <input id="xbrandIn" aria-label="Exclude brands" type="text" placeholder="brands, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+      <input id="xperfumerIn" aria-label="Exclude perfumers" type="text" placeholder="perfumers, comma-separated" autocomplete="off" style="width:100%;margin:4px 0">
+    </div>
     <div class="fsec" data-facet="xnotes"><div class="fhead">No notes<button class="fclear" title="Clear">clear</button></div>
       <div class="sugwrap"><input class="sugin" aria-label="Exclude notes…" placeholder="Exclude notes…" autocomplete="off"><div class="sugdrop"></div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -432,18 +434,20 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
       </div>
       <datalist id="xsayList"></datalist>
       <div class="chips" id="chXsay" style="margin-top:6px"></div></div>
+    </details>
     <div class="fsec" id="secWear"><div class="fhead">Wear today</div>
       <div style="display:flex;gap:6px;margin-top:6px">
         <select id="wearSeason" aria-label="Season" style="flex:1;min-width:0"></select>
         <select id="wearDay" aria-label="Daypart" style="flex:1;min-width:0"></select>
       </div>
-      <button id="wearGo" style="width:100%;margin-top:6px;padding:7px 0;border-radius:8px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Show picks</button>
     </div>
     <button id="resetAll">Reset all filters</button>
     <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
+or: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
     <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto">⬇ CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
+    <div id="activeFilters" class="chips" style="display:none;margin:6px 0" aria-label="Active filters"></div>
     <div id="statsRow" style="display:none"></div>
     <div id="relaxUndo" style="display:none;margin:6px 0;font-size:12.5px;color:var(--muted)"></div>
     <div id="grid"></div>
@@ -690,6 +694,49 @@ function readSearch(){
   const raw = location.search.replace(/^\?/, '');
   if(raw) readParams(paramsFromRaw(raw));
 }
+function renderActiveFilters(){
+  const box = $('activeFilters'); if(!box) return;
+  const entries = [];
+  const arr = (key, label) => F[key].forEach(v => entries.push({label: label + ': ' + v, key, val: v}));
+  arr('genders', 'Gender'); arr('dirs', 'Direction'); arr('notes', 'Note'); arr('accords', 'Accord');
+  arr('brands', 'Brand'); arr('perfumers', 'Perfumer'); arr('xnotes', 'No note'); arr('xaccords', 'No accord');
+  arr('xbrand', 'No brand'); arr('xperfumer', 'No perfumer');
+  if(F.season) entries.push({label: 'Season: ' + F.season, key: 'season'});
+  if(F.daypart) entries.push({label: 'Daypart: ' + F.daypart, key: 'daypart'});
+  if(F.conc) entries.push({label: 'Concentration: ' + F.conc, key: 'conc'});
+  if(F.say) entries.push({label: 'People say: ' + F.say, key: 'say'});
+  if(F.xsay) entries.push({label: 'Avoid: ' + F.xsay, key: 'xsay'});
+  if(F.family) entries.push({label: 'Family: ' + F.family, key: 'family'});
+  if(F.collection) entries.push({label: 'Collection: ' + F.collection, key: 'collection'});
+  if(F.pyr) entries.push({label: 'Position: ' + F.pyr, key: 'pyr'});
+  if(F.ymin) entries.push({label: 'From ' + F.ymin, key: 'ymin'});
+  if(F.ymax) entries.push({label: 'To ' + F.ymax, key: 'ymax'});
+  if(F.mv && F.mv !== '100') entries.push({label: '≥' + F.mv + ' votes', key: 'mv'});
+  for(const k of ['mr', 'ml', 'ms', 'mpv']) if(F[k]) entries.push({label: k + ' ≥ ' + F[k], key: k});
+  if(F.nvar === '1') entries.push({label: 'Note variants', key: 'nvar'});
+  if(!entries.length){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = '';
+  box.innerHTML = entries.map(e => '<button type="button" class="chip" data-af="' + esc(e.key) + '|' + esc(e.val || '') + '" title="Remove filter">' + esc(e.label) + ' ✕</button>').join('') +
+    '<button type="button" class="chip" id="afClear">Clear all</button>';
+  box.querySelectorAll('[data-af]').forEach(b => b.addEventListener('click', () => {
+    const parts = b.dataset.af.split('|');
+    const key = parts[0], val = parts.slice(1).join('|');
+    if(Array.isArray(F[key])) F[key] = F[key].filter(x => x !== val);
+    else if(key === 'mv') F[key] = '100';
+    else F[key] = '';
+    syncHash(); applyStateToUI(); doSearch(true);
+  }));
+  const clr = $('afClear');
+  if(clr) clr.addEventListener('click', () => { resetF(); syncHash(); applyStateToUI(); doSearch(true); });
+}
+function openActiveGroups(){
+  document.querySelectorAll('#rail details.pg-more').forEach(d => {
+    const active = [...d.querySelectorAll('.fsec')].some(sec =>
+      sec.querySelector('.chip.on') || [...sec.querySelectorAll('input')].some(i => i.value) ||
+      sec.querySelector('.sugwrap .chips .chip'));
+    if(active) d.open = true;
+  });
+}
 function applyStateToUI(){
   $('q').value = F.q;
   $('sort').value = F.sort;
@@ -711,6 +758,7 @@ function applyStateToUI(){
   $('xsayKind').value = F.xsay.indexOf('pros:') === 0 ? 'pros' : 'cons';
   renderXsay();
   for(const k in facetApis) facetApis[k].refresh();
+  openActiveGroups();
 }
 
 /* ---------- search ---------- */
@@ -860,6 +908,7 @@ function renderHead(){
                      sillage: '≥20 sillage votes', price: '≥20 price-value votes'};
   if(SORT_GATE[F.sort]) active.push('only perfumes with ' + SORT_GATE[F.sort]);
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
+  renderActiveFilters();
   const rc = $('railCount');
   if(rc) rc.textContent = fmt(total) + (total === 1 ? ' perfume' : ' perfumes');
   /* review-5: what the include-variants expansion actually matched */
@@ -2616,7 +2665,7 @@ function kbMove(d){
 }
 $('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
 $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
-$('wearGo').addEventListener('click', () => { _wearTemp = null; openWear('today'); });   // U35: a stale temp must not override the season picker
+$('wearGoTop').addEventListener('click', () => { _wearTemp = null; openWear('today'); });   // U35: a stale temp must not override the season picker
 
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;   // U36: never hijack browser shortcuts (Cmd+S/R/C…)
