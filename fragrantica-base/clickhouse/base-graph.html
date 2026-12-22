@@ -3239,6 +3239,15 @@ function trailName(id){
   const p = byId[id] || (nodeById[id] && nodeById[id].p);
   return p ? (p.brand + ' — ' + p.name) : ('id ' + id);
 }
+let _trailObs = null;
+function placeTrail(){
+  const b = document.getElementById('trailBar'), dp = document.getElementById('details');
+  if(!b || !dp) return;
+  const open = dp.classList.contains('open');
+  /* keep the trail out of the details panel: sit just left of it */
+  b.style.right = open ? (dp.offsetWidth + 12) + 'px' : '14px';
+  b.style.maxWidth = open ? 'calc(100vw - ' + (dp.offsetWidth + 24) + 'px)' : 'min(94vw,1100px)';
+}
 function renderTrail(){
   const bar = document.getElementById('trailBar');
   const dock = document.getElementById('bottomDock');
@@ -3265,6 +3274,11 @@ function renderTrail(){
   b2.innerHTML = html;
   b2.style.display = 'flex'; b2.style.flexWrap = 'wrap'; b2.style.alignItems = 'center'; b2.style.gap = '2px';
   if(dock) dock.style.bottom = '84px';   // lift the dock above the trail bar — no overlay
+  placeTrail();
+  if(!_trailObs && document.getElementById('details')){
+    _trailObs = new MutationObserver(placeTrail);
+    _trailObs.observe(document.getElementById('details'), {attributes: true, attributeFilter: ['class']});
+  }
   b2.querySelectorAll('.trChip').forEach(el => {
     el.onclick = () => {
       const i = +el.dataset.i, id = state.trail[i];
