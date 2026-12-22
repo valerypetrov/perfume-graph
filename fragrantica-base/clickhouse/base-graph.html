@@ -161,6 +161,7 @@ tr.sel td{background:var(--row-sel)}
 .topnav{display:flex;align-items:center;gap:14px;padding:9px 16px;background:var(--panel);
   border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;flex-wrap:wrap}
 .tn-brand{color:var(--text);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+.ic{width:16px;height:16px;vertical-align:-3px;flex:none}
 .tn-brand:hover{color:var(--accent)}
 .tn-links{display:flex;gap:2px;flex-wrap:wrap}
 .tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
@@ -202,11 +203,8 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
    .tn-links to 0px — icon-only brand/Back/Share, links keep a real width */
 @media(max-width:480px){
   .tn-brand{font-size:0;padding:6px 8px}
-  .tn-brand::before{content:'🌸';font-size:16px}
   #navBack,#shareBtn,#savedViewsBtn{font-size:0;padding:6px 8px}
   #navBack::before{content:'←';font-size:15px}
-  #shareBtn::before{content:'🔗';font-size:14px}
-  #savedViewsBtn::before{content:'🔖';font-size:14px}
   .tn-links{min-width:120px}
 }
 /* review-7 #4: at 320 the icon-only right group (160px) + brand + the links'
@@ -281,6 +279,23 @@ function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
    (status, cloud, dossiers, refresh) get labelled instead of firing doomed
    file:///api/ fetches */
 var PG_OFFLINE = location.protocol === 'file:';
+/* One stroke-icon set for every functional control (craft floor: no emoji icons) */
+var PG_ICONS = {
+  flower: '<circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
+  scale: '<path d="M12 3v18M8 21h8M12 5.5 5.5 7.5M12 5.5l6.5 2"/><path d="M5.5 7.5 2.8 13a3.4 3.4 0 0 0 5.4 0L5.5 7.5zM18.5 7.5 15.8 13a3.4 3.4 0 0 0 5.4 0l-2.7-5.5z"/>',
+  route: '<circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M8.4 19H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/>',
+  save: '<path d="M5 3h11l5 5v13H5z"/><path d="M8 3v5h8V3M8 21v-7h8v7"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4.2L6 21z"/>',
+  download: '<path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>'
+};
+function pgIcon(name, size){
+  size = size || 16;
+  return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PG_ICONS[name] || '') + '</svg>';
+}
 /* review-7 #4: --nav-h must clear the data-age banner too — it is a sibling
    ABOVE the sticky nav, and offsetHeight (the nav alone) put fixed drawers
    and the graph ☰ underneath banner+nav (✕ Close filters unreachable,
@@ -495,7 +510,7 @@ document.addEventListener('DOMContentLoaded', function(){
   if(!document.getElementById('shareBtn')){
     var sb = document.createElement('button');
     sb.className = 'tn-btn'; sb.id = 'shareBtn';
-    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.textContent = '🔗 Share';
+    sb.type = 'button'; sb.title = 'Copy a link to this exact view'; sb.innerHTML = pgIcon('link') + ' Share';
     var tr = document.querySelector('.tn-right');
     if(tr) tr.appendChild(sb);
   }
@@ -508,7 +523,7 @@ document.addEventListener('DOMContentLoaded', function(){
       var url = location.href;
       var done = function(ok){
         btn.textContent = ok ? '✓ Copied' : 'Copy failed';
-        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.textContent = '🔗 Share'; }, 1600);
+        clearTimeout(btn._t); btn._t = setTimeout(function(){ btn.innerHTML = pgIcon('link') + ' Share'; }, 1600);
         if(!ok) showUrlField(url);
       };
       var fallback = function(){
@@ -665,7 +680,7 @@ function pgProfileImport(obj){
       '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
       '<div class="pgrow">' + pgEsc(counts) + '</div>' +
       '<div class="pgrow">' +
-        '<button class="pgbtn" id="pgProfDl">⬇ Download .json</button>' +
+        '<button class="pgbtn" id="pgProfDl">' + pgIcon('download') + ' Download .json</button>' +
         '<button class="pgbtn" id="pgProfImport">⬆ Import .json</button>' +
         '<input type="file" id="pgProfFile" accept=".json,application/json" style="display:none">' +
       '</div>' +
@@ -708,7 +723,7 @@ function pgProfileImport(obj){
     var btn = document.createElement('button');
     btn.id = 'pgProfileBtn';
     btn.type = 'button';
-    btn.textContent = '💾';
+    btn.innerHTML = pgIcon('save', 18);
     btn.title = 'Back up or restore your saved data';
     btn.setAttribute('aria-label', 'Back up or restore your saved data');
     btn.onclick = pgProfileModal;
@@ -815,7 +830,7 @@ function pgSparkMini(hist){
 </head>
 <body>
 <nav class="topnav">
-  <a class="tn-brand" href="/">🌸 Perfume Graph</a>
+  <a class="tn-brand" href="/"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(72 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(144 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(216 12 12)"/><path d="M12 2.8c1.7 1.9 1.7 4.2 0 6.1-1.7-1.9-1.7-4.2 0-6.1z" transform="rotate(288 12 12)"/></svg> Perfume Graph</a>
   <div class="tn-links">
     <a class="tn-link on" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
@@ -829,8 +844,8 @@ function pgSparkMini(hist){
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
     <button class="tn-btn" id="themeBtn" title="Light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">☀</button>
-    <button class="tn-btn" id="savedViewsBtn" title="Saved views">🔖 Views</button>
-    <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view">🔗 Share</button>
+    <button class="tn-btn" id="savedViewsBtn" title="Saved views"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> Views</button>
+    <button class="tn-btn" id="shareBtn" title="Copy a link to this exact view"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L11.8 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg> Share</button>
   </div>
 </nav>
 <div id="viewsPop" hidden aria-label="Saved views">
@@ -838,7 +853,7 @@ function pgSparkMini(hist){
   <div id="viewsList"></div>
   <div class="sp-note">Saved in this browser only — filters, selection and zoom.</div>
 </div>
-<button id="menuBtn" aria-label="Toggle filters" title="Filters">☰</button>
+<button id="menuBtn" aria-label="Toggle filters" title="Filters"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="app">
   <div id="sidebar">
     <div class="inner">
@@ -3273,7 +3288,7 @@ function renderTrail(){
     /* outside #bottomDock: its child rule forces position:static and centers */
     document.body.appendChild(b2);
   }
-  let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
+  let html = '<span style="color:var(--muted);margin-right:6px">' + pgIcon('route') + ' trail:</span>';
   const last = state.trail.length - 1;
   let shown = 0;
   state.trail.forEach((id, i) => {
@@ -3419,7 +3434,7 @@ function selectPerfume(id){
     <div class="sec" id="detSimsSec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
     ${bridgeSec}
     <div class="sec"${effSpace() === 'sim' && !(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) ? '' : ' style="display:none"'}><button id="detExpand" style="width:100%">⊕ Explore neighbors in the full corpus</button></div>
-    <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? '⚖ Remove from compare' : '⚖ Add to compare'}</button></div>
+    <div class="sec"><button id="detCompare" style="width:100%">${state.compare.includes(p.id) ? pgIcon('scale') + ' Remove from compare' : pgIcon('scale') + ' Add to compare'}</button></div>
     <div class="sec"><button id="detHops" style="width:100%">👁 Show 1–2 hops</button></div>
     <div class="sec" id="lensSec" style="display:none"><button id="detLens" style="width:100%" title="Radial hop-1/hop-2 view: rings sorted by Wilson score (edge confidence), strongest at 12 o'clock">🧿 Radial lens</button></div>
     ${p.perfumers?`<div class="sec"><h3>Perfumers</h3><p>${cEsc(p.perfumers)}</p></div>`:''}
@@ -3577,7 +3592,7 @@ function renderCmpTray(){
     if(!p){ ensureById(id, renderCmpTray); return ''; }
     return `<button type="button" class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></button>`;
   };
-  t.innerHTML = '<span style="color:var(--muted)">⚖ Compare:</span>' +
+  t.innerHTML = '<span style="color:var(--muted)">' + pgIcon('scale') + ' Compare:</span>' +
     state.compare.map(slot).join('<span style="color:var(--muted);margin:0 2px">vs</span>') +
     (state.compare.length >= 2
       ? '<button id="cmpGo" style="margin-left:6px">Compare</button>' +
@@ -3596,7 +3611,7 @@ function renderCmpTray(){
 // resync its compare button label so it never goes stale
 function syncCmpBtn(){
   const cb = document.getElementById('detCompare');
-  if(cb && state.selected != null) cb.textContent = state.compare.includes(state.selected) ? '⚖ Remove from compare' : '⚖ Add to compare';
+  if(cb && state.selected != null) cb.innerHTML = state.compare.includes(state.selected) ? pgIcon('scale') + ' Remove from compare' : pgIcon('scale') + ' Add to compare';
 }
 let pathSeq = 0;   // Claude review P2 #17: a stale /api/path response must not paint
 function fetchPath(a, b){
@@ -3844,7 +3859,7 @@ async function openCompare(){
     `<tr><th scope="row" class="cmpPinL">${label}</th>${Ps.map((p, i) => `<td class="${i === 0 ? 'cmpPinR' : ''}">${fn(p) || '—'}</td>`).join('')}</tr>`;
   document.getElementById('cmpBox').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h2 style="font-size:17px">⚖ Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
+      <h2 style="font-size:17px">Side-by-side${Ps.length > 2 ? ` · ${Ps.length} perfumes` : ''}</h2>
       <button id="cmpClose">✕ close</button>
     </div>
     <div class="cmpPagerBar" id="cmpPagerBar"><button id="cmpPrev" aria-label="Previous column">‹ prev</button><button id="cmpNext" aria-label="Next column">next ›</button><span class="cmpPageInd" id="cmpPageInd"></span></div>
@@ -3864,9 +3879,9 @@ async function openCompare(){
       ${row('Accords', p => cEsc(p.acc))}
     </table></div>
     <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords</span></h3><div id="cmpRadar"></div></div>
-    <div class="sec" style="margin-top:16px"><h3>🔗 Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
+    <div class="sec" style="margin-top:16px"><h3>Notes overlap${Ps.length === 4 ? ' <span style="color:var(--muted);font-weight:400;font-size:12px">— matrix for 4</span>' : ''}</h3><div id="cmpVenn"></div></div>
     <div class="sec" style="margin-top:16px"><h3>Shared DNA — "smells like" neighbors in common</h3><div id="cmpDna" style="color:var(--muted);font-size:12.5px">loading…</div></div>
-    <div class="sec" style="margin-top:16px"><h3>🎁 Recommendations from this selection</h3>
+    <div class="sec" style="margin-top:16px"><h3>Recommendations from this selection</h3>
       <div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Candidates ranked by how many of your picks share a "smells like" edge with them — uses the first three perfumes of the selection.</div>
       <button id="cmpRec" style="width:100%">Get recommendations</button>
       <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
@@ -5086,7 +5101,7 @@ function applyPendingCam(){
     document.getElementById('viewsLabel').value = '';
     paint();
     btn.textContent = state.view === 'graph' ? '✓ Saved' : '✓ Saved · filters only';
-    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = '🔖 Views'; }, 1400);
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = pgIcon('bookmark') + ' Views'; }, 1400);
   }
   btn.onclick = e => {
     e.stopPropagation();
