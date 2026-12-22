@@ -3245,7 +3245,7 @@ function renderTrail(){
   let b2 = bar;
   if(!b2){
     b2 = document.createElement('div'); b2.id = 'trailBar';
-    b2.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:83;display:none;max-width:min(560px,62vw);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);overflow-x:auto;white-space:nowrap;font-size:12px';
+    b2.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:83;display:none;max-width:min(94vw,1100px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:12px';
     (document.getElementById('bottomDock') || document.body).appendChild(b2);
   }
   let html = '<span style="color:var(--muted);margin-right:6px">🥾 trail:</span>';
@@ -3261,7 +3261,7 @@ function renderTrail(){
   });
   html += ' <button id="trailClear" title="Clear trail" style="margin-left:6px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:13px">✕</button>';
   b2.innerHTML = html;
-  b2.style.display = 'block';
+  b2.style.display = 'flex'; b2.style.flexWrap = 'wrap'; b2.style.alignItems = 'center'; b2.style.gap = '2px';
   b2.querySelectorAll('.trChip').forEach(el => {
     el.onclick = () => {
       const i = +el.dataset.i, id = state.trail[i];
