@@ -101,3 +101,8 @@ body:has(#details.open) #pgProfileBtn, body:has(#rail.open) #pgProfileBtn{displa
 @media (max-width:760px) and (pointer:coarse){
   input:not([type=range]):not([type=checkbox]),select{font-size:16px !important}
 }
+/* touch targets: nav links/buttons were 20-32px tall on phones (pointer:coarse
+   is unreliable across engines, so key on width alone) */
+@media (max-width:760px){
+  .tn-link,.tn-btn,.pg-btn{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}
+}
