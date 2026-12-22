@@ -379,7 +379,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 <div id="savedPop" hidden aria-label="Saved searches">
   <div class="sp-row"><input id="savedLabel" type="text" placeholder="Name this search…" maxlength="60" aria-label="Saved search name"><button class="tbtn" id="savedSave">Save</button></div>
   <div id="savedList"></div>
-  <div class="sp-note">Saved in   <aside id="rail">
+  <div class="sp-note">Saved in this browser only — nothing is uploaded.</div>
+</div>
+<aside id="rail">
     <div id="railClose"><span id="railCount"></span><button class="tbtn" id="railCloseBtn">✕ Close filters</button></div>
     <div class="fsec" data-facet="notes"><div class="fhead">Notes<button class="fclear" title="Clear">clear</button></div>
       <label id="nvarLab" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0 0 6px"><input type="checkbox" id="nvarCk" style="accent-color:var(--accent)"> include variants (Vanille, Vanila…)</label>
@@ -447,7 +449,6 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     </div>
     <button id="resetAll">Reset all filters</button>
     <div style="font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4">Reset restores the defaults — including the ≥100 votes floor: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
-or: perfumes with fewer than 100 votes are excluded until you lower Min votes.</div>
   </aside>
   <main id="main">
     <div id="resultsHead"><span class="n" id="resN" aria-live="polite">…</span><span class="sub" id="resSub" aria-live="polite"></span><button id="pyrChip" class="chip on" style="display:none;align-self:center" title="Pyramid-position filter from the note dossier — click to remove">position</button><a id="csvBtn" href="/api/export.csv" title="Download the current result set as CSV (up to 10,000 rows)" style="margin-left:auto"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 20h16"/></svg> CSV</a><span id="csvTrunc" style="font-size:11.5px;color:var(--muted);align-self:center"></span></div>
