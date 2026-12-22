@@ -2609,11 +2609,12 @@ function placeTrail(){
 function renderTrail(){
   const bar = document.getElementById('trailBar');
   const dock = document.getElementById('bottomDock');
-  if(state.trail.length < 1){ if(bar) bar.style.display = 'none'; if(dock) dock.style.bottom = ''; return; }
+  const hint = document.getElementById('hint');
+  if(state.trail.length < 1){ if(bar) bar.style.display = 'none'; if(dock) dock.style.bottom = ''; if(hint) hint.style.visibility = ''; return; }
   let b2 = bar;
   if(!b2){
     b2 = document.createElement('div'); b2.id = 'trailBar';
-    b2.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:83;display:none;max-width:min(94vw,1100px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:12px;transition:left .3s ease,right .3s ease,max-width .3s ease';
+    b2.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:83;display:none;max-width:min(94vw,1100px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:12px;pointer-events:none;transition:left .3s ease,right .3s ease,max-width .3s ease';
     /* outside #bottomDock: its child rule forces position:static and centers */
     document.body.appendChild(b2);
   }
@@ -2631,7 +2632,9 @@ function renderTrail(){
   html += ' <button id="trailClear" title="Clear trail" style="margin-left:6px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:13px">✕</button>';
   b2.innerHTML = html;
   b2.style.display = 'flex'; b2.style.flexWrap = 'wrap'; b2.style.alignItems = 'center'; b2.style.gap = '2px';
-  if(dock) dock.style.bottom = '84px';   // lift the dock above the trail bar — no overlay
+  if(hint) hint.style.visibility = 'hidden';   // the strip owns the bottom-left now
+  if(dock) dock.style.bottom = (b2.offsetHeight + 28) + 'px';   // lift the dock above the trail, whatever its height
+  b2.querySelectorAll('.trChip, #trailClear').forEach(el => { el.style.pointerEvents = 'auto'; });   // clicks pass through the gaps to the canvas
   placeTrail();
   if(!_trailObs && document.getElementById('details')){
     _trailObs = new MutationObserver(placeTrail);
