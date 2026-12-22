@@ -221,7 +221,7 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dsim .scWhy{margin-top:auto;padding-top:4px}
 #wearOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:210;display:none;overflow-y:auto;padding:40px 16px}
 #wearBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
-.wHead{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:10px}
+.wHead{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:15px;margin-bottom:10px}
 .wClose{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px}
 .wRow{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:10px;cursor:pointer}
 .wRow:hover,.wRow:focus{background:var(--panel2);outline:none}
@@ -2606,7 +2606,7 @@ function wearTodayBody(){
     const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
     $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
       esc(s) + ' · ' + esc(d) + filt + '</span>' +
-      '<label style="margin-left:12px;font-size:12.5px;color:var(--muted)">Temp <input type="range" id="wearTemp" min="-10" max="35" value="20" style="width:110px;vertical-align:middle"> <span id="wearTempV">20°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label></div>' +
+      '<label style="font-size:12.5px;color:var(--muted)">Temp <input type="range" id="wearTemp" min="-10" max="35" value="20" style="width:110px;vertical-align:middle"> <span id="wearTempV">20°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
