@@ -47,12 +47,12 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link on" href="/gift">Gift</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/compare">Houses</a>
     <a class="tn-link" href="/playground">Playground</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
-    <a class="tn-link" href="/compare">Compare</a>
-    <a class="tn-link on" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -61,7 +61,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
 </nav>
 <header>
   <h1>🎁 Gift finder</h1>
-  <div class="sub">pick perfumes the recipient already likes (up to 5), then get picks that match them and few people dislike. Value uses the community price-value score (value for money, not a price): great &gt; 4.0 · fair 3.0–4.0 · pricey for what it is &lt; 3.0 (low score = expensive relative to quality).</div>
+  <div class="sub">Tell us what they already wear and we'll suggest something similar that most people like.</div>
 </header>
 <main>
   <div class="card">
@@ -75,7 +75,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     <div id="seedMsg" aria-live="polite" style="margin-top:6px;color:var(--muted);font-size:12.5px"></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center">
       <label>Gender <select id="giftGender"><option value="">any</option><option value="female">female</option><option value="male">male</option><option value="unisex">unisex</option></select></label>
-      <label>Value for money <select id="giftBudget"><option value="">any</option><option value="budget">great (&gt; 4.0)</option><option value="mid">fair (3.0–4.0)</option><option value="luxury">pricey for what it is (&lt; 3.0)</option></select></label>
+      <label>Value for money <select id="giftBudget"><option value="">any</option><option value="budget">great value</option><option value="mid">fair value</option><option value="luxury">expensive for what it is</option></select></label>
       <button id="giftGo">Find gifts</button>
     </div>
   </div>

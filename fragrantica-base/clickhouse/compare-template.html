@@ -97,12 +97,12 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link" href="/search">Search</a>
+    <a class="tn-link" href="/gift">Gift</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link on" href="/compare">Houses</a>
     <a class="tn-link" href="/playground">Playground</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
-    <a class="tn-link on" href="/compare">Compare</a>
-    <a class="tn-link" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -337,7 +337,7 @@ function renderHouse(h, simList, gMax, gMin){
     '<div class="secT">Releases per decade</div>' + decHtml +
     '<div class="secT">Direction mix</div>' + dirHtml +
     '<div class="secT">Signature notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(share of the house’s note mentions, ×lift vs corpus)</span></div>' + sigHtml +
-    '<div class="secT">Similar houses <span style="font-weight:400;text-transform:none;letter-spacing:0">(note-vector cosine)</span></div>' +
+    '<div class="secT">Similar houses <span style="font-weight:400;text-transform:none;letter-spacing:0">(by the notes they use)</span></div>' +
     '<div class="simRow">' + simHtml + '</div>';
   el.querySelectorAll('.simChip').forEach(ch => {
     ch.onclick = () => {

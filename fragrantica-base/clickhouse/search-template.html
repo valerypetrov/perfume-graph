@@ -336,12 +336,12 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   <div class="tn-links">
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link on" href="/search">Search</a>
+    <a class="tn-link" href="/gift">Gift</a>
+    <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
+    <a class="tn-link" href="/compare">Houses</a>
     <a class="tn-link" href="/playground">Playground</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
-    <a class="tn-link" href="/compare">Compare</a>
-    <a class="tn-link" href="/gift">Gift</a>
   </div>
   <div class="tn-right">
     <button class="tn-btn" id="navBack" title="Go back">← Back</button>
@@ -696,7 +696,7 @@ function applyStateToUI(){
   /* review-8: the eligibility explanation sits beside the control, not only
      in the summary — the default landing sort already applies the gate */
   $('sort').title = F.sort === 'rating'
-    ? 'Top rated — only rating-eligible releases (≥1 rating vote, anti-troll gate); entries with no votes are excluded'
+    ? 'Top rated — only rating-eligible releases (≥1 rating vote); entries with no votes are excluded'
     : 'Sort by';
   $('mv').value = F.mv;
   for(const id of NUM_KEYS) $(id).value = F[id] || '';
@@ -855,7 +855,7 @@ function renderHead(){
   if(F.ymin || F.ymax) active.push((F.ymin || '1800') + '–' + (F.ymax || 'now'));
   /* review-7: quality sorts carry an evidence gate — say so instead of
      silently shrinking the set to 33–43k */
-  const SORT_GATE = {rating: '≥1 rating vote and ≥60% own-or-had votes (anti-troll)',
+  const SORT_GATE = {rating: '≥1 rating vote',
                      loved: '≥3 opinions', longevity: '≥20 longevity votes',
                      sillage: '≥20 sillage votes', price: '≥20 price-value votes'};
   if(SORT_GATE[F.sort]) active.push('only perfumes with ' + SORT_GATE[F.sort]);
@@ -940,7 +940,7 @@ function cardHtml(p){
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
       '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
         (p.rstd >= 1.4 ? ' <span class="divisive" style="font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
-      '<div class="cbars">' + bar('LNG', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('SIL', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('VAL', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
+      '<div class="cbars">' + bar('Lasts', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('Projects', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('Value', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
       '<div class="cmeta shelf" title="Community shelf status: have / had / want">have ' + fmt(p.have) + ' · had ' + fmt(p.had) + ' · want ' + fmt(p.want) + '</div>' +
       '<div class="mlt" data-mlt="' + p.id + '"></div>' +
@@ -1248,7 +1248,7 @@ $('q').addEventListener('input', () => {
   /* review-8: the eligibility explanation sits beside the control, not only
      in the summary — the default landing sort already applies the gate */
   $('sort').title = F.sort === 'rating'
-    ? 'Top rated — only rating-eligible releases (≥1 rating vote, anti-troll gate); entries with no votes are excluded'
+    ? 'Top rated — only rating-eligible releases (≥1 rating vote); entries with no votes are excluded'
     : 'Sort by';
   syncHash(); scheduleSearch();
 });
@@ -1471,7 +1471,7 @@ function voteBars(title, obj, order){
 }
 // Review feature: price tiers from the community price-value score (the DB has
 // no absolute prices) — quartile-ish cuts: luxury < 3.0 · mid 3.0–4.0 · budget > 4.0.
-function pvTier(pv){ return pv == null ? '' : (pv > 4.0 ? 'budget' : (pv >= 3.0 ? 'mid' : 'luxury')); }
+function pvTier(pv){ return pv == null ? '' : (pv > 4.0 ? 'great value' : (pv >= 3.0 ? 'fair value' : 'expensive for what it is')); }
 /* review-3 feature 4: expand/collapse the full dupe grid */
 window.toggleDupes = function(n){
   var r = document.getElementById('dupeRest'); if(!r) return;
@@ -2342,9 +2342,9 @@ function renderCmp(a, b){
     cmpRow('Have / Had / Want', fmt(a.have) + ' / ' + fmt(a.had) + ' / ' + fmt(a.want),
                                         fmt(b.have) + ' / ' + fmt(b.had) + ' / ' + fmt(b.want),
            (a.have || 0) === (b.have || 0) && (a.had || 0) === (b.had || 0) && (a.want || 0) === (b.want || 0)) +
-    cmpRow('Longevity', bar('LNG', +a.longevity_avg, 5), bar('LNG', +b.longevity_avg, 5), numEq(a.longevity_avg, b.longevity_avg)) +
-    cmpRow('Sillage', bar('SIL', +a.sillage_avg, 4), bar('SIL', +b.sillage_avg, 4), numEq(a.sillage_avg, b.sillage_avg)) +
-    cmpRow('Price value', bar('VAL', +a.price_value_avg, 5), bar('VAL', +b.price_value_avg, 5), numEq(a.price_value_avg, b.price_value_avg)) +
+    cmpRow('Longevity', bar('Lasts', +a.longevity_avg, 5), bar('Lasts', +b.longevity_avg, 5), numEq(a.longevity_avg, b.longevity_avg)) +
+    cmpRow('Sillage', bar('Projects', +a.sillage_avg, 4), bar('Projects', +b.sillage_avg, 4), numEq(a.sillage_avg, b.sillage_avg)) +
+    cmpRow('Price value', bar('Value', +a.price_value_avg, 5), bar('Value', +b.price_value_avg, 5), numEq(a.price_value_avg, b.price_value_avg)) +
     cmpRow('Rating distribution', cmpHist(a.rating_hist), cmpHist(b.rating_hist),
            JSON.stringify(a.rating_hist || {}) === JSON.stringify(b.rating_hist || {})) +
     '</table>' +
