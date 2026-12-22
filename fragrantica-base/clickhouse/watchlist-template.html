@@ -85,6 +85,7 @@ min-width:32px;min-height:32px;font-size:16px;line-height:1;padding:0 6px;border
   #wlTable td:last-child{margin-top:8px}
   #wlTable td:last-child .rm{width:100%;padding:8px;font-size:13px}
 }
+#wlTable.noTrend th:nth-child(4), #wlTable.noTrend td:nth-child(4){display:none}
 .rm{background:none;border:1px solid var(--border);color:var(--muted);border-radius:7px;
 padding:2px 8px;cursor:pointer;font-size:12px}
 .rm:hover{border-color:#c0564a;color:#c0564a}
@@ -130,37 +131,38 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div id="addMsg"></div>
   </div>
 
+  <div class="pg-tabs" role="tablist" aria-label="Watchlist sections">
+    <button type="button" class="pg-btn primary" data-tab="shelf" aria-pressed="true">Shelf</button>
+    <button type="button" class="pg-btn" data-tab="ideas" aria-pressed="false">Ideas</button>
+    <button type="button" class="pg-btn" data-tab="journal" aria-pressed="false">Journal</button>
+  </div>
+  <div id="tabShelf">
   <div class="card">
     <h2>Watchlist <span class="hint" id="wlCount"></span>
       <span class="wltools">
-        <button class="rm" id="wlExport" title="Download the list as JSON">⬇ Export</button>
-        <button class="rm" id="wlImport" title="Merge a JSON export into this list">⬆ Import</button>
-        <button class="rm" id="wlShare" title="Copy a #ids= share link (carries stars + status)">🔗 Share</button>
-        <button class="rm" id="wlShareIds" title="Copy a #ids= share link with bare IDs only — no stars or status">🔗 IDs only</button>
+        <button class="pg-btn quiet" id="wlExport" title="Download the list as JSON">⬇ Export</button>
+        <button class="pg-btn quiet" id="wlImport" title="Merge a JSON export into this list">⬆ Import</button>
+        <button class="pg-btn quiet" id="wlShare" title="Copy a #ids= share link (carries stars + status)">🔗 Share</button>
+        <button class="pg-btn quiet" id="wlShareIds" title="Copy a #ids= share link with bare IDs only — no stars or status">🔗 IDs only</button>
         <input type="file" id="wlFile" accept="application/json,.json" style="display:none">
       </span>
     </h2>
+    <div class="pg-tabs" id="statusFilter" role="group" aria-label="Filter by status">
+      <button type="button" class="pg-btn primary" data-stf="" aria-pressed="true">All</button>
+      <button type="button" class="pg-btn" data-stf="have" aria-pressed="false">Have</button>
+      <button type="button" class="pg-btn" data-stf="want" aria-pressed="false">Want</button>
+      <button type="button" class="pg-btn" data-stf="tried" aria-pressed="false">Tried</button>
+    </div>
     <div style="overflow-x:auto"><table id="wlTable" style="display:none">
       <thead><tr><th>Perfume</th><th class="num">Year</th><th class="num">Rating</th>
       <th>Trend</th><th>My stars</th><th>Status</th><th></th></tr></thead>
       <tbody></tbody>
     </table></div>
-    <div class="empty" id="wlEmpty">nothing here yet — add your first perfume above</div>
+    <div class="pg-state" id="wlEmpty"><b>Your shelf is empty</b>Find perfumes in Search and add them here.<br><a class="pg-btn" href="/search">Browse perfumes</a></div>
   </div>
 
-  <div class="card" id="wantCard" style="display:none">
-    <h2>Want to try <span class="hint" id="wantCount"></span></h2>
-    <div class="hint">mark an item “Want” in the table and it shows up here</div>
-    <div id="wantChips"></div>
   </div>
-
-  <div class="card" id="blindCard" style="display:none">
-    <h2>🎲 Blind session</h2>
-    <div class="hint">shuffle 2–4 shelf items into coded samples — write impressions, reveal the names at once, then rate</div>
-    <div id="blindBody"></div>
-  </div>
-
-  <!-- review-3 feature 1: "For you" row from /api/recommend -->
+  <div id="tabIdeas" hidden>
   <div class="card" id="forYouCard" style="display:none">
     <h2>For you</h2>
     <div class="hint">recommendations seeded from your shelf — add one with ＋</div>
@@ -179,27 +181,37 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     <div class="hint">cross-brand dupes and close relations of your watchlist items — new flankers show up here as the community links them</div>
     <div id="feedChips"></div>
   </div>
-  <div class="card" id="dnaCard" style="display:none">
-    <h2>🧬 Scent DNA</h2>
-    <div class="hint">notes and accords weighted by your stars</div>
-    <div id="dnaBody"></div>
-  </div>
   <div class="card" id="gapsCard" style="display:none">
     <h2>🕳 What your shelf is missing</h2>
     <div id="gapsBody"></div>
-  </div>
-  <div class="card" id="layerCard" style="display:none">
-    <h2>🧪 Layer on my shelf</h2>
-    <div id="layerBody"></div>
   </div>
   <div class="card" id="discCard" style="display:none">
     <h2>🎁 Discovery set — 5 samples to try</h2>
     <div id="discBody"></div>
   </div>
+  </div>
+  <div id="tabJournal" hidden>
+  <div class="card" id="blindCard" style="display:none">
+    <h2>🎲 Blind session</h2>
+    <div class="hint">shuffle 2–4 shelf items into coded samples — write impressions, reveal the names at once, then rate</div>
+    <div id="blindBody"></div>
+  </div>
+
+  <!-- review-3 feature 1: "For you" row from /api/recommend -->
+  <div class="card" id="dnaCard" style="display:none">
+    <h2>🧬 Scent DNA</h2>
+    <div class="hint">notes and accords weighted by your stars</div>
+    <div id="dnaBody"></div>
+  </div>
+  <div class="card" id="layerCard" style="display:none">
+    <h2>🧪 Layer on my shelf</h2>
+    <div id="layerBody"></div>
+  </div>
   <div class="card" id="wearLogCard" style="display:none">
     <h2>📔 Wear log</h2>
     <div class="hint">wears, last worn, ml left and cost per wear — stored in this browser only</div>
     <div id="wearLogBody"></div>
+  </div>
   </div>
 </main>
 <script>
@@ -325,12 +337,50 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     return out + '</span>';
   }
 
+  var _tab = 'shelf', wlFilter = '';
+  function switchTab(name){
+    _tab = name;
+    document.querySelectorAll('.pg-tabs [data-tab]').forEach(function(b){
+      var on = b.dataset.tab === name;
+      b.classList.toggle('primary', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('tabShelf').hidden = name !== 'shelf';
+    $('tabIdeas').hidden = name !== 'ideas';
+    $('tabJournal').hidden = name !== 'journal';
+    if(name === 'ideas'){
+      buildForYou(load()); buildDiff(load());
+      renderShelfExtras(load()); buildFeed(load().slice(0, 10));
+    } else if(name === 'journal'){
+      renderBlind(); renderWearLog(load());
+    }
+  }
+  document.querySelectorAll('.pg-tabs [data-tab]').forEach(function(b){
+    b.addEventListener('click', function(){ switchTab(b.dataset.tab); });
+  });
+  document.querySelectorAll('#statusFilter [data-stf]').forEach(function(b){
+    b.addEventListener('click', function(){
+      wlFilter = b.dataset.stf;
+      document.querySelectorAll('#statusFilter [data-stf]').forEach(function(x){
+        var on = x === b;
+        x.classList.toggle('primary', on);
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      render();
+    });
+  });
   function render(){
     var list = load();
+    var view = wlFilter ? list.filter(function(it){ return itemStatus(it) === wlFilter; }) : list;
     $('wlCount').textContent = list.length ? '(' + list.length + ')' : '';
-    $('wlTable').style.display = list.length ? 'table' : 'none';
-    $('wlEmpty').style.display = list.length ? 'none' : 'block';
-    $('wlTable').querySelector('tbody').innerHTML = list.map(function(it){
+    $('wlTable').style.display = view.length ? 'table' : 'none';
+    $('wlEmpty').style.display = view.length ? 'none' : 'block';
+    if(!view.length){
+      $('wlEmpty').innerHTML = list.length
+        ? '<b>No items with this status yet</b>Mark items in the table to see them here.'
+        : '<b>Your shelf is empty</b>Find perfumes in Search and add them here.<br><a class="pg-btn" href="/search">Browse perfumes</a>';
+    }
+    $('wlTable').querySelector('tbody').innerHTML = view.map(function(it){
       return '<tr data-row="' + it.id + '">' +
         '<td><span class="pname"><a href="' + detailUrl(it.id) + '">' +
         esc(it.name) + '</a></span><br><span class="pbrand">' + esc(it.brand) +
@@ -342,8 +392,6 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         '<td>' + statusHtml(it) + '</td>' +
         '<td><button class="rm" data-id="' + it.id + '" title="Remove from your shelf">Remove</button></td></tr>';
     }).join('');
-    // want-to-try chips
-    renderWants(list);
     renderBlind();
     // feed: cross-brand smells-like of the first 10 items
     buildFeed(list.slice(0, 10));
@@ -354,6 +402,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
 
   var _exGen = 0;
   function renderShelfExtras(list){
+    if(_tab !== 'ideas') return;
     var gen = ++_exGen;   // U59: superseded responses must not paint over a newer shelf
     var cards = ['dnaCard', 'gapsCard', 'layerCard', 'discCard'];
     if(!list.length){ cards.forEach(function(id){ $(id).style.display = 'none'; }); return; }
@@ -407,6 +456,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   function wLoad(){ try{ var v = JSON.parse(localStorage.getItem(WKEY) || '{}'); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }catch(e){ return {}; } }   // U61
   function wSave(v){ try{ localStorage.setItem(WKEY, JSON.stringify(v)); }catch(e){} }
   function renderWearLog(list){
+    if(_tab !== 'journal') return;
     var card = $('wearLogCard');
     if(!list.length){ card.style.display = 'none'; return; }
     card.style.display = 'block';
@@ -452,21 +502,13 @@ padding:2px 8px;cursor:pointer;font-size:12px}
       if(gen !== _sparkGen) return;
       var h = {};
       parts.forEach(function(p){ Object.assign(h, p); });
+      var anyTrend = Object.values(h).some(function(series){ return series.length >= 2; });
+      $('wlTable').classList.toggle('noTrend', !anyTrend);
       document.querySelectorAll('[data-spark]').forEach(function(td){
         var hist = h[td.getAttribute('data-spark')] || [];
         td.innerHTML = pgSparkMini(hist);
       });
     });
-  }
-
-  function renderWants(list){
-    var wants = list.filter(function(it){ return itemStatus(it) === 'want'; });
-    $('wantCard').style.display = wants.length ? 'block' : 'none';
-    $('wantChips').innerHTML = wants.map(function(it){
-      return '<span class="wchip"><a href="' + detailUrl(it.id) + '">' +
-             esc(it.name) + '</a><button type="button" class="x" data-id="' + it.id + '" title="unwant">×</button></span>';
-    }).join('');
-    $('wantCount').textContent = wants.length ? '(' + wants.length + ')' : '';
   }
 
   /* review-8 feature: blind sample session — coded samples, impressions in
@@ -506,6 +548,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
     renderBlind();
   }
   function renderBlind(){
+    if(_tab !== 'journal') return;
     var card = $('blindCard'), body = $('blindBody');
     var list = load(), s = bLoad();
     if(s && s.ids){
@@ -552,6 +595,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   });
 
   function buildFeed(items){
+    if(_tab !== 'ideas') return;
     var gen = ++_smGen, rev = _shelfRev;   /* review-8 P1: this build owns the card */
     var seen = {};
     load().forEach(function(it){ seen[it.id] = 1; });
@@ -978,6 +1022,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   /* review-3 feature 1: "For you" — /api/recommend seeded from the shelf */
   var forYouIds = {};   /* review-7: the smells-like feed skips these — one pick must not appear in both cards */
   function buildForYou(list){
+    if(_tab !== 'ideas') return;
     var card = $('forYouCard');
     var gen = ++_fyGen, rev = _shelfRev;   /* review-8 P1: this build owns the card */
     forYouIds = {};
@@ -1041,14 +1086,12 @@ padding:2px 8px;cursor:pointer;font-size:12px}
   /* review-3 feature 1: shelf vs the two most recent catalogue snapshots —
      hidden until a second snapshot exists (the endpoint reports ready=false) */
   function buildDiff(list){
+    if(_tab !== 'ideas') return;
     if(!list.length){ $('diffCard').style.display = 'none'; return; }   // U57: emptied shelf hides the card before any fetch
     fetch('/api/snapshot_diff?ids=' + encodeURIComponent(list.map(function(it){ return it.id; }).join(','))).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(d){
       if(!d) return;
       if(!d.ready){
-        /* review-4 #7: say WHY the diff is empty instead of hiding the card */
-        $('diffCard').style.display = 'block';
-        $('diffHint').textContent = d.reason || 'Needs a second snapshot — the diff compares two scrape dates and only one exists so far.';
-        $('diffChips').innerHTML = '';
+        $('diffCard').style.display = 'none';   // UX: snapshot-only UI hides until 2 snapshots
         return;
       }
       var byId = {}; list.forEach(function(it){ byId[it.id] = it; });
@@ -1062,7 +1105,7 @@ padding:2px 8px;cursor:pointer;font-size:12px}
         return '<span class="wchip"><a href="' + detailUrl(h.p.id) + '">' + esc(h.p.brand) + ' ' +
                esc(h.p.name) + '</a><span style="color:var(--muted);font-size:11px">' + esc(h.what) + '</span></span>';
       }).join('') : '<span class="hint">nothing changed on your shelf since ' + d.b + '</span>';
-    }).catch(function(){ $('diffCard').style.display = 'block'; $('diffHint').textContent = 'snapshot diff unavailable'; });   // U57: never a silent dead card
+    }).catch(function(){ $('diffCard').style.display = 'none'; });
   }
 
   /* review-3 feature 1: a #ids= share link merges into this browser, once */
