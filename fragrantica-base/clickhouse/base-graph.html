@@ -38,9 +38,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #stats{padding:8px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
 main{flex:1;position:relative;overflow:hidden}
 canvas{display:block;width:100%;height:100%}
-#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:10;transition:right .25s}
+/* audit G4: the toolbar box must not swallow canvas clicks — buttons re-enable pointer events below */
+#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:10;transition:right .25s;pointer-events:none}
 main:has(#details.open) #zoomctl{right:382px}
-#zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
+#zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1;pointer-events:auto}
 #zoomctl button:hover{border-color:var(--accent)}
 #hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:12px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4;pointer-events:none;transition:opacity .8s}
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
@@ -262,10 +263,21 @@ body:has(#details.open) #pgProfileBtn, body:has(#rail.open) #pgProfileBtn{displa
   .tn-link,.tn-btn,.pg-btn{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}
   .chip{min-height:40px;display:inline-flex;align-items:center;box-sizing:border-box}
 }
+/* ---- Motion: functional feedback shared by every surface (hover ease,
+   tactile press, tray rise). Stands down under reduced motion below. ---- */
+.tn-link,.tn-btn,.pg-btn,.pgprof-card .pgbtn,.chip{
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease,transform .09s ease;
+}
+.tn-btn:active,.pg-btn:active,.pgprof-card .pgbtn:active,.chip:active{transform:scale(.96)}
+@keyframes pgTrayUp{from{opacity:0;translate:0 16px}to{opacity:1;translate:0 0}}
+#cmpTray{animation:pgTrayUp .26s cubic-bezier(.16,1,.3,1)}
 /* Reduced motion: state changes stay, decoration stops. Targets only the
    animated surfaces (panel slide, trail morph, hint fade, sidebar, zoom). */
 @media (prefers-reduced-motion: reduce){
   #details,#details.open,#sidebar,#zoomctl,#trailBar,#hint,#cmpTray{transition:none !important}
+  .tn-link,.tn-btn,.pg-btn,.pgprof-card .pgbtn,.chip{transition:none !important}
+  .tn-btn:active,.pg-btn:active,.pgprof-card .pgbtn:active,.chip:active{transform:none !important}
+  #cmpTray{animation:none !important}
 }
 </style>
 <script>/* Shared shell (review: shared shell) — direction/gender vocabulary + nav behaviour.
@@ -465,10 +477,16 @@ document.addEventListener('DOMContentLoaded', function(){
   var tb = document.getElementById('themeBtn');
   function syncThemeAria(){
     if(!tb) return;
-    var light = (document.body && document.body.classList.contains('light')) ||
-                document.documentElement.getAttribute('data-theme') === 'light';
+    /* T2: trust saved pgTheme (the user's last explicit choice) — a stale DOM
+       signal from the other theme mechanism used to pin aria-pressed in both themes */
+    var saved = null;
+    try{ saved = localStorage.getItem('pgTheme'); }catch(e){}
+    var light = (saved === 'light' || saved === 'dark') ? saved === 'light'
+      : ((document.body && document.body.classList.contains('light')) ||
+         document.documentElement.getAttribute('data-theme') === 'light');
     tb.setAttribute('aria-pressed', light ? 'true' : 'false');
   }
+  if(tb) tb.addEventListener('click', syncThemeAria);   // T2: also refresh on toggle, same tick
   try{
     new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
     if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});
@@ -1370,7 +1388,7 @@ function initGraph(vis, edg){
      the same alpha a filter-change relayout uses */
   alpha = Object.keys(old).length ? 0.4 : 0.45;
   if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
-  if(firstLoad){ fitView(true); firstLoad = false; }
+  if(firstLoad){ fitView(true); if(!REDUCED_MOTION) entranceT0 = performance.now(); firstLoad = false; }
   // duplicate brand+name pairs get a year/gender suffix so labels stay unique
   const nameCount = {};
   nodes.forEach(n => { const k = n.p.brand + '|' + n.p.name; nameCount[k] = (nameCount[k]||0)+1; });
@@ -1502,6 +1520,8 @@ function draw(){
   }
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
   const _now = REDUCED_MOTION ? 0 : performance.now();
+  const _fxNow = performance.now();
+  if(entranceT0 && _fxNow - entranceT0 > 1800) entranceT0 = 0;   // bloom finished
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
   for(const n of nodes){
     n.rx = n.x + Math.sin(_now*0.00052 + n.ph)*_dAmp;
@@ -1609,28 +1629,49 @@ function draw(){
       if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // review-3: ring top 10% only
       if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
     }
-    ctx.globalAlpha = na;
-    ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
+    // motion fx: bloom-in scale (first load). Glow + 16% swell are the
+    // SELECTED node's signature only; hover gets a subtle 1.05 swell and a
+    // thinner ring so moving the cursor never reads as 'something got selected'.
+    const _es = entranceScale(n, _fxNow);
+    const _sel = n.id === state.selected;
+    const _hovd = hov != null && n.id === hov;
+    const _rr = n.r * _es * (_sel ? 1.16 : _hovd ? 1.05 : 1);
+    ctx.globalAlpha = na * Math.min(1, _es);
+    if(_sel && _es > 0.4 && !REDUCED_MOTION){ ctx.shadowBlur = 16; ctx.shadowColor = nodeColor(n.p); }
+    ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
+    ctx.shadowBlur = 0;
     if(cv > 0 && n.id !== state.selected){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.6/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 1.6/transform.k, 0, 7);
       ctx.strokeStyle = '#c9971c';
       ctx.lineWidth = Math.min(3, 0.8 + Math.log2(1+cv)/2.2)/transform.k;
       ctx.stroke();
     }
     if(n.id === state.selected){ ctx.lineWidth = 2.5/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
-    else if(hov && n.id === hov){ ctx.lineWidth = 2/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    else if(hov && n.id === hov){ ctx.lineWidth = 1.4/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     if(((state.pathHl && state.pathHl.nodeIds.has(n.id)) || (state.hoodHl && state.hoodHl.hop1.has(n.id))) && n.id !== state.selected && n.id !== hov){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 2.4/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 2.4/transform.k, 0, 7);
       ctx.lineWidth = 2/transform.k; ctx.strokeStyle = '#c9971c'; ctx.stroke();
     }
     else if(state.hoodHl && state.hoodHl.hop2.has(n.id) && n.id !== state.selected && n.id !== hov){
       // second ring: thin screen-constant gold so hop2 stays visible at overview zoom
       ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.8/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 1.8/transform.k, 0, 7);
       ctx.lineWidth = 1.2/transform.k; ctx.strokeStyle = 'rgba(232,193,90,0.55)'; ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+  // selection ripple: a gold ring expanding + fading out from the picked node
+  if(RIPPLES.length){
+    for(const rp of RIPPLES){
+      const n = nodeById[rp.id]; if(!n) continue;
+      const t = Math.min(1, (_fxNow - rp.t0) / 680);
+      const ease = 1 - Math.pow(1 - t, 3);                 // ease-out cubic
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + ease*44, 0, 7);
+      ctx.strokeStyle = `rgba(232,193,90,${(1-t)*0.5})`;
+      ctx.lineWidth = Math.max(0.4, 2.6*(1-t))/transform.k;
+      ctx.stroke();
+    }
   }
   // cluster labels (claim space first)
   ctx.textAlign = 'center';
@@ -1731,6 +1772,32 @@ function driftLoop(){
   driftRAF = requestAnimationFrame(driftLoop);
 }
 document.addEventListener('visibilitychange', () => { if(!document.hidden) pokeDrift(); });
+
+// ---------- motion fx: bloom-in entrance + selection ripple ----------
+// Garnish over the existing drift/force/camera motion; both stay dark under
+// prefers-reduced-motion. The entrance rides the load sim's own frames; only
+// the ripple needs a short bounded loop of its own.
+const RIPPLES = [];
+let rippleRAF = null, entranceT0 = 0;
+function easeOutBack(t){ const c = 1.70158, d = c + 1; return 1 + d*Math.pow(t-1,3) + c*Math.pow(t-1,2); }
+function entranceScale(n, now){
+  if(!entranceT0 || REDUCED_MOTION) return 1;
+  const t = (now - entranceT0 - n.ph*90) / 620;   // organic stagger rides the drift phase
+  return t >= 1 ? 1 : t <= 0 ? 0 : easeOutBack(t);
+}
+function addRipple(id){
+  if(REDUCED_MOTION || state.view !== 'graph' || !nodeById[id]) return;
+  RIPPLES.push({id, t0: performance.now()});
+  if(RIPPLES.length > 10) RIPPLES.shift();
+  if(!rippleRAF && !document.hidden) rippleRAF = requestAnimationFrame(rippleLoop);
+}
+function rippleLoop(){
+  rippleRAF = null;
+  const now = performance.now();
+  for(let i = RIPPLES.length - 1; i >= 0; i--) if(now - RIPPLES[i].t0 > 680) RIPPLES.splice(i, 1);
+  if(state.view === 'graph' && !document.hidden) draw();
+  if(RIPPLES.length && !document.hidden && !REDUCED_MOTION) rippleRAF = requestAnimationFrame(rippleLoop);
+}
 
 // ---------- point cloud (all 140k) ----------
 let cloudPendingCbs = [];
@@ -2334,8 +2401,15 @@ function pickNode(mx, my){
   }
   let best = null, bestD = 1e9;
   for(const n of nodes){
-    const d = Math.hypot(n.x-wx, n.y-wy);
-    if(d < n.r + 4/transform.k && d < bestD){ best = n; bestD = d; }
+    /* audit G1: pick at the DRAWN (drift) coords the render loop uses — hit-testing
+       base n.x/n.y selected a neighbour of the node under the cursor */
+    const px = typeof n.rx === 'number' ? n.rx : n.x;
+    const py = typeof n.ry === 'number' ? n.ry : n.y;
+    /* audit G2: tolerance hugs the drawn dot — n.r*k radius + 2px screen pad, with a
+       5px screen-space floor so tiny nodes stay clickable at overview zoom */
+    const tol = Math.max(n.r*transform.k + 2, 5)/transform.k;
+    const d = Math.hypot(px-wx, py-wy);
+    if(d < tol && d < bestD){ best = n; bestD = d; }
   }
   return best;
 }
@@ -2627,6 +2701,9 @@ canvas.addEventListener('blur', () => lensSetFocus(null));
 canvas.addEventListener('pointerleave', () => { if(document.activeElement !== canvas) lensSetFocus(null); });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
+  /* audit G3: cancel the Enter default — selectPerfume() below focuses #detClose, and the
+     same keydown's default action would re-click it and instantly close the panel */
+  e.preventDefault();
   /* review-5 :22 — when a suggestion row is highlighted the combobox
      handler below owns Enter (it selects the row); don't also run the
      plain-text lookup */
@@ -3343,6 +3420,7 @@ function selectPerfume(id){
     if(state.trail.length > 10) state.trail.shift();
   }
   state.selected = id;
+  addRipple(id);   // motion fx: gold ripple from the picked node
   /* review-3 ff5: on phones the filter drawer stayed open under the panel —
      Enter/🎲 never touch the canvas, so the pointerdown close never fired */
   const _sb = document.getElementById('sidebar');
