@@ -2800,7 +2800,7 @@ function selectPerfume(id){
     return;
   }
   document.getElementById('details').classList.add('open');
-  { const _dc = document.getElementById('detClose'); if(_dc) _dc.focus(); }   // U11: move focus into the panel
+  { const _dc = document.getElementById('detClose'); if(_dc) _dc.focus({preventScroll:true}); }   // U11: move focus into the panel. preventScroll: the off-canvas panel widens main's scroll box, so a plain focus() scroll-into-view jerks the canvas sideways (scrollLeft 0->377) and can stick — audit3
   document.getElementById('detBrand').innerHTML =
     pgLink('/brand/' + encodeURIComponent(p.brand), p.brand, ' title="Open brand dossier" style="color:var(--accent)"');
   document.getElementById('detName').textContent = p.name;
