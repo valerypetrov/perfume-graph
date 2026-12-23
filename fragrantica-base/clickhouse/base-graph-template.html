@@ -688,7 +688,7 @@ function initGraph(vis, edg){
      the same alpha a filter-change relayout uses */
   alpha = Object.keys(old).length ? 0.4 : 0.45;
   if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
-  if(firstLoad){ fitView(true); firstLoad = false; }
+  if(firstLoad){ fitView(true); if(!REDUCED_MOTION) entranceT0 = performance.now(); firstLoad = false; }
   // duplicate brand+name pairs get a year/gender suffix so labels stay unique
   const nameCount = {};
   nodes.forEach(n => { const k = n.p.brand + '|' + n.p.name; nameCount[k] = (nameCount[k]||0)+1; });
@@ -820,6 +820,8 @@ function draw(){
   }
   // living drift: subtle per-node float (screen-constant) so the graph feels alive
   const _now = REDUCED_MOTION ? 0 : performance.now();
+  const _fxNow = performance.now();
+  if(entranceT0 && _fxNow - entranceT0 > 1800) entranceT0 = 0;   // bloom finished
   const _dAmp = Math.min(24, 2.1 / Math.max(transform.k, 0.085));
   for(const n of nodes){
     n.rx = n.x + Math.sin(_now*0.00052 + n.ph)*_dAmp;
@@ -927,11 +929,17 @@ function draw(){
       if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // review-3: ring top 10% only
       if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
     }
-    ctx.globalAlpha = na;
-    ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r, 0, 7);
+    // motion fx: bloom-in scale (first load) + soft swell & glow on hover/select
+    const _es = entranceScale(n, _fxNow);
+    const _hot = n.id === state.selected || (hov != null && n.id === hov);
+    const _rr = n.r * _es * (_hot ? 1.16 : 1);
+    ctx.globalAlpha = na * Math.min(1, _es);
+    if(_hot && _es > 0.4 && !REDUCED_MOTION){ ctx.shadowBlur = 16; ctx.shadowColor = nodeColor(n.p); }
+    ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
+    ctx.shadowBlur = 0;
     if(cv > 0 && n.id !== state.selected){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.6/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 1.6/transform.k, 0, 7);
       ctx.strokeStyle = '#c9971c';
       ctx.lineWidth = Math.min(3, 0.8 + Math.log2(1+cv)/2.2)/transform.k;
       ctx.stroke();
@@ -939,16 +947,28 @@ function draw(){
     if(n.id === state.selected){ ctx.lineWidth = 2.5/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     else if(hov && n.id === hov){ ctx.lineWidth = 2/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     if(((state.pathHl && state.pathHl.nodeIds.has(n.id)) || (state.hoodHl && state.hoodHl.hop1.has(n.id))) && n.id !== state.selected && n.id !== hov){
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 2.4/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 2.4/transform.k, 0, 7);
       ctx.lineWidth = 2/transform.k; ctx.strokeStyle = '#c9971c'; ctx.stroke();
     }
     else if(state.hoodHl && state.hoodHl.hop2.has(n.id) && n.id !== state.selected && n.id !== hov){
       // second ring: thin screen-constant gold so hop2 stays visible at overview zoom
       ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + 1.8/transform.k, 0, 7);
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 1.8/transform.k, 0, 7);
       ctx.lineWidth = 1.2/transform.k; ctx.strokeStyle = 'rgba(232,193,90,0.55)'; ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+  // selection ripple: a gold ring expanding + fading out from the picked node
+  if(RIPPLES.length){
+    for(const rp of RIPPLES){
+      const n = nodeById[rp.id]; if(!n) continue;
+      const t = Math.min(1, (_fxNow - rp.t0) / 680);
+      const ease = 1 - Math.pow(1 - t, 3);                 // ease-out cubic
+      ctx.beginPath(); ctx.arc(n.rx, n.ry, n.r + ease*44, 0, 7);
+      ctx.strokeStyle = `rgba(232,193,90,${(1-t)*0.5})`;
+      ctx.lineWidth = Math.max(0.4, 2.6*(1-t))/transform.k;
+      ctx.stroke();
+    }
   }
   // cluster labels (claim space first)
   ctx.textAlign = 'center';
@@ -1049,6 +1069,32 @@ function driftLoop(){
   driftRAF = requestAnimationFrame(driftLoop);
 }
 document.addEventListener('visibilitychange', () => { if(!document.hidden) pokeDrift(); });
+
+// ---------- motion fx: bloom-in entrance + selection ripple ----------
+// Garnish over the existing drift/force/camera motion; both stay dark under
+// prefers-reduced-motion. The entrance rides the load sim's own frames; only
+// the ripple needs a short bounded loop of its own.
+const RIPPLES = [];
+let rippleRAF = null, entranceT0 = 0;
+function easeOutBack(t){ const c = 1.70158, d = c + 1; return 1 + d*Math.pow(t-1,3) + c*Math.pow(t-1,2); }
+function entranceScale(n, now){
+  if(!entranceT0 || REDUCED_MOTION) return 1;
+  const t = (now - entranceT0 - n.ph*90) / 620;   // organic stagger rides the drift phase
+  return t >= 1 ? 1 : t <= 0 ? 0 : easeOutBack(t);
+}
+function addRipple(id){
+  if(REDUCED_MOTION || state.view !== 'graph' || !nodeById[id]) return;
+  RIPPLES.push({id, t0: performance.now()});
+  if(RIPPLES.length > 10) RIPPLES.shift();
+  if(!rippleRAF && !document.hidden) rippleRAF = requestAnimationFrame(rippleLoop);
+}
+function rippleLoop(){
+  rippleRAF = null;
+  const now = performance.now();
+  for(let i = RIPPLES.length - 1; i >= 0; i--) if(now - RIPPLES[i].t0 > 680) RIPPLES.splice(i, 1);
+  if(state.view === 'graph' && !document.hidden) draw();
+  if(RIPPLES.length && !document.hidden && !REDUCED_MOTION) rippleRAF = requestAnimationFrame(rippleLoop);
+}
 
 // ---------- point cloud (all 140k) ----------
 let cloudPendingCbs = [];
@@ -2661,6 +2707,7 @@ function selectPerfume(id){
     if(state.trail.length > 10) state.trail.shift();
   }
   state.selected = id;
+  addRipple(id);   // motion fx: gold ripple from the picked node
   /* review-3 ff5: on phones the filter drawer stayed open under the panel —
      Enter/🎲 never touch the canvas, so the pointerdown close never fired */
   const _sb = document.getElementById('sidebar');
