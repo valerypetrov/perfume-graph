@@ -246,9 +246,10 @@ function renderTrends(){
     const g = e.target.closest ? e.target.closest('g[aria-label]') : null;
     if(g) cap.textContent = g.getAttribute('aria-label');
   };
-  box.onfocusin = show;
+  box.addEventListener('focusin', show);   /* audit2 M4: onfocusin/onfocusout are not IDL
+     handler attributes - those assignments were inert data properties */
   box.onclick = show;
-  box.onfocusout = e => { if(!box.contains(e.relatedTarget)) cap.textContent = ''; };
+  box.addEventListener('focusout', e => { if(!box.contains(e.relatedTarget)) cap.textContent = ''; });
 }
 
 function renderWanted(){
