@@ -1360,6 +1360,12 @@ function resize(){
   renderNow();
 }
 window.addEventListener('resize', resize);
+/* audit2 MAJOR-1: pg.js inserts/removes the data-age banner after load, so the canvas
+   box changes with no window-resize event and resize() never re-runs - the bitmap stays
+   stretched (hit-test offset up to 35px, clicks land on the wrong node). Re-measure on
+   ANY parent-box change; the canvas CSS box is layout-driven (independent of the bitmap
+   attribute), so this cannot feed back into a resize loop. */
+if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas.parentElement);
 
 function seatAt(n, i, d){
   const h = hubs[d] || {x:0,y:0};
@@ -2821,7 +2827,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     else if(e.key === 'Enter' && hi >= 0){
       e.preventDefault();
       const rows = box.querySelectorAll('.sgRow');
-      if(rows[hi]){ const n = rows[hi].dataset.n; hide(); lookupFocus(n, rows[hi].dataset.pid); }
+      if(rows[hi]){ const n = rows[hi].dataset.n, pid = rows[hi].dataset.pid; hide(); lookupFocus(n, pid); }
     }
   });
   qi.addEventListener('blur', () => setTimeout(hide, 150));
@@ -3261,6 +3267,16 @@ function bindSimRows(){
     el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } };   // U12: keyboard route into similar rows
   });
 }
+/* audit2 M3: the "why" buttons ([data-pair]) in Smells-like rows and path-bar hops were
+   rendered as accent links but had no handler (bindSimRows' go() skips them) - wire them
+   to fetchPath(), the same mechanism the compare tray's Path button uses */
+document.addEventListener('click', e => {
+  const wb = e.target.closest && e.target.closest('[data-pair]');
+  if(!wb) return;
+  const pp = String(wb.dataset.pair || '').split(',');
+  const wa = +pp[0], wz = +pp[1];
+  if(wa && wz){ e.preventDefault(); fetchPath(wa, wz); }
+});
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
    dashed although /api/neighbors answers; fill it + explain the scope */
 function simsFallback(id, secId){
@@ -4251,7 +4267,9 @@ async function lookupFocus(q, pid){
      the source row in production) */
   if(pid != null && pid !== '' && /^\d+$/.test(String(pid))){
     const iid = +pid;
-    ensureById(iid, () => { if(state.selected == null || state.selected === iid) focusExternal([iid]); },
+    const beforeSel = state.selected;   /* audit2 M1: a stale suggest click yields only
+       to a NEWER selection, not to any pre-existing one */
+    ensureById(iid, () => { if(state.selected === beforeSel) focusExternal([iid]); },
       () => flashPlaceholder(inp, 'lookup failed'));
     return;
   }
