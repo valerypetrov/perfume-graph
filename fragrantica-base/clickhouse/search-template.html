@@ -2215,7 +2215,8 @@ function renderCmpTray(){
       if(e.target.id === 'cmpPath' && cmpState.ids.length === 2) openPath();
     });
   }
-  if(!cmpState.ids.length){ t.style.display = 'none'; t.innerHTML = ''; return; }
+  const mn = $('main');
+  if(!cmpState.ids.length){ t.style.display = 'none'; t.innerHTML = ''; if(mn) mn.style.paddingBottom = ''; return; }
   t.style.display = 'flex';
   t.innerHTML = cmpState.ids.map(id =>
       '<span class="slot">' + esc(cmpState.labels[id] || ('perfume #' + id)) +
@@ -2226,6 +2227,7 @@ function renderCmpTray(){
       ? '<button id="cmpPath" title="Find how these two are connected in the community graph">' + pgIcon('compass') + ' Path</button>'
       : '') +
     '<button id="cmpClr" title="Clear" aria-label="Clear the compare tray">✕</button>';
+  if(mn) mn.style.paddingBottom = (t.offsetHeight + 30) + 'px';   // room so 'Show more' clears the fixed tray
 }
 function fetchPerf(id){
   return fetch('/api/perfume?id=' + id).then(r => {
