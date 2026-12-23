@@ -38,9 +38,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #stats{padding:8px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
 main{flex:1;position:relative;overflow:hidden}
 canvas{display:block;width:100%;height:100%}
-#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:10;transition:right .25s}
+/* audit G4: the toolbar box must not swallow canvas clicks — buttons re-enable pointer events below */
+#zoomctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;z-index:10;transition:right .25s;pointer-events:none}
 main:has(#details.open) #zoomctl{right:382px}
-#zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1}
+#zoomctl button{width:34px;height:34px;border-radius:8px;background:var(--zoom-bg);border:1px solid var(--border);color:var(--text);font-size:15px;cursor:pointer;line-height:1;pointer-events:auto}
 #zoomctl button:hover{border-color:var(--accent)}
 #hint{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:12px;background:var(--hint-bg);padding:4px 8px;border-radius:6px;z-index:4;pointer-events:none;transition:opacity .8s}
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center;display:none;z-index:5;max-width:360px}
@@ -1701,8 +1702,15 @@ function pickNode(mx, my){
   }
   let best = null, bestD = 1e9;
   for(const n of nodes){
-    const d = Math.hypot(n.x-wx, n.y-wy);
-    if(d < n.r + 4/transform.k && d < bestD){ best = n; bestD = d; }
+    /* audit G1: pick at the DRAWN (drift) coords the render loop uses — hit-testing
+       base n.x/n.y selected a neighbour of the node under the cursor */
+    const px = typeof n.rx === 'number' ? n.rx : n.x;
+    const py = typeof n.ry === 'number' ? n.ry : n.y;
+    /* audit G2: tolerance hugs the drawn dot — n.r*k radius + 2px screen pad, with a
+       5px screen-space floor so tiny nodes stay clickable at overview zoom */
+    const tol = Math.max(n.r*transform.k + 2, 5)/transform.k;
+    const d = Math.hypot(px-wx, py-wy);
+    if(d < tol && d < bestD){ best = n; bestD = d; }
   }
   return best;
 }
@@ -1994,6 +2002,9 @@ canvas.addEventListener('blur', () => lensSetFocus(null));
 canvas.addEventListener('pointerleave', () => { if(document.activeElement !== canvas) lensSetFocus(null); });
 document.getElementById('q').addEventListener('keydown', e => {
   if(e.key !== 'Enter') return;
+  /* audit G3: cancel the Enter default — selectPerfume() below focuses #detClose, and the
+     same keydown's default action would re-click it and instantly close the panel */
+  e.preventDefault();
   /* review-5 :22 — when a suggestion row is highlighted the combobox
      handler below owns Enter (it selects the row); don't also run the
      plain-text lookup */
