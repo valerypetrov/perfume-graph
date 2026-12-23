@@ -267,10 +267,11 @@ function renderDecade(){
   $('notTitle').textContent = TL_YEAR != null ? 'Notable launches — ' + TL_YEAR
                                               : 'Notable launches — ' + d.decade + 's';
   const nots = TL_YEAR != null ? d.notable.filter(n => n.year === TL_YEAR) : d.notable;
+  /* T1: DB names can end with "(YYYY)" — strip it so the appended year isn't doubled */
   $('notList').innerHTML =
     (nots.length ? nots : d.notable).map(n =>
     `<a class="notable" href="/search#/p/${n.id}">` +
-    `<span class="nm">${esc(n.brand)} — <b>${esc(n.name)}</b> <span style="color:var(--muted)">(${n.year})</span></span>` +
+    `<span class="nm">${esc(n.brand)} — <b>${esc((n.name || '').replace(/\s*\(\d{4}\)\s*$/, ''))}</b> <span style="color:var(--muted)">(${n.year})</span></span>` +
     `<span class="mt">${n.rating != null ? '★ ' + (+n.rating).toFixed(2) + ' · ' : ''}${fmt(n.votes)} votes</span></a>`).join('') +
     (TL_YEAR != null && !nots.length
       ? `<div class="hint">no notable launches recorded for ${TL_YEAR} — showing the whole ${d.decade}s instead</div>` : '');

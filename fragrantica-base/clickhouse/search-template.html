@@ -91,10 +91,10 @@ input:focus,select:focus{border-color:var(--accent)}
 @media (prefers-reduced-motion: reduce){.card-in{animation:none}}
 .card:hover,.card:focus-within{z-index:7}
 .card:hover{border-color:var(--accent)}
-.mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s}
+.mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s} /* S1: click-through — must not swallow #moreBtn clicks; chips opt back in */
 .card:hover .mlt{visibility:visible;opacity:1;transition-delay:.4s,0s}
 .card:focus-within .mlt{visibility:visible;opacity:1;transition-delay:0s,0s}
-.mlt .chip{font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlt .chip{pointer-events:auto;font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlt .chip .v{opacity:.55;margin-left:4px}
 .mlt:empty,.card:hover .mlt:empty,.card:focus-within .mlt:empty{visibility:hidden;opacity:0}
 .cmpAdd{position:absolute;top:6px;right:6px;z-index:2;font-size:13px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);opacity:0;transition:opacity .12s}
@@ -992,7 +992,8 @@ function cardHtml(p, i){
       '<div class="cname">' + esc(p.name) + '</div>' +
       '<div class="cmeta"><span class="dot" style="background:' + dirVar(p.dir) + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
-      '<div class="crate">' + rt + ' <span class="v">(' + fmt(p.rating_votes) + ' votes)</span>' +
+      /* S3: sort=votes ranks by total shelf votes — show that key, not rating_votes */
+      '<div class="crate">' + rt + ' <span class="v">(' + fmt(F.sort === 'votes' ? p.votes : p.rating_votes) + ' votes)</span>' +
         (p.rstd >= 1.4 ? ' <span class="divisive" style="font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
       '<div class="cbars">' + bar('Lasts', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('Projects', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('Value', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
       '<div class="cnotes" title="' + esc(notes) + '">' + esc(notes) + '</div>' +
@@ -2643,6 +2644,18 @@ function kbMove(d){
 $('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
 $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
 $('wearGoTop').addEventListener('click', () => { _wearTemp = null; openWear('today'); });   // U35: a stale temp must not override the season picker
+/* S2: season/daypart picks apply immediately while the Wear-today tab is open —
+   a stale temp must not swallow the new season (same rule as wearGoTop, U35) */
+function wearSelApply(){
+  const ov = $('wearOv');
+  if(!ov || ov.style.display !== 'block') return;                        // dialog closed — it reads the selects on open
+  const box = $('wearBox');
+  if(!box || !box.querySelector('[data-wear-mode="today"].on')) return;  // an occasion tab is showing; season/daypart do not apply there
+  _wearTemp = null;
+  wearTodayBody();
+}
+$('wearSeason').addEventListener('change', wearSelApply);
+$('wearDay').addEventListener('change', wearSelApply);
 
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;   // U36: never hijack browser shortcuts (Cmd+S/R/C…)

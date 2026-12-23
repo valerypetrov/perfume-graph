@@ -195,10 +195,16 @@ document.addEventListener('DOMContentLoaded', function(){
   var tb = document.getElementById('themeBtn');
   function syncThemeAria(){
     if(!tb) return;
-    var light = (document.body && document.body.classList.contains('light')) ||
-                document.documentElement.getAttribute('data-theme') === 'light';
+    /* T2: trust saved pgTheme (the user's last explicit choice) — a stale DOM
+       signal from the other theme mechanism used to pin aria-pressed in both themes */
+    var saved = null;
+    try{ saved = localStorage.getItem('pgTheme'); }catch(e){}
+    var light = (saved === 'light' || saved === 'dark') ? saved === 'light'
+      : ((document.body && document.body.classList.contains('light')) ||
+         document.documentElement.getAttribute('data-theme') === 'light');
     tb.setAttribute('aria-pressed', light ? 'true' : 'false');
   }
+  if(tb) tb.addEventListener('click', syncThemeAria);   // T2: also refresh on toggle, same tick
   try{
     new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
     if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});

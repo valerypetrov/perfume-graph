@@ -111,6 +111,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     $('seedChips').querySelectorAll('[data-unseed]').forEach(function(b){
       b.addEventListener('click', function(){
         seeds = seeds.filter(function(s){ return String(s.id) !== b.dataset.unseed; });
+        $('seedMsg').textContent = '';
         renderSeeds();
       });
     });
@@ -232,20 +233,29 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         if(my === giftSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>';
       });
   });
-  (function restoreGiftHash(){
-    var q = new URLSearchParams((location.hash || '').replace(/^#\/?/, ''));
+  var lastGiftHash = null, giftHashSeq = 0;
+  function restoreGiftHash(){
+    var raw = location.hash || '';
+    if(raw === lastGiftHash) return;
+    var q = new URLSearchParams(raw.replace(/^#\/?/, ''));
+    if(!q.has('ids') && !q.has('gender') && !q.has('budget')) return;
+    lastGiftHash = raw;
+    var my = ++giftHashSeq;
     var g = q.get('gender'); if(g) $('giftGender').value = g;
     var b = q.get('budget'); if(b) $('giftBudget').value = b;
     var ids = (q.get('ids') || '').split(',').map(Number).filter(function(x){ return x > 0; }).slice(0, 5);
     if(!ids.length) return;
     fetch('/api/perfume_batch?ids=' + ids.join(',')).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
+        if(my !== giftHashSeq) return;   // a newer hash owns the seeds
         if(!d || !d.items) return;
         seeds = Object.values(d.items).map(function(it){ return {id: it.id, brand: it.brand, name: it.name}; });
         renderSeeds();
         $('giftGo').click();
       }).catch(function(){});
-  })();
+  }
+  restoreGiftHash();
+  window.addEventListener('hashchange', restoreGiftHash);
 })();
 </script>
 </body>
