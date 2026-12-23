@@ -3365,9 +3365,17 @@ function trailName(id){
 }
 let _trailObs = null;
 function placeTrail(){
-  const b = document.getElementById('trailBar'), dp = document.getElementById('details');
-  if(!b || !dp) return;
+  const dp = document.getElementById('details');
+  if(!dp) return;
   const open = dp.classList.contains('open');
+  /* audit5: #bottomDock centers cmpTray + pathBar; shift the dock itself left of
+     the open details panel (the dock's own `right` is NOT overridden by the
+     #bottomDock>* rule, unlike #trailBar which lives outside the dock) so the
+     path bar stops occluding and swallowing clicks meant for the panel. */
+  const dock = document.getElementById('bottomDock');
+  if(dock) dock.style.right = open ? (dp.offsetWidth + 12) + 'px' : '';
+  const b = document.getElementById('trailBar');
+  if(!b) return;
   if(state.trail.length < 2){
     /* one pick: a small pill on the right; more picks stretch the bottom.
        audit: dodge the open details panel (its z-index 9 < this bar's 83) */
@@ -3385,7 +3393,14 @@ function renderTrail(){
   const bar = document.getElementById('trailBar');
   const dock = document.getElementById('bottomDock');
   const hint = document.getElementById('hint');
-  if(state.trail.length < 1){ if(bar) bar.style.display = 'none'; if(dock) dock.style.bottom = ''; if(hint) hint.style.visibility = ''; return; }
+  /* audit5: keep the dock-avoidance observer always active (it used to be created
+     only once a trail existed) so #bottomDock dodges the details panel even with
+     no trail picked. */
+  if(!_trailObs && document.getElementById('details')){
+    _trailObs = new MutationObserver(placeTrail);
+    _trailObs.observe(document.getElementById('details'), {attributes: true, attributeFilter: ['class']});
+  }
+  if(state.trail.length < 1){ if(bar) bar.style.display = 'none'; if(dock) dock.style.bottom = ''; if(hint) hint.style.visibility = ''; placeTrail(); return; }
   let b2 = bar;
   if(!b2){
     b2 = document.createElement('div'); b2.id = 'trailBar';
@@ -3412,10 +3427,6 @@ function renderTrail(){
   if(dock) dock.style.bottom = (b2.offsetHeight + 28) + 'px';   // lift the dock above the trail, whatever its height
   b2.querySelectorAll('.trChip, #trailClear').forEach(el => { el.style.pointerEvents = 'auto'; });   // clicks pass through the gaps to the canvas
   placeTrail();
-  if(!_trailObs && document.getElementById('details')){
-    _trailObs = new MutationObserver(placeTrail);
-    _trailObs.observe(document.getElementById('details'), {attributes: true, attributeFilter: ['class']});
-  }
   b2.querySelectorAll('.trChip').forEach(el => {
     el.onclick = () => {
       const i = +el.dataset.i, id = state.trail[i];
