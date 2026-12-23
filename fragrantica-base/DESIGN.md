@@ -1,6 +1,6 @@
 ---
 name: Perfume Graph
-description: A local-first explorer for 140,228 perfumes — similarity graph, search, gift finder, and watchlist.
+description: A local-first explorer for 140,228 perfumes — similarity graph, search, gift finder, and trend analytics.
 colors:
   accent: "#5fb3b3"
   accent-light: "#1f7a7a"
@@ -156,7 +156,7 @@ Flat tonal layering: page → panel → panel2, separated by 1px borders. Shadow
 
 **Cards** — panel surface, 1px border, 14px radius, 16–18px padding. Never nested cards; a card contains rows, not other cards.
 
-**Navigation** — sticky top nav, identical markup on every page: brand, links in one canonical order (Graph, Search, Gift, Watchlist, Timeline, Analytics, Houses, Playground), right-side actions. Active link is accent-filled.
+**Navigation** — sticky top nav, identical markup on every page: brand, links in one canonical order (Graph, Search, Gift, Timeline, Analytics, Houses, Playground), right-side actions. Active link is accent-filled.
 
 **Detail Sheet** — answer-first order: risk, "Smells like", pyramid, then the rest. Badges stay on one level (nowrap + scroll). The "why similar" link is pinned to the card bottom so it aligns across a row regardless of name length.
 

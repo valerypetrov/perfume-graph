@@ -27,7 +27,7 @@ Private project: a Fragrantica-derived perfume similarity graph with a web UI, l
 - **Templates**: `*-template.html` files; `base-graph-template.html` is the main graph UI (238 KB).
 - **Shared shell**: `shared/pg.css` + `shared/pg.js` — nav, theme, palette; inlined into `base-graph.html` artifact.
 - **Artifact**: `build_base_graph.py` reads the template + `shared/*` → `base-graph.html` (3.9 MB, self-contained).
-- **Pages**: `/` (graph), `/search`, `/timeline`, `/analytics`, `/playground`, `/watchlist`, `/compare`, `/brand/<name>`, `/perfumer/<name>`, `/note/<name>`.
+- **Pages**: `/` (graph), `/search`, `/timeline`, `/analytics`, `/playground`, `/compare`, `/brand/<name>`, `/perfumer/<name>`, `/note/<name>`.
 
 ## Deployment
 
@@ -42,7 +42,6 @@ Private project: a Fragrantica-derived perfume similarity graph with a web UI, l
 - Cache keys are JSON-lists of inputs, never delimiter-joined strings.
 - `</` in JSON payloads is escaped to `<\/` before inline substitution.
 - Direction values stored in Russian in DB, mapped to English via `DIR_EN` in `pg.js`.
-- Watchlist `status` is ownership (`have`/`want`/`tried`), independent of stars.
 - Sparkline history reads from `fragrance_snapshots`; `<2` snapshots shows placeholder, `≥2` shows trend.
 - Graph export: PNG (canvas), CSV/JSON (visible set, search-page column order).
 - Composition cloud: server embeds accord profile → random projection → u16 coords in cloud binary; client toggles layout.
