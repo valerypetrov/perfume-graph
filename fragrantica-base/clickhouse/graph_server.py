@@ -1571,7 +1571,11 @@ def search_clauses(p):
     # word-boundary match on the raw name — same extraction as _concentration)
     xbs = [v.strip()[:200] for v in p.get('xbrand', []) if v.strip()][:8]
     if xbs:
-        w.append("brand NOT IN (" + ','.join(_hl(v) for v in xbs) + ")")
+        # audit4: case-insensitive prefix match — keep brands that do NOT start
+        # with the term, so short names ("Lattafa") exclude "Lattafa Perfumes"
+        # instead of silently matching nothing (exact IN matched full names only).
+        for v in xbs:
+            w.append("positionCaseInsensitive(brand, " + _hl(v) + ") != 1")
     xps = [v.strip()[:40] for v in p.get('xperfumer', []) if v.strip()][:8]
     if xps:
         w.append("NOT hasAny(fragrances.perfumers, [" + ','.join(_hl(v) for v in xps) + "])")

@@ -1424,7 +1424,7 @@ function nlMaybeParse(){
   }
   nlRenderChips();
 }
-$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); nlMaybeParse(); syncHash(); doSearch(true); } });
+$('q').addEventListener('keydown', e => { if(e.key === 'Enter'){ clearTimeout(debTimer); nlMaybeParse(); applyStateToUI(); syncHash(); doSearch(true); } });
 $('sort').addEventListener('change', () => { F.sort = $('sort').value; F.sortUser = true; syncHash(); doSearch(true); });
 for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr'], ['ml','ml'], ['ms','ms'], ['mpv','mpv']]){
   $(id).addEventListener('change', () => {
