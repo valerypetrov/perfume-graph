@@ -929,12 +929,15 @@ function draw(){
       if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // review-3: ring top 10% only
       if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
     }
-    // motion fx: bloom-in scale (first load) + soft swell & glow on hover/select
+    // motion fx: bloom-in scale (first load). Glow + 16% swell are the
+    // SELECTED node's signature only; hover gets a subtle 1.05 swell and a
+    // thinner ring so moving the cursor never reads as 'something got selected'.
     const _es = entranceScale(n, _fxNow);
-    const _hot = n.id === state.selected || (hov != null && n.id === hov);
-    const _rr = n.r * _es * (_hot ? 1.16 : 1);
+    const _sel = n.id === state.selected;
+    const _hovd = hov != null && n.id === hov;
+    const _rr = n.r * _es * (_sel ? 1.16 : _hovd ? 1.05 : 1);
     ctx.globalAlpha = na * Math.min(1, _es);
-    if(_hot && _es > 0.4 && !REDUCED_MOTION){ ctx.shadowBlur = 16; ctx.shadowColor = nodeColor(n.p); }
+    if(_sel && _es > 0.4 && !REDUCED_MOTION){ ctx.shadowBlur = 16; ctx.shadowColor = nodeColor(n.p); }
     ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr, 0, 7);
     ctx.fillStyle = nodeColor(n.p); ctx.fill();
     ctx.shadowBlur = 0;
@@ -945,7 +948,7 @@ function draw(){
       ctx.stroke();
     }
     if(n.id === state.selected){ ctx.lineWidth = 2.5/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
-    else if(hov && n.id === hov){ ctx.lineWidth = 2/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
+    else if(hov && n.id === hov){ ctx.lineWidth = 1.4/transform.k; ctx.strokeStyle = CT.ring; ctx.stroke(); }
     if(((state.pathHl && state.pathHl.nodeIds.has(n.id)) || (state.hoodHl && state.hoodHl.hop1.has(n.id))) && n.id !== state.selected && n.id !== hov){
       ctx.beginPath(); ctx.arc(n.rx, n.ry, _rr + 2.4/transform.k, 0, 7);
       ctx.lineWidth = 2/transform.k; ctx.strokeStyle = '#c9971c'; ctx.stroke();
