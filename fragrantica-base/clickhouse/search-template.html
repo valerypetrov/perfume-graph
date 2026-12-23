@@ -342,7 +342,6 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
     <a class="tn-link" href="/">Graph</a>
     <a class="tn-link on" href="/search">Search</a>
     <a class="tn-link" href="/gift">Gift</a>
-    <a class="tn-link" href="/watchlist">Watchlist</a>
     <a class="tn-link" href="/timeline">Timeline</a>
     <a class="tn-link" href="/analytics">Analytics</a>
     <a class="tn-link" href="/compare">Houses</a>
@@ -1828,7 +1827,6 @@ function renderDetail(d){
   $('detail').innerHTML =
     '<div class="dactions">' +
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← Back</button>' +
-    '<button id="dWatch" title="Add / remove from watchlist">☆ Save</button>' +
     '<button id="dCmp" title="Add to compare">' + pgIcon('scale') + ' Compare</button>' +
     '<button id="dShare" title="Copy a link to this perfume">' + pgIcon('link') + ' Share</button>' +
     '<button id="dClose" title="Close">× Close</button></div>' +
@@ -1876,38 +1874,6 @@ function renderDetail(d){
   syncCmpMarks();
   /* review-3: history drives ← back so the URL always names the shown perfume */
   $('dBack').onclick = () => { if(detailStack.length) history.back(); };
-  // Review feature #9: watchlist star — one key with /watchlist (audit: the
-  // legacy '***' key here diverged from the page's 'pgWatchlist'; the
-  // watchlist migration merges old '***' entries into 'pgWatchlist').
-  (function(){
-    const dw = $('dWatch');
-    if(!dw) return;
-    const KEY = 'pgWatchlist';
-    /* Claude review P2 #24: valid JSON that is not an array (hand-edited
-       storage) crashed .some/.filter — treat it as empty */
-    const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
-    const paint = () => {
-      const on = read().some(it => it.id === p.id);
-      dw.textContent = on ? '★ Saved' : '☆ Save';
-      dw.style.color = on ? 'var(--star)' : '';
-      dw.title = on ? 'Remove from watchlist' : 'Add to watchlist';
-      dw.setAttribute('aria-pressed', on ? 'true' : 'false');   // U34
-    };
-    dw.onclick = () => {
-      let list = read();
-      if(list.some(it => it.id === p.id)){
-        list = list.filter(it => it.id !== p.id);
-        toast('Removed from watchlist');
-      } else {
-        list.unshift({id: p.id, brand: p.brand, name: p.name, year: p.year || 0,
-                      rating: p.rating, stars: 0, want: false, added: Date.now()});
-        toast('Added to watchlist — <a href="/watchlist" style="color:var(--accent);text-decoration:underline">see /watchlist</a>', true);
-      }
-      try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){}
-      paint();
-    };
-    paint();
-  })();
   if(!window.__detailScBound){   // one delegated listener for every .sc card, incl. async flankers
     window.__detailScBound = true;
     $('detail').addEventListener('click', e => {

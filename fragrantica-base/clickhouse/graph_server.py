@@ -55,7 +55,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/export.csv /api/result_stats /api/similar_batch
                     /api/snapshot_diff /api/note_trend /api/note_shifts
                     /api/brand /api/perfumer.
-  GET /timeline /analytics /watchlist /playground /brand/<name>
+  GET /timeline /analytics /playground /brand/<name>
                     /note/<name> /perfumer/<name> — page UIs (templates are
                     read per request; see the *_TPL constants).
   POST /api/playground  {"sql": "SELECT ..."} — read-only SQL, double-walled
@@ -101,7 +101,6 @@ BRAND_TPL = os.path.join(BASE, 'brand-template.html')
 PLAYGROUND_TPL = os.path.join(BASE, 'playground-template.html')
 NOTE_TPL = os.path.join(BASE, 'note-template.html')
 COMPARE_TPL = os.path.join(BASE, 'compare-template.html')
-WATCH_TPL = os.path.join(BASE, 'watchlist-template.html')
 GIFT_TPL = os.path.join(BASE, 'gift-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
 # review-4 F1/F9: hard staleness cap — with the snapshot tag unchanged, a
@@ -123,7 +122,7 @@ GENDER_IDX = {'female': 0, 'male': 1, 'unisex': 2}
 # of no-store (review server-misc). Excluded: playground (POST), health, cloud
 # (own etag), export.csv (attachment), desc (own max-age), refresh.
 _CACHE_PATHS = {'/', '/search', '/timeline', '/analytics', '/playground', '/compare',
-                '/watchlist', '/gift',
+                '/gift',
                 '/api/search', '/api/result_stats', '/api/facets', '/api/suggest',
                 '/api/perfume', '/api/timeline', '/api/analytics', '/api/note_trend',
                 '/api/note_shifts', '/api/compare_houses',
@@ -5302,9 +5301,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, open(NOTE_TPL if kind == 'note' else BRAND_TPL,
                                          encoding='utf-8').read(),
                                'text/html; charset=utf-8')
-            elif path == '/watchlist':
-                self._send(200, open(WATCH_TPL, encoding='utf-8').read(),
-                           'text/html; charset=utf-8')
             elif path == '/search':
                 self._send(200, open(SEARCH_TPL, encoding='utf-8').read(), 'text/html; charset=utf-8')
             elif path == '/gift':
