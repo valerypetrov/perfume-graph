@@ -709,15 +709,19 @@ function renderActiveFilters(){
   if(F.season) entries.push({label: 'Season: ' + F.season, key: 'season'});
   if(F.daypart) entries.push({label: 'Daypart: ' + F.daypart, key: 'daypart'});
   if(F.conc) entries.push({label: 'Concentration: ' + F.conc, key: 'conc'});
-  if(F.say) entries.push({label: 'People say: ' + F.say, key: 'say'});
-  if(F.xsay) entries.push({label: 'Avoid: ' + F.xsay, key: 'xsay'});
+  /* audit7: strip the raw pros:/cons: prefix the state stores — the label is for
+     humans; data-af keeps the raw value for removal */
+  if(F.say) entries.push({label: 'People say: ' + F.say.replace(/^pros?:\s*/i, ''), key: 'say'});
+  if(F.xsay) entries.push({label: 'Avoid: ' + F.xsay.replace(/^(?:pros|cons):\s*/i, ''), key: 'xsay'});
   if(F.family) entries.push({label: 'Family: ' + F.family, key: 'family'});
   if(F.collection) entries.push({label: 'Collection: ' + F.collection, key: 'collection'});
   if(F.pyr) entries.push({label: 'Position: ' + F.pyr, key: 'pyr'});
   if(F.ymin) entries.push({label: 'From ' + F.ymin, key: 'ymin'});
   if(F.ymax) entries.push({label: 'To ' + F.ymax, key: 'ymax'});
   if(F.mv && F.mv !== '100') entries.push({label: '≥' + F.mv + ' votes', key: 'mv'});
-  for(const k of ['mr', 'ml', 'ms', 'mpv']) if(F[k]) entries.push({label: k + ' ≥ ' + F[k], key: k});
+  /* audit7 S-4: human labels, not raw state keys ("Price value ≥ 4", not "mpv ≥ 4") */
+  const QUAL_LBL = {mr: 'Rating', ml: 'Longevity', ms: 'Sillage', mpv: 'Price value'};
+  for(const k of ['mr', 'ml', 'ms', 'mpv']) if(F[k]) entries.push({label: QUAL_LBL[k] + ' ≥ ' + F[k], key: k});
   if(F.nvar === '1') entries.push({label: 'Note variants', key: 'nvar'});
   if(!entries.length){ box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = '';
@@ -743,6 +747,9 @@ function openActiveGroups(){
   });
 }
 function applyStateToUI(){
+  /* audit7 S-3: the server swaps an inverted year range but the UI showed the
+     impossible "From 2010 / To 2000" — normalize so inputs, chips and hash agree */
+  if(F.ymin && F.ymax && +F.ymin > +F.ymax){ const t = F.ymin; F.ymin = F.ymax; F.ymax = t; }
   $('q').value = F.q;
   $('sort').value = F.sort;
   /* review-8: the eligibility explanation sits beside the control, not only
@@ -1219,7 +1226,7 @@ function makeFacet(kind, stateKey){
   function renderChips(){
     sec.classList.toggle('has', F[stateKey].length > 0);
     chips.innerHTML = F[stateKey].map((v, i) =>
-      '<button class="chip on" data-i="' + i + '">' + esc(v) + '<span class="x">×</span></button>').join('');
+      '<button class="chip on" aria-pressed="true" data-i="' + i + '">' + esc(v) + '<span class="x">×</span></button>').join('');
     if(kind === 'xnotes') syncAllergenBtns();   /* audit6 N2 */
   }
   chips.onclick = e => {
@@ -1350,8 +1357,9 @@ function nlParse(q){
   if((m = low.match(/\b((?:19|20)?\d{2})s\b/))){
     const yy = +m[1];
     const full = m[1].length === 2 ? (yy < 50 ? 2000 + yy : 1900 + yy) : yy;
-    found.push({facet:'ymin', val:String(full), label:m[1] + 's', token:m[0].trim()});
-    found.push({facet:'ymax', val:String(full + 9), label:m[1] + 's', token:m[0].trim()});
+    /* audit7 S-1: one chip per decade — ymin+ymax both labelled "90s" showed
+       two identical chips and removing both doubled the token ("90s 90s") */
+    found.push({facet:'decade', val:String(full), label:m[1] + 's', token:m[0].trim()});
     low = low.replace(m[0], ' ');
   }
   if((m = low.match(/\b(winter|spring|summer|autumn|fall)\b/))){
@@ -1392,8 +1400,14 @@ function nlApply(c){
   else if(c.facet === 'genders'){ if(!F.genders.includes(c.val)) F.genders.push(c.val); }
   else if(c.facet === 'dirs'){ if(!F.dirs.includes(c.val)) F.dirs.push(c.val); }
   else if(c.facet === 'conc') F.conc = c.val;
-  else if(c.facet === 'ymin') F.ymin = c.val;
-  else if(c.facet === 'ymax') F.ymax = c.val;
+  /* audit7 S-2: intersect year bounds instead of overwriting — 'before 1995 90s'
+     must stay ≤1994, 'after 1995 90s' must stay ≥1995 */
+  else if(c.facet === 'ymin') F.ymin = F.ymin ? String(Math.max(+F.ymin, +c.val)) : c.val;
+  else if(c.facet === 'ymax') F.ymax = F.ymax ? String(Math.min(+F.ymax, +c.val)) : c.val;
+  else if(c.facet === 'decade'){
+    F.ymin = F.ymin ? String(Math.max(+F.ymin, +c.val)) : c.val;
+    F.ymax = F.ymax ? String(Math.min(+F.ymax, +c.val + 9)) : String(+c.val + 9);
+  }
 }
 function nlClear(c){
   if(c.facet === 'season'){ if(F.season === c.val) F.season = ''; }
@@ -1403,6 +1417,10 @@ function nlClear(c){
   else if(c.facet === 'conc'){ if(F.conc === c.val) F.conc = ''; }
   else if(c.facet === 'ymin'){ if(F.ymin === c.val) F.ymin = ''; }
   else if(c.facet === 'ymax'){ if(F.ymax === c.val) F.ymax = ''; }
+  else if(c.facet === 'decade'){
+    if(F.ymin === c.val) F.ymin = '';
+    if(F.ymax === String(+c.val + 9)) F.ymax = '';
+  }
 }
 /* audit6 N1: drop parsed chips whose facet is no longer active, so removing a
    facet from anywhere (activeFilters chip, rail chip, year input) also clears
@@ -1415,8 +1433,11 @@ function nlPrune(){
     if(c.facet === 'genders') return F.genders.includes(c.val);
     if(c.facet === 'dirs')    return F.dirs.includes(c.val);
     if(c.facet === 'conc')    return F.conc === c.val;
-    if(c.facet === 'ymin')    return F.ymin === c.val;
-    if(c.facet === 'ymax')    return F.ymax === c.val;
+    /* audit7 S-2: a year chip stays while its bound is still respected — exact
+       equality pruned 'before 2020' silently when the 90s chip intersected it */
+    if(c.facet === 'ymin')    return F.ymin !== '' && +F.ymin >= +c.val;
+    if(c.facet === 'ymax')    return F.ymax !== '' && +F.ymax <= +c.val;
+    if(c.facet === 'decade')  return F.ymin !== '' && +F.ymin >= +c.val && F.ymax !== '' && +F.ymax <= +c.val + 9;
     return true;
   });
 }
@@ -1434,6 +1455,12 @@ function nlRenderChips(){
     if(!c) return;
     F._nl.splice(i, 1);
     nlClear(c);
+    /* audit7 S-2: removing a decade chip used to wipe the whole year range —
+       re-apply the remaining year chips so a still-active 'before 2020' bound
+       survives the decade chip's removal */
+    if(c.facet === 'ymin' || c.facet === 'ymax' || c.facet === 'decade'){
+      (F._nl || []).forEach(o => { if(o.facet === 'ymin' || o.facet === 'ymax' || o.facet === 'decade') nlApply(o); });
+    }
     F.q = (F.q + ' ' + c.token).trim();
     applyStateToUI();
     syncHash();
@@ -1464,6 +1491,12 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
   $(id).addEventListener('change', () => {
     const cv = clampNum(key, $(id).value.trim());
     F[key] = cv; $(id).value = cv;
+    /* audit7 S-3: typing an inverted range swaps it here so inputs and the hash
+       show what the server will actually filter */
+    if((key === 'ymin' || key === 'ymax') && F.ymin && F.ymax && +F.ymin > +F.ymax){
+      const t = F.ymin; F.ymin = F.ymax; F.ymax = t;
+      $('ymin').value = F.ymin; $('ymax').value = F.ymax;
+    }
     nlPrune(); nlRenderChips();
     syncHash(); doSearch(true);
   });
@@ -1484,7 +1517,16 @@ $('emptyDym').addEventListener('click', e => {
   if(!a) return;
   e.preventDefault();
   const x = lastDidYouMean[+a.dataset.dym];
-  if(x){ F.q = (x.brand + ' ' + x.name).trim(); $('q').value = F.q; syncHash(); doSearch(true); }
+  if(x){
+    /* audit7 R5-3/S-6: a suggestion naming an excluded house must lift that
+       exclusion, or the search stays empty and the suggestion looks broken */
+    const sb = String(x.brand || '').trim().toLowerCase();
+    if(sb && F.xbrand.some(b => sb.startsWith(String(b).trim().toLowerCase()))){
+      F.xbrand = F.xbrand.filter(b => !sb.startsWith(String(b).trim().toLowerCase()));
+      $('xbrandIn').value = F.xbrand.join(', ');
+    }
+    F.q = (x.brand + ' ' + x.name).trim(); $('q').value = F.q; syncHash(); doSearch(true);
+  }
 });
 /* ---------- exclude-phrase input (review #3) ---------- */
 function renderXsay(){

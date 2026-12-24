@@ -698,7 +698,14 @@ function acComplete(i){
   var it = acItems[i === undefined ? Math.max(acIdx, 0) : i];
   if (!it){ acClose(); return; }
   var s = sqlEl.selectionStart;
-  var start = s - acPrefix.length;
+  /* audit7 F3: the caret can move without an input event (mouse click, arrow
+     keys) — acPrefix is then stale and the splice lands mid-word
+     ("SELECTseasons…"). Re-derive the word at the caret; only complete when it
+     still matches the prefix the list was built for. */
+  var wm = sqlEl.value.slice(0, s).match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  var word = wm ? wm[0] : '';
+  if (!word || word.toLowerCase() !== acPrefix.toLowerCase()){ acClose(); return; }
+  var start = s - word.length;
   sqlEl.value = sqlEl.value.slice(0, start) + it.n + sqlEl.value.slice(sqlEl.selectionEnd);
   var cp = start + it.n.length;
   sqlEl.selectionStart = sqlEl.selectionEnd = cp;

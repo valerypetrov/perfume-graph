@@ -113,12 +113,12 @@ border-radius:20px;padding:4px 11px;font-size:12px;cursor:pointer}
   <span class="sub" id="sub">compare up to six houses: releases, direction mix, signature notes, similar houses</span>
 </header>
 <main>
-  <div id="err"></div>
+  <div id="err" aria-live="polite"></div>
   <div class="card">
     <div id="ctrlRow"></div>
     <div class="hint" style="margin-top:10px">Enter or “Compare” runs it — the URL keeps the house list, so links are shareable. Chips under “Similar houses” swap that column.</div>
   </div>
-  <div id="loading" style="display:none">comparing houses…</div>
+  <div id="loading" style="display:none" aria-live="polite">comparing houses…</div>
   <div id="houseGrid"></div>
   <div id="foot"></div>
 </main>
@@ -130,7 +130,7 @@ var ctrlRow = document.getElementById('ctrlRow');
 var grid = document.getElementById('houseGrid');
 var loading = document.getElementById('loading');
 var errBox = document.getElementById('err');
-var sub = document.getElementById('sub');
+var sub = document.getElementById('sub'), subDefault = sub.textContent;   /* audit7 C-1 */
 var foot = document.getElementById('foot');
 
 /* house picker popup: the top-300 houses (with launch counts) from
@@ -246,6 +246,7 @@ function makeInputRow(val){
   var x = document.createElement('button');
   x.className = 'xBtn'; x.type = 'button'; x.textContent = '✕';
   x.title = 'Remove this house';
+  x.setAttribute('aria-label', 'Remove this house');   /* audit7 C-2: glyph-only content has no accessible name; title loses to content in accname */
   x.onclick = () => { wrap.remove(); if(rows().length === 0) addRow(''); run(); };
   wrap.appendChild(x);
   return wrap;
@@ -388,6 +389,7 @@ function run(){
   if(!brands.length){
     grid.innerHTML = '';
     foot.textContent = '';
+    sub.textContent = subDefault;   /* audit7 C-1: the stale "N of M houses compared" contradicted the empty state */
     loading.style.display = 'none';   // U64: a stale in-flight request must not leave "comparing…" up
     if(_cmpCtl){ try{ _cmpCtl.abort(); }catch(e){} }
     errBox.textContent = 'Type at least one house name.';

@@ -184,7 +184,11 @@ function renderLaunches(){
     /* review-5 :45 — 12 of 13 decade labels overlapped at 390 px: thin the
        ticks to every 2nd/3rd, always keeping the selected decade */
     const tstep = bw < 24 ? 3 : bw < 34 ? 2 : 1;
-    const showTick = (i % tstep === 0) || SEL === d.decade;
+    /* audit7 F1: the always-shown selected label collided with an adjacent
+       stride label at narrow widths (1960s×1970s overlapped 8.6px @480) —
+       suppress the stride tick next to the selection when bars are tight */
+    const nearSel = d.decade === SEL - 10 || d.decade === SEL + 10;
+    const showTick = (i % tstep === 0 && !(bw < 40 && nearSel)) || SEL === d.decade;
     s += `<g class="bar${SEL === d.decade ? ' sel' : ''}" data-d="${d.decade}" tabindex="0" role="button"` +
          ` aria-pressed="${SEL === d.decade ? 'true' : 'false'}"` +
          ` aria-label="${d.decade}s decade: ${fmt(d.n)} launches${partNote}">` +
@@ -267,14 +271,18 @@ function renderDecade(){
   $('notTitle').textContent = TL_YEAR != null ? 'Notable launches — ' + TL_YEAR
                                               : 'Notable launches — ' + d.decade + 's';
   const nots = TL_YEAR != null ? d.notable.filter(n => n.year === TL_YEAR) : d.notable;
+  /* audit7 F4: the fallback hint claimed a fallback that rendered nothing
+     (y=2099: empty list + "showing the whole 2020s instead") — only claim it
+     when the decade fallback actually produced entries */
+  const notList = nots.length ? nots : d.notable;
   /* T1: DB names can end with "(YYYY)" — strip it so the appended year isn't doubled */
   $('notList').innerHTML =
-    (nots.length ? nots : d.notable).map(n =>
+    notList.map(n =>
     `<a class="notable" href="/search#/p/${n.id}">` +
     `<span class="nm">${esc(n.brand)} — <b>${esc((n.name || '').replace(/\s*\(\d{4}\)\s*$/, ''))}</b> <span style="color:var(--muted)">(${n.year})</span></span>` +
     `<span class="mt">${n.rating != null ? '★ ' + (+n.rating).toFixed(2) + ' · ' : ''}${fmt(n.votes)} votes</span></a>`).join('') +
     (TL_YEAR != null && !nots.length
-      ? `<div class="hint">no notable launches recorded for ${TL_YEAR} — showing the whole ${d.decade}s instead</div>` : '');
+      ? `<div class="hint">no notable launches recorded for ${TL_YEAR}${notList.length ? ' — showing the whole ' + d.decade + 's instead' : ''}</div>` : '');
   $('accCard').style.display = $('notCard').style.display = '';
 }
 
