@@ -2359,7 +2359,9 @@ function fitCloud(){
   const k = Math.min(2.5, Math.max(0.02, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible
   // review-4 #graph: set transform AND target — raw transform writes left the
   // camera target stale, so the next drift/animation snapped the view back
-  setCam(-((minX + maxX) / 2) * k, -((minY + maxY) / 2) * k, k, true);
+  /* audit6 m2: offset for the open details panel (as centerOn does) so the
+     cloud is framed in the visible area instead of rendering under the panel */
+  setCam(-((minX + maxX) / 2) * k + panelOffX(), -((minY + maxY) / 2) * k, k, true);
   drawCloud();
 }
 function renderNow(){
@@ -3384,8 +3386,16 @@ function placeTrail(){
     b.style.maxWidth = 'none';
     return;
   }
-  /* stretch along the bottom: full width, or up to the details panel edge */
-  b.style.left = '14px';
+  /* stretch along the bottom: from the filter sidebar's right edge (desktop)
+     to the details panel edge. audit6: flat left:14px ran under the 305px
+     sidebar and buried its legend; mobile sidebar is a fixed drawer */
+  const sbEl = document.getElementById('sidebar');
+  let leftPx = 14;
+  if(sbEl && getComputedStyle(sbEl).position !== 'fixed'){
+    const sbR = sbEl.getBoundingClientRect();
+    if(sbR.width > 0) leftPx = Math.round(sbR.right) + 14;
+  }
+  b.style.left = leftPx + 'px';
   b.style.right = open ? (dp.offsetWidth + 12) + 'px' : '14px';
   b.style.maxWidth = 'none';
 }
