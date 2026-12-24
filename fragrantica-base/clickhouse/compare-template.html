@@ -382,6 +382,7 @@ function setInputs(brands){
 var _cmpReq = 0, _cmpCtl = null;
 function run(){
   var brands = readBrands();
+  var requestedRows = rows().length;   /* audit6 INFO-2: capture the DOM row count before the canonicalizing rebuild's setInputs() overwrites it, so the six-house cap note survives */
   var myReq = ++_cmpReq;
   errBox.style.display = 'none';
   if(!brands.length){
@@ -391,6 +392,7 @@ function run(){
     if(_cmpCtl){ try{ _cmpCtl.abort(); }catch(e){} }
     errBox.textContent = 'Type at least one house name.';
     errBox.style.display = 'block';
+    syncURL(brands);   /* audit6 INFO-1: clear the stale ?brands= so reload/share can't resurrect a removed house */
     return;
   }
   syncURL(brands);
@@ -434,7 +436,7 @@ function run(){
       }
       grid.innerHTML = '';
       sub.textContent = (d.brands || []).length + ' of ' + order.length + ' houses compared' +
-        (rows().length > 6 ? ' — the comparison caps at six houses' : '');
+        (requestedRows > 6 ? ' — the comparison caps at six houses' : '');
       /* review-5 :50 — say why nothing rendered instead of an empty grid */
       if(!(d.houses || []).length){
         errBox.textContent = 'Nothing to compare: none of these names resolved to a house in the corpus. Check the spelling, or replace a column with a similar house.';
