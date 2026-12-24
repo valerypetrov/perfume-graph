@@ -900,7 +900,7 @@ function pgSparkMini(hist){
       </select>
       <div class="lbl">Explore</div>
       <button id="luckyBtn" style="margin-top:6px;width:100%"><svg class="ic" style="vertical-align:-3px" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg> Feeling lucky</button>
-      <button id="bridgeBtn" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
+      <button id="bridgeBtn" aria-pressed="false" style="margin-top:6px;width:100%" title="Bridge ranks cross-direction links — perfumes whose votes cross direction clusters; Family instead groups community votes">⤨ Bridge mode</button>
       <button id="famBtn" style="margin-top:6px;width:100%" title="Browse scent families — communities of up-voted &quot;smells like&quot; links, named after their most-voted member">👪 Scent families</button>
       <button id="famClearBtn" style="display:none;margin-top:6px;width:100%;color:var(--accent)" title="Leave the family view">✕ Clear family view</button>
       <div class="lbl">Graph space</div>
@@ -3179,7 +3179,9 @@ function renderPathBar(d){
   });
   const _ro0 = document.getElementById('pathRemindsOnly');
   html += ' <label style="margin-left:10px;color:var(--muted);cursor:pointer"><input type="checkbox" id="pathBarReminds"' + (_ro0 && _ro0.checked ? ' checked' : '') + '> smells-like only</label>';
-  html += ' <button id="pathBarClose" style="margin-left:8px;cursor:pointer;background:none;border:none;color:var(--muted);font-size:14px" title="Close and clear highlight">✕</button>';
+  /* audit7 C: the bar scrolls internally and the ✕ sat at x=1567 outside a
+     1440 viewport — pin it to the scrollport's right edge */
+  html += ' <button id="pathBarClose" style="position:sticky;right:0;display:inline-block;background:var(--panel);padding-left:8px;margin-left:8px;cursor:pointer;border:none;color:var(--muted);font-size:14px" title="Close and clear highlight">✕</button>';
   bar.innerHTML = html;
   bar.style.display = 'block';
   bar.querySelectorAll('.pbChip').forEach(el => {
@@ -3384,10 +3386,17 @@ function placeTrail(){
      the open details panel (the dock's own `right` is NOT overridden by the
      #bottomDock>* rule, unlike #trailBar which lives outside the dock) so the
      path bar stops occluding and swallowing clicks meant for the panel. */
+  /* audit7 A/D: on phones #details is a full-width sheet (width:100%) — dodging
+     it with right:offsetWidth+12 collapsed the trail to a 22px sliver and
+     over-constrained the dock (740px at vw480). While the sheet covers the
+     screen the trail hides and the dock spans the viewport. */
+  const sheet = open && dp.offsetWidth >= window.innerWidth - 4;
   const dock = document.getElementById('bottomDock');
-  if(dock) dock.style.right = open ? (dp.offsetWidth + 12) + 'px' : '';
+  if(dock) dock.style.right = (open && !sheet) ? (dp.offsetWidth + 12) + 'px' : '';
   const b = document.getElementById('trailBar');
   if(!b) return;
+  if(sheet){ b.style.visibility = 'hidden'; return; }
+  b.style.visibility = '';
   if(state.trail.length < 2){
     /* one pick: a small pill anchored LEFT (just right of the filter sidebar) -
        user pref: the trail lives on the left, never hugging the right edge;
@@ -3403,6 +3412,9 @@ function placeTrail(){
   b.style.right = open ? (dp.offsetWidth + 12) + 'px' : '14px';
   b.style.maxWidth = 'none';
 }
+/* audit7 B: the bar kept its inline left/right after a viewport resize and
+   buried the sidebar legend (or collapsed to a sliver) — re-place on resize */
+window.addEventListener('resize', renderTrail);
 function renderTrail(){
   const bar = document.getElementById('trailBar');
   const dock = document.getElementById('bottomDock');
@@ -3675,12 +3687,21 @@ function dlgClose(ov){
   const dockEl = document.getElementById('bottomDock');
   const tray = document.createElement('div'); tray.id = 'cmpTray'; dockEl.appendChild(tray);
   const detEl = document.getElementById('details');
+  /* audit7 D: dodging the full-width phone sheet with padding squeezed the
+     dock's content box negative — the dock rendered 960px wide at vw480 and
+     the tray hung past the viewport. The sheet covers the dock anyway, so
+     don't dodge it; recompute on resize too (the observer misses that). */
+  const dockDodge = () => {
+    if(!detEl) return;
+    const open = detEl.classList.contains('open');
+    const sheet = open && detEl.offsetWidth >= window.innerWidth - 4;
+    const w = (open && !sheet) ? (detEl.offsetWidth || 370) : 0;
+    dockEl.style.padding = '0 ' + w + 'px';
+  };
   if(detEl && window.MutationObserver){
-    new MutationObserver(() => {
-      const w = detEl.classList.contains('open') ? (detEl.offsetWidth || 370) : 0;
-      dockEl.style.padding = '0 ' + w + 'px';
-    }).observe(detEl, {attributes: true, attributeFilter: ['class']});
+    new MutationObserver(dockDodge).observe(detEl, {attributes: true, attributeFilter: ['class']});
   }
+  window.addEventListener('resize', dockDodge);
   const ov = document.createElement('div'); ov.id = 'cmpOverlay';
   ov.innerHTML = '<div id="cmpBox"></div>'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Side-by-side compare'); document.body.appendChild(ov);
   ov.addEventListener('click', e => { if(e.target === ov) closeCompare(); });
@@ -4361,6 +4382,7 @@ document.getElementById('bridgeBtn').addEventListener('click', () => {
   b.style.borderColor = on ? 'var(--gold)' : '';
   b.style.color = on ? 'var(--gold)' : '';
   b.textContent = on ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');   /* audit7 E */
   bridgeCacheKey = null;
   buildLegend(visiblePerfumes());
   if(state.view === 'graph') draw();
