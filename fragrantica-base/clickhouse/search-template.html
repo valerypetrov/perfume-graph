@@ -1080,6 +1080,9 @@ function chipRow(el, items, isOn, onToggle){
   };
 }
 function renderStaticChips(){
+  /* audit6 N1: re-sync the plain-language chip row to facet state on every
+     rail re-render; rail toggles and applyStateToUI both funnel through here */
+  nlPrune(); nlRenderChips();
   /* feature #9: concentration chips — static vocabulary, no facets needed */
   chipRow($('chConc'), CONC_VOCAB.map(v => ({v: v, l: v})),
     v => F.conc === v,
@@ -1217,6 +1220,7 @@ function makeFacet(kind, stateKey){
     sec.classList.toggle('has', F[stateKey].length > 0);
     chips.innerHTML = F[stateKey].map((v, i) =>
       '<button class="chip on" data-i="' + i + '">' + esc(v) + '<span class="x">×</span></button>').join('');
+    if(kind === 'xnotes') syncAllergenBtns();   /* audit6 N2 */
   }
   chips.onclick = e => {
     const b = e.target.closest('.chip');
@@ -1290,8 +1294,23 @@ const facetApis = {};
 for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers'],
                           ['xnotes','xnotes'], ['xaccords','xaccords']])
   facetApis[kind] = makeFacet(kind, key);
+/* audit6 N2: reflect the exclude state on the allergen preset buttons so they
+   read as toggles, not add-only shortcuts - removal used to live only in the
+   chip row, leaving no pressed-state feedback on the buttons themselves */
+function syncAllergenBtns(){
+  const ex = (F.xnotes || []).map(x => String(x).toLowerCase());
+  document.querySelectorAll('[data-allergen]').forEach(b => {
+    const on = ex.includes(String(b.dataset.allergen).toLowerCase());
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
 document.querySelectorAll('[data-allergen]').forEach(b => b.addEventListener('click', () => {
-  if(facetApis.xnotes && facetApis.xnotes.add) facetApis.xnotes.add(b.dataset.allergen);
+  if(!facetApis.xnotes) return;
+  const a = b.dataset.allergen;
+  const i = (F.xnotes || []).findIndex(x => String(x).toLowerCase() === a.toLowerCase());
+  if(i >= 0){ F.xnotes.splice(i, 1); facetApis.xnotes.refresh(); syncHash(); doSearch(true); }
+  else facetApis.xnotes.add(a);
 }));
 
 /* ---------- plain inputs ---------- */
@@ -1385,6 +1404,22 @@ function nlClear(c){
   else if(c.facet === 'ymin'){ if(F.ymin === c.val) F.ymin = ''; }
   else if(c.facet === 'ymax'){ if(F.ymax === c.val) F.ymax = ''; }
 }
+/* audit6 N1: drop parsed chips whose facet is no longer active, so removing a
+   facet from anywhere (activeFilters chip, rail chip, year input) also clears
+   the matching plain-language chip; the two states were drifting apart */
+function nlPrune(){
+  if(!F._nl || !F._nl.length) return;
+  F._nl = F._nl.filter(c => {
+    if(c.facet === 'season')  return F.season === c.val;
+    if(c.facet === 'daypart') return F.daypart === c.val;
+    if(c.facet === 'genders') return F.genders.includes(c.val);
+    if(c.facet === 'dirs')    return F.dirs.includes(c.val);
+    if(c.facet === 'conc')    return F.conc === c.val;
+    if(c.facet === 'ymin')    return F.ymin === c.val;
+    if(c.facet === 'ymax')    return F.ymax === c.val;
+    return true;
+  });
+}
 function nlRenderChips(){
   const box = $('nlChips');
   if(!box) return;
@@ -1400,8 +1435,7 @@ function nlRenderChips(){
     F._nl.splice(i, 1);
     nlClear(c);
     F.q = (F.q + ' ' + c.token).trim();
-    $('q').value = F.q;
-    nlRenderChips();
+    applyStateToUI();
     syncHash();
     doSearch(true);
   });
@@ -1430,6 +1464,7 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
   $(id).addEventListener('change', () => {
     const cv = clampNum(key, $(id).value.trim());
     F[key] = cv; $(id).value = cv;
+    nlPrune(); nlRenderChips();
     syncHash(); doSearch(true);
   });
 }
@@ -2356,7 +2391,7 @@ function renderCmp(a, b){
     : noteRow('Notes', a.flat_notes, b.flat_notes);
   const numEq = (x, y) => Math.round((+x || 0) * 10) === Math.round((+y || 0) * 10);
   $('cmpBody').innerHTML =
-    '<h2 style="margin-bottom:14px">Compare <button id="cmpDiffBtn" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
+    '<h2 style="margin-bottom:14px">Compare <button id="cmpDiffBtn" aria-pressed="false" title="Hide rows where both columns are equal" style="margin-left:10px;font-size:11px;padding:3px 10px;border-radius:7px;border:1px solid var(--border);background:var(--panel2);cursor:pointer">Differences only</button></h2>' +
     '<table class="cmpTable"><tr><th></th>' +
       '<td class="cmpName" data-cid="' + a.id + '" tabindex="0" role="button">' + esc(a.brand) + ' — ' + esc(a.name) + '</td>' +
       '<td class="cmpName" data-cid="' + b.id + '" tabindex="0" role="button">' + esc(b.brand) + ' — ' + esc(b.name) + '</td></tr>' +
@@ -2387,6 +2422,7 @@ function renderCmp(a, b){
   if(db) db.onclick = () => {
     const t = $('cmpBody').querySelector('.cmpTable');
     const on = t.classList.toggle('diffOnly');
+    db.setAttribute('aria-pressed', on ? 'true' : 'false');
     db.style.background = on ? 'var(--sel)' : 'var(--panel2)';
     db.style.color = on ? 'var(--sel-text)' : '';
   };
