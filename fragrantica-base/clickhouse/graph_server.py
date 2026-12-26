@@ -2549,7 +2549,7 @@ def get_desc(pid):
     return {'url': rows[0]['url'], 'desc': rows[0]['description']}
 
 
-def build_wear_today(season, daypart, genders, dirs, temp=None):
+def build_wear_today(season, daypart, genders, dirs, temp=None, ids=None):
     """Review FIX5: the old ranking put niche novelties on the podium (a 2026
     release with 23 rating votes topped Winter/night). Now: smoothed season +
     daypart share x log(votes) — the log term rewards evidence, the >= 300
@@ -2568,6 +2568,8 @@ def build_wear_today(season, daypart, genders, dirs, temp=None):
     d = [x for x in re.split(r'[\s,]+', dirs) if x in DIR_ORDER]
     if d:
         w.append("toString(direction) IN (" + ','.join("'%s'" % x for x in d) + ")")
+    if ids:
+        w.append("id IN (" + ','.join(map(str, ids)) + ")")
     stot = ("ifNull(seasons['winter'],0)+ifNull(seasons['spring'],0)"
             "+ifNull(seasons['summer'],0)+ifNull(seasons['autumn'],0)")
     dtot = "ifNull(daypart['day'],0)+ifNull(daypart['night'],0)"
@@ -5437,12 +5439,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 genders = (qs.get('genders') or [''])[0][:60]
                 dirs = (qs.get('dirs') or [''])[0][:120]
+                _wt_ids = _parse_ids(qs, cap=200)
                 # review-9 P2-25: structured cache key — ':'-joined fields collided
                 # when genders/dirs themselves contained a colon
-                _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs, temp])
+                _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs, temp, _wt_ids])
                 self._send(200, json.dumps(
                     _bounded(_wt_key, TTL,
-                             lambda: build_wear_today(season, daypart, genders, dirs, temp)),
+                             lambda: build_wear_today(season, daypart, genders, dirs, temp, _wt_ids)),
                     ensure_ascii=False))
             elif path == '/api/desc':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

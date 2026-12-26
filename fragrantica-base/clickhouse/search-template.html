@@ -371,6 +371,9 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
   </select>
   <button class="tbtn" id="randBtn" title="Random perfume (r)" aria-label="Random perfume"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg></button>
   <button class="tbtn" id="wearGoTop" title="Wear today picks" aria-label="Wear today"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span class="tlabel"> Wear today</span></button>
+  <button class="tbtn" id="tasteBtn" title="My taste profile" aria-label="Taste profile">♥ Taste</button>
+  <button class="tbtn" id="dupeBtn" title="Dupe finder" aria-label="Dupe finder">Dupes</button>
+  <button class="tbtn" id="gameBtn" title="Note guessing game" aria-label="Note game">🎲 Notes</button>
   <button class="tbtn" id="filtBtn" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="rail"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg> Filters</button>
   <button class="tbtn" id="savedBtn" title="Saved searches"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.2L6 21z"/></svg> Saved</button>
 </div>
@@ -1730,6 +1733,18 @@ function loadDetailExtras(pid, drift){
       : '') + (drift.reformulation_mentions
       ? '<span style="color:var(--muted)"> · ' + drift.reformulation_mentions + ' review(s) mention reformulation / new batch</span>' : ''));
   }
+  fetch('/api/history?ids=' + pid).then(r => r.ok ? r.json() : null).then(d => {
+    if(gen !== _detGen || !d) return;
+    const series = d[String(pid)];
+    if(!series || series.length < 2) return;
+    const first = series[0], last = series[series.length - 1];
+    const drop = last.rating - first.rating;
+    const pts = series.map((s, i) => (i / (series.length - 1) * 120).toFixed(1) + ',' + (36 - (s.rating - 2.5) * 12).toFixed(1)).join(' ');
+    const flag = drop <= -0.15 ? ' ⚠ rating down ' + drop.toFixed(2) + ' since ' + first.d : '';
+    show('driftBox', (drift && drift.reformulation_mentions ? drift.reformulation_mentions + ' review(s) mention reformulation / new batch · ' : '') +
+      'rating ' + (first.rating != null ? (+first.rating).toFixed(2) : '—') + ' → ' + (last.rating != null ? (+last.rating).toFixed(2) : '—') + ' over ' + series.length + ' snapshots' + flag +
+      '<svg width="120" height="40" style="display:block;margin-top:6px"><polyline points="' + pts + '" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>');
+  }).catch(() => {});
   fetch('/api/flankers?id=' + pid).then(r => r.ok ? r.json() : null).then(d => {
     if(gen !== _detGen || !d || !d.rows || !d.rows.length) return;
     show('flkBox', '<div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Same house, same name stem — concentration is only in the name, so this is a best-guess grouping.</div>' +
@@ -1896,7 +1911,7 @@ function renderDetail(d){
       voteBars('Community gender', p.community_gender, ['female','female_leaning','unisex','male_leaning','male']) +
     '</div></div>' : '') +
     '<div class="dsec"><h3>Graph around this perfume</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Built live from ClickHouse — community “smells like” votes, or composition similarity when there are no votes yet. Click a node to open it.</div><div id="egoBox"><div style="color:var(--muted);font-size:12.5px">building…</div></div></div>' +
-    '<div class="dsec" id="driftSec" style="display:none"><h3>Rating drift</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
+    '<div class="dsec" id="driftSec" style="display:none"><h3>Reformulation watch</h3><div id="driftBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec" id="flkSec" style="display:none"><h3>Versions &amp; flankers</h3><div id="flkBox"></div></div>' +
     '<div class="dsec" id="repSec" style="display:none"><h3>Closest living alternatives</h3><div id="repBox"></div></div>' +
     '<div class="dsec" id="revSec" style="display:none"><h3>Reviews</h3><div style="display:flex;gap:6px;margin-bottom:8px"><input id="revQ" aria-label="Filter reviews by text" placeholder="reviews mention…" style="flex:1;min-width:0"><button id="revGo">Search</button><span id="revTot" style="color:var(--muted);font-size:12px"></span></div><div id="revBox"></div></div>' +
@@ -1908,6 +1923,10 @@ function renderDetail(d){
     '<button id="dBack" title="Back" style="display:' + (detailStack.length ? 'block' : 'none') + '">← Back</button>' +
     '<button id="dCmp" title="Add to compare">' + pgIcon('scale') + ' Compare</button>' +
     '<button id="dShare" title="Copy a link to this perfume">' + pgIcon('link') + ' Share</button>' +
+    '<button id="dLike" title="Love it — feeds your taste profile">Love</button>' +
+    '<button id="dDislike" title="Not for me — feeds your taste profile">Skip</button>' +
+    '<button id="dOwn" title="I own this">Own</button>' +
+    '<button id="dLayer" title="Layer with my collection">⚗ Layer</button>' +
     '<button id="dClose" title="Close">× Close</button></div>' +
     '<div class="dhead"><div class="dthumb">' + BOTTLE + '<img src="' + bigUrl(p.id) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>' +
     '<div class="dtitle"><div class="dbrand" data-brand="' + esc(p.brand) + '" tabindex="0" role="button" style="cursor:pointer" title="Open brand dossier">' + esc(p.brand) + '</div>' +
@@ -1925,12 +1944,14 @@ function renderDetail(d){
       ' · have ' + fmt(p.have || 0) + ' · had ' + fmt(p.had || 0) + ' · want ' + fmt(p.want || 0) + '</span></div>' +
     '</div></div>' +
     riskSec + smellsSec +
+    '<div class="dsec" id="persFitSec" style="display:none"><h3>Personal fit</h3><div id="persFitBox" style="font-size:12.5px"></div></div>' +
     '<div class="dsec"><h3>Like this, but…</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">The same smells-like neighbourhood, with one family, house or note ruled out.</div><div id="simExBox"></div></div>' +
     '<div class="dsec"><h3>Pyramid</h3>' + pyr + '</div>' +
     ((p.accords || []).length ? '<div class="dsec"><h3>Main accords (strongest first)</h3><div class="accchips">' + accs + '</div></div>' : '') +
     opSec + dupesSec +
     ((d.alsoLiked || []).length ? '<div class="dsec"><h3>Also liked by people who have this</h3><div class="dsim">' + d.alsoLiked.map(s => simCard(s, p.rating, null, p.id)).join('') + '</div></div>' : '') +
     ((d.layers || []).length ? '<div class="dsec"><h3>Layer ideas</h3><div style="color:var(--muted);font-size:12.5px;margin:-2px 0 8px">Fragrances the same voters also like, whose accords complement instead of overlap.</div><div class="dsim">' + d.layers.map(s => simCard(s)).join('') + '</div></div>' : '') +
+    '<div class="dsec" id="layerMineSec" style="display:none"><h3>Layer with my collection</h3><div id="layerMineBox" style="font-size:12.5px"></div></div>' +
     moreSec +
     '<div class="dsec"><h3>Perfumers</h3><div class="accchips">' + perf + '</div></div>' +
     ((p.description ? '<div class="dsec"><h3>Description</h3><div class="ddescr">' + esc(p.description) + '</div></div>' : '')) +
@@ -1942,6 +1963,9 @@ function renderDetail(d){
   $('dClose').onclick = closeDetail;
   focusEl($('dClose')); /* review-3 a11y: move focus into the dialog on open */
   loadDetailExtras(p.id, d.drift);
+  bindTasteButtons(p);
+  bindLayerButton(p);
+  loadPersonalFit(p);
   $('dCmp').onclick = () => toggleCmp(p.id, p.brand + ' — ' + p.name);
   $('dShare').onclick = () => {
     const u = location.origin + location.pathname + '#/p/' + p.id;
@@ -2598,6 +2622,243 @@ function closeWear(){ restoreFocus(); const ov = $('wearOv'); if(ov) ov.style.di
 const WEAR_TABS = [['today', 'Wear today'], ['office', 'Office'], ['date', 'Date night'], ['gym', 'Gym'],
   ['wedding', 'Wedding'], ['travel', 'Travel'], ['holiday', 'Holiday'], ['school', 'School'],
   ['summer', 'Summer'], ['compliment', 'Compliment-getter']];
+/* taste profile: localStorage-only likes/dislikes/owned, used for the
+   personal fit verdict and the shelf insights (gaps, discovery, layering) */
+var TASTE_KEY = 'pgTaste';
+function tasteGet(){ try{ return JSON.parse(localStorage.getItem(TASTE_KEY)) || {like:[],dislike:[],owned:[]}; }catch(e){ return {like:[],dislike:[],owned:[]}; } }
+function tasteSave(t){ try{ localStorage.setItem(TASTE_KEY, JSON.stringify(t)); }catch(e){} }
+function tasteToggle(kind, id){ const t = tasteGet(); const a = t[kind] || (t[kind] = []); const i = a.indexOf(id); if(i >= 0) a.splice(i, 1); else a.push(id); tasteSave(t); return a.indexOf(id) >= 0; }
+function tasteMeta(ids){
+  if(!ids.length) return Promise.resolve({});
+  return fetch('/api/perfume_batch?ids=' + ids.join(',')).then(r => r.ok ? r.json() : null).then(d => (d && d.items) || {}).catch(() => ({}));
+}
+function bindTasteButtons(p){
+  const paint = () => {
+    const t = tasteGet();
+    const set = (id, on, label) => { const b = $(id); if(b) b.textContent = (on ? '\u2713 ' : '') + label; };
+    set('dLike', t.like.indexOf(p.id) >= 0, 'Love');
+    set('dDislike', t.dislike.indexOf(p.id) >= 0, 'Skip');
+    set('dOwn', t.owned.indexOf(p.id) >= 0, 'Own');
+  };
+  const bind = (id, kind) => { const b = $(id); if(b) b.onclick = () => { tasteToggle(kind, p.id); paint(); }; };
+  bind('dLike', 'like'); bind('dDislike', 'dislike'); bind('dOwn', 'owned');
+  paint();
+}
+function loadPersonalFit(p){
+  const t = tasteGet();
+  const ids = (t.like || []).concat(t.dislike || []);
+  if(!ids.length) return;
+  const gen = _detGen;   // loadDetailExtras already bumped it; a new detail bumps again and stale-fences us
+  tasteMeta(ids).then(items => {
+    if(gen !== _detGen) return;
+    const split = s => Array.isArray(s) ? s.map(x => String(x).trim()).filter(Boolean) : (s || '').split(',').map(x => x.trim()).filter(Boolean);
+    const notesOf = it => split(it.top).concat(split(it.mid), split(it.base));
+    const likeNotes = new Set(), disNotes = new Set(), likeAcc = new Set(), disAcc = new Set();
+    (t.like || []).forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => likeNotes.add(n.toLowerCase())); split(it.acc).forEach(a => likeAcc.add(a.toLowerCase())); });
+    (t.dislike || []).forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => disNotes.add(n.toLowerCase())); split(it.acc).forEach(a => disAcc.add(a.toLowerCase())); });
+    const curNotes = split(p.top_notes).concat(split(p.middle_notes), split(p.base_notes)).map(n => n.toLowerCase());
+    const curAcc = split((p.accords || []).join(',')).map(a => a.toLowerCase());
+    const sharedLike = curNotes.filter(n => likeNotes.has(n));
+    const sharedDis = curNotes.filter(n => disNotes.has(n));
+    const sharedAccL = curAcc.filter(a => likeAcc.has(a));
+    const sharedAccD = curAcc.filter(a => disAcc.has(a));
+    const score = sharedLike.length * 2 + sharedAccL.length - sharedDis.length * 3 - sharedAccD.length * 2;
+    const verdict = score >= 3 ? 'Likely fit for your taste' : score <= -3 ? 'Risky — sample first' : 'Neutral for your taste';
+    const box = $('persFitBox'), sec = $('persFitSec');
+    if(!box || !sec) return;
+    box.innerHTML = '<b>' + esc(verdict) + '</b> <span style="color:var(--muted)">(personal fit score ' + score + ' vs your ' + t.like.length + ' liked / ' + t.dislike.length + ' skipped)</span>' +
+      (sharedLike.length ? '<div>shares with your favourites: ' + esc(sharedLike.slice(0, 6).join(', ')) + '</div>' : '') +
+      (sharedDis.length ? '<div style="color:var(--down,#c0564a)">shares with perfumes you skip: ' + esc(sharedDis.slice(0, 6).join(', ')) + '</div>' : '') +
+      (!sharedLike.length && !sharedDis.length ? '<div style="color:var(--muted)">No note overlap with your profile yet — mark a few favourites first.</div>' : '');
+    sec.style.display = 'block';
+  }).catch(() => {});
+}
+/* ---- taste profile drawer ---- */
+function openTaste(tab){
+  tab = tab || 'like';
+  saveFocus();
+  let ov = $('tasteOv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'tasteOv';
+    asDialog(ov, 'Taste profile');
+    ov.innerHTML = '<div id="tasteBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeTaste(); });
+  }
+  ov.style.display = 'block';
+  const TABS = [['like','♥ Loved'],['dislike','👎 Skipped'],['owned','🧴 Owned'],['insights','✦ Insights']];
+  $('tasteBox').innerHTML =
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+    TABS.map(([m, label]) => '<button class="chip' + (m === tab ? ' on' : '') + '" data-taste-tab="' + m + '" aria-pressed="' + (m === tab) + '">' + label + '</button>').join('') +
+    '<button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div>' +
+    '<div id="tasteBody"><div style="color:var(--muted)">loading…</div></div>';
+  $('tasteBox').querySelectorAll('[data-taste-tab]').forEach(b => b.addEventListener('click', () => openTaste(b.dataset.tasteTab)));
+  $('tasteBox').querySelector('.wClose').addEventListener('click', closeTaste);
+  if(tab === 'insights') tasteInsightsBody(); else tasteListBody(tab);
+}
+function closeTaste(){ const ov = $('tasteOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
+function tasteListBody(kind){
+  const t = tasteGet();
+  const ids = t[kind] || [];
+  if(!ids.length){ $('tasteBody').innerHTML = '<div style="color:var(--muted);padding:8px 2px">Nothing here yet — open a perfume and press ' + (kind === 'like' ? 'Love' : kind === 'dislike' ? 'Skip' : 'Own') + '.</div>'; return; }
+  tasteMeta(ids).then(items => {
+    $('tasteBody').innerHTML = ids.map(id => {
+      const it = items[id]; if(!it) return '';
+      return '<div class="wRow" data-id="' + id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(it.brand) + '</div><div class="cname">' + esc(it.name) + (it.year ? ' · ' + it.year : '') + '</div></div>' +
+        '<button class="wClose" data-remove="' + id + '" aria-label="Remove" style="margin-left:auto">✕</button></div>';
+    }).join('') + '<button id="tasteClear" style="margin-top:10px">Clear ' + kind + ' list</button>';
+    $('tasteBody').querySelectorAll('.wRow').forEach(row => {
+      row.addEventListener('click', e => { if(e.target.closest('[data-remove]')) return; closeTaste(); openDetail(+row.dataset.id); });
+    });
+    $('tasteBody').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { tasteToggle(kind, +b.dataset.remove); tasteListBody(kind); }));
+    const cl = $('tasteClear'); if(cl) cl.onclick = () => { const tt = tasteGet(); tt[kind] = []; tasteSave(tt); tasteListBody(kind); };
+  });
+}
+function tasteInsightsBody(){
+  const owned = tasteGet().owned || [];
+  if(!owned.length){ $('tasteBody').innerHTML = '<div style="color:var(--muted);padding:8px 2px">Mark perfumes as <b>Owned</b> first — insights (gaps, discovery set, layer pairs) are computed from your collection.</div>'; return; }
+  $('tasteBody').innerHTML = '<div style="color:var(--muted)">computing from ' + owned.length + ' owned…</div>';
+  Promise.all([
+    fetch('/api/shelf_gaps?ids=' + owned.join(',')).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/api/discovery_set?ids=' + owned.join(',')).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/api/shelf_layer?ids=' + owned.join(',')).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/api/shelf_dna?ids=' + owned.join(',')).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]).then(([gaps, disc, layer, dna]) => {
+    let h = '';
+    if(dna && dna.top_accords && dna.top_accords.length) h += '<h3 style="margin:8px 0 4px">Your scent DNA</h3><div style="font-size:12.5px">Top accords: ' + esc(dna.top_accords.slice(0, 6).map(a => a.accord).join(', ')) + '</div>';
+    if(gaps){
+      const miss = (gaps.checklist || []).filter(x => !x.have).map(x => x.note);
+      h += '<h3 style="margin:12px 0 4px">Collection gaps</h3><div style="font-size:12.5px">' +
+        (miss.length ? 'Missing notes: ' + esc(miss.slice(0, 10).join(', ')) + '. ' : '') +
+        (gaps.families_missing && gaps.families_missing.length ? 'Families not covered: ' + esc(gaps.families_missing.slice(0, 5).join(', ')) : '') + '</div>';
+    }
+    if(disc && disc.picks && disc.picks.length) h += '<h3 style="margin:12px 0 4px">Discovery set</h3>' + disc.picks.slice(0, 5).map(p => '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + '</div></div><div class="wMeta">fit ' + Math.round((p.content || 0) * 100) + '%</div></div>').join('');
+    if(layer && layer.pairs && layer.pairs.length) h += '<h3 style="margin:12px 0 4px">Layer pairs from your shelf</h3>' + layer.pairs.slice(0, 5).map(pr => '<div style="font-size:12.5px;padding:3px 0">' + esc(pr.a.brand + ' — ' + pr.a.name) + ' ⚗ ' + esc(pr.b.brand + ' — ' + pr.b.name) + ' <span style="color:var(--muted)">score ' + pr.score + ' · ' + esc(pr.hint || '') + '</span></div>').join('');
+    $('tasteBody').innerHTML = h || '<div style="color:var(--muted)">No insights yet.</div>';
+    $('tasteBody').querySelectorAll('.wRow').forEach(row => row.addEventListener('click', () => { closeTaste(); openDetail(+row.dataset.id); }));
+  });
+}
+/* ---- layer with my collection (detail) ---- */
+function bindLayerButton(p){
+  const b = $('dLayer'); if(!b) return;
+  b.onclick = () => {
+    const owned = (tasteGet().owned || []).filter(id => id !== p.id);
+    const box = $('layerMineBox'), sec = $('layerMineSec');
+    if(!sec || !box) return;
+    if(!owned.length){ box.innerHTML = '<span style="color:var(--muted)">Mark perfumes as Owned first — layering pairs are computed from your collection.</span>'; sec.style.display = 'block'; return; }
+    box.innerHTML = '<span style="color:var(--muted)">checking your shelf…</span>'; sec.style.display = 'block';
+    fetch('/api/shelf_layer?ids=' + owned.concat(p.id).join(',')).then(r => r.ok ? r.json() : null).then(d => {
+      const pairs = ((d && d.pairs) || []).filter(pr => pr.a.id === p.id || pr.b.id === p.id);
+      if(!pairs.length){ box.innerHTML = '<span style="color:var(--muted)">No complementary pairs with your shelf yet.</span>'; return; }
+      box.innerHTML = pairs.slice(0, 4).map(pr => {
+        const other = pr.a.id === p.id ? pr.b : pr.a;
+        return '<div style="padding:3px 0"><b>' + esc(other.brand + ' — ' + other.name) + '</b> <span style="color:var(--muted)">score ' + pr.score + ' · ' + esc(pr.hint || '') + '</span></div>';
+      }).join('');
+    }).catch(() => { box.innerHTML = '<span style="color:var(--muted)">Could not load layering.</span>'; });
+  };
+}
+/* ---- dupe finder ---- */
+function openDupe(){
+  saveFocus();
+  let ov = $('dupeOv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'dupeOv';
+    asDialog(ov, 'Dupe finder');
+    ov.innerHTML = '<div id="dupeBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeDupe(); });
+  }
+  ov.style.display = 'block';
+  $('dupeBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input id="dupeQ" type="search" placeholder="Perfume to find dupes for…" aria-label="Perfume to find dupes for" style="flex:1;min-width:0"><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div><div id="dupeBody"><div style="color:var(--muted)">Type a perfume, pick it, and see cheaper lookalikes ranked by community agreement.</div></div>';
+  $('dupeBox').querySelector('.wClose').addEventListener('click', closeDupe);
+  let deb = null;
+  $('dupeQ').addEventListener('input', e => {
+    clearTimeout(deb);
+    const q = e.target.value.trim();
+    if(q.length < 2){ $('dupeBody').innerHTML = '<div style="color:var(--muted)">Type at least 2 characters.</div>'; return; }
+    deb = setTimeout(() => {
+      fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8').then(r => r.ok ? r.json() : null).then(d => {
+        const rows = (d && d.rows) || [];
+        $('dupeBody').innerHTML = rows.length ? rows.map(r => '<div class="wRow" data-id="' + r.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(r.brand) + '</div><div class="cname">' + esc(r.name) + (r.year ? ' · ' + r.year : '') + '</div></div><div class="wMeta">★ ' + (r.rating != null ? (+r.rating).toFixed(2) : '—') + '</div></div>').join('') : '<div style="color:var(--muted)">No matches.</div>';
+        $('dupeBody').querySelectorAll('.wRow').forEach(row => row.addEventListener('click', () => dupeShow(+row.dataset.id)));
+      }).catch(() => {});
+    }, 300);
+  });
+  focusEl($('dupeQ'));
+}
+function closeDupe(){ const ov = $('dupeOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
+function dupeShow(id){
+  $('dupeBody').innerHTML = '<div style="color:var(--muted)">finding dupes…</div>';
+  fetch('/api/perfume?id=' + id).then(r => r.ok ? r.json() : null).then(d => {
+    if(!d || !d.p){ $('dupeBody').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
+    const basePv = d.p.price_value_avg;
+    const rows = (d.dupes || []).slice().sort((a, b) => ((b.content || 0) - (a.content || 0)) || ((b.agree || 0) - (a.agree || 0)));
+    if(!rows.length){ $('dupeBody').innerHTML = '<div style="color:var(--muted)">No community dupes for ' + esc(d.p.brand + ' — ' + d.p.name) + ' yet.</div>'; return; }
+    $('dupeBody').innerHTML = '<div style="font-size:12.5px;color:var(--muted);margin-bottom:8px">Dupes for <b>' + esc(d.p.brand + ' — ' + d.p.name) + '</b> (value ' + (basePv != null ? (+basePv).toFixed(2) : '—') + '):</div>' +
+      rows.slice(0, 10).map(s => {
+        const agree = (s.up != null && s.down != null && (s.up + s.down) > 0) ? Math.round(100 * s.up / (s.up + s.down)) + '% agree' : '';
+        const save = (s.pv != null && basePv != null) ? (s.pv - basePv) : null;
+        return '<div class="wRow" data-id="' + s.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(s.brand) + '</div><div class="cname">' + esc(s.name) + '</div></div>' +
+          '<div class="wMeta">★ ' + (s.rating != null ? (+s.rating).toFixed(2) : '—') + (agree ? ' · ' + agree : '') + (s.content != null ? ' · ' + Math.round(s.content * 100) + '% match' : '') + (save != null ? ' · value ' + (save > 0 ? '+' : '') + save.toFixed(2) : '') + '</div></div>';
+      }).join('');
+    $('dupeBody').querySelectorAll('.wRow').forEach(row => row.addEventListener('click', () => { closeDupe(); openDetail(+row.dataset.id); }));
+  }).catch(() => { $('dupeBody').innerHTML = '<div style="color:var(--muted)">Could not load dupes.</div>'; });
+}
+/* ---- note guessing game ---- */
+function openNoteGame(){
+  saveFocus();
+  let ov = $('gameOv');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'gameOv';
+    asDialog(ov, 'Note game');
+    ov.innerHTML = '<div id="gameBox"></div>'; document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if(e.target === ov) closeNoteGame(); });
+  }
+  ov.style.display = 'block';
+  noteGameRound();
+}
+function closeNoteGame(){ const ov = $('gameOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
+function noteGameRound(attempts){
+  $('gameBox').innerHTML = '<div style="color:var(--muted)">picking a perfume…</div>';
+  fetch('/api/random').then(r => r.ok ? r.json() : null).then(d => {
+    const id = d && d.node && d.node[0];
+    if(!id){ $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not pick a perfume.</div>'; return null; }
+    return fetch('/api/perfume?id=' + id).then(r => r.ok ? r.json() : null);
+  }).then(d => {
+    if(!d || !d.p){ $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
+    const split = s => Array.isArray(s) ? s.map(x => String(x).trim()).filter(Boolean) : (s || '').split(',').map(x => x.trim()).filter(Boolean);
+    const notes = split(d.p.top_notes).concat(split(d.p.middle_notes), split(d.p.base_notes));
+    if(!notes.length){ if((attempts || 0) < 3){ noteGameRound((attempts || 0) + 1); return; } $('gameBox').innerHTML = '<div style="color:var(--muted)">No notes listed for this one — next round.</div><button id="gameNext" style="margin-top:10px">Next</button>'; $('gameNext').onclick = noteGameRound; return; }
+    const correct = notes[Math.floor(Math.random() * notes.length)];
+    const pickDistractors = () => fetch('/api/random').then(r => r.ok ? r.json() : null).then(dd => {
+      const id2 = dd && dd.node && dd.node[0];
+      if(!id2) return [];
+      return fetch('/api/perfume?id=' + id2).then(r => r.ok ? r.json() : null).then(d2 => {
+        if(!d2 || !d2.p) return [];
+        return split(d2.p.top_notes).concat(split(d2.p.middle_notes), split(d2.p.base_notes)).filter(n => n.toLowerCase() !== correct.toLowerCase());
+      }).catch(() => []);
+    }).catch(() => []);
+    Promise.all([pickDistractors(), pickDistractors()]).then(lists => {
+      const opts = [correct]; const seen = new Set([correct.toLowerCase()]);
+      lists.flat().forEach(n => { if(opts.length < 4 && !seen.has(n.toLowerCase())){ seen.add(n.toLowerCase()); opts.push(n); } });
+      while(opts.length < 4) opts.push('—');
+      opts.sort(() => Math.random() - 0.5);
+      let score = {streak: 0, best: 0}; try{ score = JSON.parse(localStorage.getItem('pgNoteGame') || '{"streak":0,"best":0}'); }catch(e){}
+      $('gameBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><b>🎲 Note game</b><span style="color:var(--muted);font-size:12.5px">streak ' + score.streak + ' · best ' + score.best + '</span><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div>' +
+        '<div style="margin-bottom:10px">Which note is in <b>' + esc(d.p.brand + ' — ' + d.p.name) + '</b>?</div>' +
+        opts.map(o => '<button class="chip" data-note="' + esc(o) + '" style="display:block;width:100%;text-align:left;margin:4px 0">' + esc(o) + '</button>').join('') +
+        '<div id="gameMsg" style="margin-top:10px;font-size:12.5px"></div>';
+      $('gameBox').querySelector('.wClose').addEventListener('click', closeNoteGame);
+      $('gameBox').querySelectorAll('[data-note]').forEach(b => b.addEventListener('click', () => {
+        const ok = b.dataset.note.toLowerCase() === correct.toLowerCase();
+        if(ok) score.streak++; else score.streak = 0;
+        score.best = Math.max(score.best, score.streak);
+        try{ localStorage.setItem('pgNoteGame', JSON.stringify(score)); }catch(e){}
+        $('gameMsg').innerHTML = (ok ? '✓ Correct — ' + esc(correct) + ' is in it. ' : '✗ It was <b>' + esc(correct) + '</b>. ') + '<button id="gameNext">Next round</button>';
+        $('gameBox').querySelectorAll('[data-note]').forEach(x => x.disabled = true);
+        $('gameNext').onclick = noteGameRound;
+      }));
+    });
+  }).catch(() => { $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not load a round.</div>'; });
+}
 function openWear(mode){
   mode = mode || 'today';
   saveFocus();
@@ -2638,13 +2899,36 @@ function wearBindRows(){
    today/occasion bodies share #wBody, so a slow response from an older tab
    used to overwrite the current one (Gym stayed selected while the Office
    heading and its picks rendered) */
-var _wearReq = 0, _wearCtl = null, _wearTemp = null;
+var _wearReq = 0, _wearCtl = null, _wearTemp = null, _wearOwnedOnly = false;
+function wearWeatherPick(){
+  const go = (lat, lon) => {
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,weather_code').then(r => r.ok ? r.json() : null).then(d => {
+      const t = d && d.current && d.current.temperature_2m;
+      if(t == null){ $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Weather lookup failed — use the temp slider instead.</div>'; return; }
+      _wearTemp = Math.round(t);
+      _wearOwnedOnly = (tasteGet().owned || []).length > 0;
+      wearTodayBody();
+    }).catch(() => { $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Weather lookup failed — use the temp slider instead.</div>'; });
+  };
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos => go(pos.coords.latitude, pos.coords.longitude), () => {
+      const la = prompt('Latitude for weather (e.g. 55.75)', '55.75'); if(la == null) return;
+      const lo = prompt('Longitude (e.g. 37.62)', '37.62'); if(lo == null) return;
+      go(parseFloat(la), parseFloat(lo));
+    }, {timeout: 5000});
+  } else {
+    const la = prompt('Latitude for weather (e.g. 55.75)', '55.75'); if(la == null) return;
+    const lo = prompt('Longitude (e.g. 37.62)', '37.62'); if(lo == null) return;
+    go(parseFloat(la), parseFloat(lo));
+  }
+}
 function wearTodayBody(){
   const myReq = ++_wearReq;
   if(_wearCtl){ try{ _wearCtl.abort(); }catch(e){} }
   _wearCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const cp = new URLSearchParams();
   if(_wearTemp != null) cp.set('temp', _wearTemp);
+  if(_wearOwnedOnly){ const _own = (tasteGet().owned || []); if(_own.length) cp.set('ids', _own.join(',')); }
   else cp.set('season', $('wearSeason').value);
   cp.set('daypart', $('wearDay').value);
   if(F.genders.length) cp.set('genders', F.genders.join(','));
@@ -2658,7 +2942,7 @@ function wearTodayBody(){
     const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
     $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
       esc(s) + ' · ' + esc(d) + filt + '</span>' +
-      '<label style="font-size:12.5px;color:var(--muted)">Temp <input type="range" id="wearTemp" min="-10" max="35" value="' + (_wearTemp != null ? _wearTemp : 20) + '" style="width:110px;vertical-align:middle"> <span id="wearTempV">' + (_wearTemp != null ? _wearTemp : 20) + '°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label></div>' +
+      '<label style="font-size:12.5px;color:var(--muted)">Temp <input type="range" id="wearTemp" min="-10" max="35" value="' + (_wearTemp != null ? _wearTemp : 20) + '" style="width:110px;vertical-align:middle"> <span id="wearTempV">' + (_wearTemp != null ? _wearTemp : 20) + '°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label> <button id="wearWx" style="padding:2px 8px">🌦 Weather</button></div>' +
       (rows.length ? rows.map((p, i) =>
         '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button">' +
           '<span class="wRank">' + (i + 1) + '</span>' +
@@ -2670,6 +2954,8 @@ function wearTodayBody(){
     const _wt = $('wearTemp');
     if(_wt){ _wt.oninput = () => { $('wearTempV').textContent = _wt.value + '°'; };
       $('wearTempGo').onclick = () => { _wearTemp = +_wt.value; wearTodayBody(); }; }
+    const _wx = $('wearWx');
+    if(_wx) _wx.onclick = () => wearWeatherPick();
     wearBindRows();
   }).catch(() => {
     if(myReq !== _wearReq) return;   // review-8 P1: stale failure
@@ -2721,7 +3007,10 @@ function kbMove(d){
 }
 $('wearSeason').innerHTML = SEASONS.map(s => '<option' + (s === wearSeasonNow() ? ' selected' : '') + '>' + s + '</option>').join('');
 $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' selected' : '') + '>' + d + '</option>').join('');
-$('wearGoTop').addEventListener('click', () => { _wearTemp = null; openWear('today'); });   // U35: a stale temp must not override the season picker
+$('wearGoTop').addEventListener('click', () => { _wearTemp = null; _wearOwnedOnly = false; openWear('today'); });
+$('tasteBtn').addEventListener('click', () => openTaste('like'));
+$('dupeBtn').addEventListener('click', openDupe);
+$('gameBtn').addEventListener('click', openNoteGame);   // U35: a stale temp must not override the season picker
 /* S2: season/daypart picks apply immediately while the Wear-today tab is open —
    a stale temp must not swallow the new season (same rule as wearGoTop, U35) */
 function wearSelApply(){
