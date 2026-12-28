@@ -27,7 +27,7 @@ h1{font-size:16px}
 #hlPre{position:absolute;inset:0;margin:0;padding:12px;overflow:hidden;pointer-events:none;color:var(--text);
   font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;tab-size:4}
 #sql{position:relative;z-index:1;display:block;width:100%;min-height:260px;resize:vertical;background:transparent;
-  border:none;padding:12px;color:transparent;caret-color:var(--text);
+  border:none;padding:12px;color:var(--text);caret-color:var(--text);
   font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}
 #sql:focus{outline:none}
 #sql::placeholder{color:var(--muted)}
@@ -183,8 +183,9 @@ td.num{text-align:right}
     if(_q){
       /* U52: a ?q= link auto-runs only for same-origin referrers — a third
          party must not make a visitor execute an expensive query unprompted */
-      var _ref = document.referrer || '';
-      if(!_ref || _ref.indexOf(location.origin) === 0){
+      var _sameOrigin = false;
+      try{ _sameOrigin = !!document.referrer && new URL(document.referrer).origin === location.origin; }catch(e){ _sameOrigin = false; }
+      if(_sameOrigin){
         setTimeout(function(){ run(!!_qsRun.get('explain')); }, 0);
       } else {
         var _rb = document.createElement('button');
@@ -601,6 +602,10 @@ function renderHl(){
   } catch (e){ /* library hiccup — plain text is fine */ }
   if (pos < v.length) out += esc(v.slice(pos));
   pre.innerHTML = out + '\n';
+  // only hide the textarea text once the highlight layer is actually painting
+  // (if /shared/chsql.js failed to load, this block never runs and the
+  // textarea stays readable instead of going invisible)
+  sqlEl.style.color = 'transparent';
   syncScroll();
 }
 function syncScroll(){ pre.scrollTop = sqlEl.scrollTop; pre.scrollLeft = sqlEl.scrollLeft; }

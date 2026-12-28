@@ -222,7 +222,8 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dsim .sc .br{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsim .sc .hint{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.35;text-align:left}
 .dsim .scWhy{margin-top:auto;padding-top:4px}
-#wearOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:210;display:none;overflow-y:auto;padding:40px 16px}
+#wearOv,#tasteOv,#dupeOv,#gameOv{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:210;display:none;overflow-y:auto;padding:40px 16px}
+#tasteBox,#dupeBox,#gameBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
 #wearBox{max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
 .wHead{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:15px;margin-bottom:10px}
 .wClose{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px}
@@ -476,7 +477,7 @@ const BOTTLE = "<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><rec
 const F = {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
            season:'', daypart:'', say:'', family:'', collection:'', pyr:'', ymin:'', ymax:'', mv:'100', mr:'', ml:'', ms:'', mpv:'', sort:'rating',
            xnotes:[], xaccords:[], xbrand:[], xperfumer:[], conc:'', xsay:'', nvar:'', sortUser:false};
-let offset = 0, total = 0, rows = [], searchSeq = 0, relaxedMv = false, facets = null, lastNoteVariants = [], lastDidYouMean = [];
+let offset = 0, total = 0, hiddenCount = 0, rows = [], searchSeq = 0, relaxedMv = false, facets = null, lastNoteVariants = [], lastDidYouMean = [];
 /* review-8 feature: empty-result recovery — last applied relaxation + undo */
 let lastRelax = null, relaxKeep = false, relaxSeq = 0, lastRelaxOpts = [];
 function resetF(){ Object.assign(F, {q:'', genders:[], dirs:[], notes:[], accords:[], brands:[], perfumers:[],
@@ -551,7 +552,7 @@ function trapTab(ov){
 }
 /* review-3: Escape must close the overlay actually on top. z-index cannot
    distinguish same-z overlays, so track open order with a MutationObserver */
-const _ovIds = ['pathOv', 'overlay', 'cmpOv', 'brOverlay', 'pfOverlay', 'wearOv', 'rail'];
+const _ovIds = ['pathOv', 'overlay', 'cmpOv', 'brOverlay', 'pfOverlay', 'wearOv', 'tasteOv', 'dupeOv', 'gameOv', 'rail'];
 const _ovStack = [];
 const _ovIsOpen = id => { const el = $(id); return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex'); };
 const _ovSync = () => {
@@ -839,7 +840,7 @@ function doSearch(reset){
     if(d.error) throw new Error(d.error);
     const applyResults = (d, relaxed) => {
       if(seq !== searchSeq) return;
-      total = d.total;
+      total = d.total; hiddenCount = d.hidden || 0;
       lastNoteVariants = d.noteVariants || [];   // review-5: show what nvar expanded to
       lastDidYouMean = d.didYouMean || [];       // review-7 #6: 'sauvge' -> nearest names
       rows = reset ? d.rows : rows.concat(d.rows);
@@ -922,6 +923,7 @@ function renderHead(){
                      loved: '≥3 opinions', longevity: '≥20 longevity votes',
                      sillage: '≥20 sillage votes', price: '≥20 price-value votes'};
   if(SORT_GATE[F.sort]) active.push('only perfumes with ' + SORT_GATE[F.sort]);
+  if(hiddenCount > 0) active.push(fmt(hiddenCount) + ' hidden: not enough reliable votes');
   $('resSub').textContent = active.length ? 'filtered by ' + active.join(' · ') + ' · showing ' + rows.length : 'sorted by ' + $('sort').selectedOptions[0].textContent.toLowerCase();
   renderActiveFilters();
   const rc = $('railCount');
@@ -1086,7 +1088,7 @@ function chipRow(el, items, isOn, onToggle){
     (it.c != null ? '<span class="cnt">' + fmt(it.c) + '</span>' : '') + '</button>').join('');
   el.onclick = e => {
     const b = e.target.closest('.chip');
-    if(b) onToggle(b.dataset.v);
+    if(b && b.dataset.v !== undefined && b.dataset.v !== '') onToggle(b.dataset.v);
   };
 }
 function renderStaticChips(){
@@ -1354,7 +1356,7 @@ function nlParse(q){
     low = low.replace(m[0], ' ');
   }
   if((m = low.match(/\bafter (\d{4})\b/))){
-    found.push({facet:'ymin', val:m[1], label:'after ' + m[1], token:m[0].trim()});
+    found.push({facet:'ymin', val:String(+m[1] + 1), label:'after ' + m[1], token:m[0].trim()});
     low = low.replace(m[0], ' ');
   }
   if((m = low.match(/\b((?:19|20)?\d{2})s\b/))){
@@ -1485,6 +1487,14 @@ function nlMaybeParse(){
       F.q = r.rest;
       $('q').value = F.q;
     }
+  }
+  /* conflicting year words (e.g. 'before 1990 2000s') intersect to an empty
+     range — drop the year bounds and keep the words as a plain query instead
+     of silently swapping them into a different valid range */
+  if(F.ymin && F.ymax && +F.ymin > +F.ymax){
+    F.ymin = ''; F.ymax = '';
+    F._nl = (F._nl || []).filter(ch => ch.facet !== 'ymin' && ch.facet !== 'ymax' && ch.facet !== 'decade');
+    F.q = q;
   }
   nlRenderChips();
 }
@@ -2158,6 +2168,7 @@ document.addEventListener('keydown', e => {
   if(document.getElementById('pgShareOv')) return;
   const CLOSE = {pathOv: closePath, overlay: closeDetail, cmpOv: closeCmp,
                  brOverlay: closeBrand, pfOverlay: closePerfumer, wearOv: closeWear,
+                 tasteOv: closeTaste, dupeOv: closeDupe, gameOv: closeNoteGame,
                  rail: () => setRailOpen(false)};
   _ovSync();
   if(_ovStack.length){ const top = _ovStack[_ovStack.length - 1]; if(CLOSE[top]) return CLOSE[top](); }
@@ -2627,7 +2638,19 @@ const WEAR_TABS = [['today', 'Wear today'], ['office', 'Office'], ['date', 'Date
 var TASTE_KEY = 'pgTaste';
 function tasteGet(){ try{ return JSON.parse(localStorage.getItem(TASTE_KEY)) || {like:[],dislike:[],owned:[]}; }catch(e){ return {like:[],dislike:[],owned:[]}; } }
 function tasteSave(t){ try{ localStorage.setItem(TASTE_KEY, JSON.stringify(t)); }catch(e){} }
-function tasteToggle(kind, id){ const t = tasteGet(); const a = t[kind] || (t[kind] = []); const i = a.indexOf(id); if(i >= 0) a.splice(i, 1); else a.push(id); tasteSave(t); return a.indexOf(id) >= 0; }
+function tasteToggle(kind, id){
+  const t = tasteGet(); const a = t[kind] || (t[kind] = []);
+  const i = a.indexOf(id);
+  if(i >= 0) a.splice(i, 1);
+  else {
+    a.push(id);
+    if(kind === 'like' || kind === 'dislike'){   // Love and Skip are exclusive
+      const other = t[kind === 'like' ? 'dislike' : 'like'] || [];
+      const j = other.indexOf(id); if(j >= 0) other.splice(j, 1);
+    }
+  }
+  tasteSave(t); return a.indexOf(id) >= 0;
+}
 function tasteMeta(ids){
   if(!ids.length) return Promise.resolve({});
   return fetch('/api/perfume_batch?ids=' + ids.join(',')).then(r => r.ok ? r.json() : null).then(d => (d && d.items) || {}).catch(() => ({}));
@@ -2640,23 +2663,25 @@ function bindTasteButtons(p){
     set('dDislike', t.dislike.indexOf(p.id) >= 0, 'Skip');
     set('dOwn', t.owned.indexOf(p.id) >= 0, 'Own');
   };
-  const bind = (id, kind) => { const b = $(id); if(b) b.onclick = () => { tasteToggle(kind, p.id); paint(); }; };
+  const bind = (id, kind) => { const b = $(id); if(b) b.onclick = () => { tasteToggle(kind, p.id); paint(); loadPersonalFit(p); }; };
   bind('dLike', 'like'); bind('dDislike', 'dislike'); bind('dOwn', 'owned');
   paint();
 }
 function loadPersonalFit(p){
   const t = tasteGet();
-  const ids = (t.like || []).concat(t.dislike || []);
+  const likeIds = (t.like || []).filter(id => id !== p.id);   // never score a perfume against itself
+  const disIds = (t.dislike || []).filter(id => id !== p.id);
+  const ids = likeIds.concat(disIds);
   if(!ids.length) return;
   const gen = _detGen;   // loadDetailExtras already bumped it; a new detail bumps again and stale-fences us
   tasteMeta(ids).then(items => {
     if(gen !== _detGen) return;
     const split = s => Array.isArray(s) ? s.map(x => String(x).trim()).filter(Boolean) : (s || '').split(',').map(x => x.trim()).filter(Boolean);
-    const notesOf = it => split(it.top).concat(split(it.mid), split(it.base));
+    const notesOf = it => split(it.top).concat(split(it.mid), split(it.base), split(it.flat));
     const likeNotes = new Set(), disNotes = new Set(), likeAcc = new Set(), disAcc = new Set();
-    (t.like || []).forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => likeNotes.add(n.toLowerCase())); split(it.acc).forEach(a => likeAcc.add(a.toLowerCase())); });
-    (t.dislike || []).forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => disNotes.add(n.toLowerCase())); split(it.acc).forEach(a => disAcc.add(a.toLowerCase())); });
-    const curNotes = split(p.top_notes).concat(split(p.middle_notes), split(p.base_notes)).map(n => n.toLowerCase());
+    likeIds.forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => likeNotes.add(n.toLowerCase())); split(it.acc).forEach(a => likeAcc.add(a.toLowerCase())); });
+    disIds.forEach(id => { const it = items[id]; if(!it) return; notesOf(it).forEach(n => disNotes.add(n.toLowerCase())); split(it.acc).forEach(a => disAcc.add(a.toLowerCase())); });
+    const curNotes = split(p.top_notes).concat(split(p.middle_notes), split(p.base_notes), split(p.flat_notes)).map(n => n.toLowerCase());
     const curAcc = split((p.accords || []).join(',')).map(a => a.toLowerCase());
     const sharedLike = curNotes.filter(n => likeNotes.has(n));
     const sharedDis = curNotes.filter(n => disNotes.has(n));
@@ -2746,14 +2771,15 @@ function bindLayerButton(p){
     if(!sec || !box) return;
     if(!owned.length){ box.innerHTML = '<span style="color:var(--muted)">Mark perfumes as Owned first — layering pairs are computed from your collection.</span>'; sec.style.display = 'block'; return; }
     box.innerHTML = '<span style="color:var(--muted)">checking your shelf…</span>'; sec.style.display = 'block';
-    fetch('/api/shelf_layer?ids=' + owned.concat(p.id).join(',')).then(r => r.ok ? r.json() : null).then(d => {
+    fetch('/api/shelf_layer?ids=' + owned.concat(p.id).join(',') + '&anchor=' + p.id).then(r => r.ok ? r.json() : null).then(d => {
       const pairs = ((d && d.pairs) || []).filter(pr => pr.a.id === p.id || pr.b.id === p.id);
       if(!pairs.length){ box.innerHTML = '<span style="color:var(--muted)">No complementary pairs with your shelf yet.</span>'; return; }
       box.innerHTML = pairs.slice(0, 4).map(pr => {
         const other = pr.a.id === p.id ? pr.b : pr.a;
-        return '<div style="padding:3px 0"><b>' + esc(other.brand + ' — ' + other.name) + '</b> <span style="color:var(--muted)">score ' + pr.score + ' · ' + esc(pr.hint || '') + '</span></div>';
+        return '<div style="padding:3px 0"><b>' + esc(other.brand + ' — ' + other.name) + '</b> <span style="color:var(--muted)">score ' + pr.score + (pr.hint ? ' · ' + esc(pr.hint) : '') + '</span></div>';
       }).join('');
-    }).catch(() => { box.innerHTML = '<span style="color:var(--muted)">Could not load layering.</span>'; });
+      sec.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    }).catch(() => { box.innerHTML = '<span style="color:var(--muted)">Could not load layering (request failed).</span>'; sec.scrollIntoView({behavior: 'smooth', block: 'nearest'}); });
   };
 }
 /* ---- dupe finder ---- */
@@ -2813,27 +2839,29 @@ function openNoteGame(){
     ov.addEventListener('click', e => { if(e.target === ov) closeNoteGame(); });
   }
   ov.style.display = 'block';
+  $('gameBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><b>🎲 Note game</b><span style="color:var(--muted);font-size:12.5px" id="gameScore"></span><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div><div id="gameBody"></div>';
+  $('gameBox').querySelector('.wClose').addEventListener('click', closeNoteGame);
   noteGameRound();
 }
 function closeNoteGame(){ const ov = $('gameOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
 function noteGameRound(attempts){
-  $('gameBox').innerHTML = '<div style="color:var(--muted)">picking a perfume…</div>';
+  $('gameBody').innerHTML = '<div style="color:var(--muted)">picking a perfume…</div>';
   fetch('/api/random').then(r => r.ok ? r.json() : null).then(d => {
     const id = d && d.node && d.node[0];
-    if(!id){ $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not pick a perfume.</div>'; return null; }
+    if(!id){ $('gameBody').innerHTML = '<div style="color:var(--muted)">Could not pick a perfume.</div>'; return null; }
     return fetch('/api/perfume?id=' + id).then(r => r.ok ? r.json() : null);
   }).then(d => {
-    if(!d || !d.p){ $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
+    if(!d || !d.p){ $('gameBody').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
     const split = s => Array.isArray(s) ? s.map(x => String(x).trim()).filter(Boolean) : (s || '').split(',').map(x => x.trim()).filter(Boolean);
-    const notes = split(d.p.top_notes).concat(split(d.p.middle_notes), split(d.p.base_notes));
-    if(!notes.length){ if((attempts || 0) < 3){ noteGameRound((attempts || 0) + 1); return; } $('gameBox').innerHTML = '<div style="color:var(--muted)">No notes listed for this one — next round.</div><button id="gameNext" style="margin-top:10px">Next</button>'; $('gameNext').onclick = noteGameRound; return; }
+    const notes = split(d.p.top_notes).concat(split(d.p.middle_notes), split(d.p.base_notes), split(d.p.flat_notes));
+    if(!notes.length){ if((attempts || 0) < 3){ noteGameRound((attempts || 0) + 1); return; } $('gameBody').innerHTML = '<div style="color:var(--muted)">No notes listed for this one — next round.</div><button id="gameNext" style="margin-top:10px">Next</button>'; $('gameNext').onclick = () => noteGameRound(); return; }
     const correct = notes[Math.floor(Math.random() * notes.length)];
     const pickDistractors = () => fetch('/api/random').then(r => r.ok ? r.json() : null).then(dd => {
       const id2 = dd && dd.node && dd.node[0];
       if(!id2) return [];
       return fetch('/api/perfume?id=' + id2).then(r => r.ok ? r.json() : null).then(d2 => {
         if(!d2 || !d2.p) return [];
-        return split(d2.p.top_notes).concat(split(d2.p.middle_notes), split(d2.p.base_notes)).filter(n => n.toLowerCase() !== correct.toLowerCase());
+        return split(d2.p.top_notes).concat(split(d2.p.middle_notes), split(d2.p.base_notes), split(d2.p.flat_notes)).filter(n => !notes.some(m => m.toLowerCase() === n.toLowerCase()));
       }).catch(() => []);
     }).catch(() => []);
     Promise.all([pickDistractors(), pickDistractors()]).then(lists => {
@@ -2842,11 +2870,10 @@ function noteGameRound(attempts){
       while(opts.length < 4) opts.push('—');
       opts.sort(() => Math.random() - 0.5);
       let score = {streak: 0, best: 0}; try{ score = JSON.parse(localStorage.getItem('pgNoteGame') || '{"streak":0,"best":0}'); }catch(e){}
-      $('gameBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><b>🎲 Note game</b><span style="color:var(--muted);font-size:12.5px">streak ' + score.streak + ' · best ' + score.best + '</span><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div>' +
-        '<div style="margin-bottom:10px">Which note is in <b>' + esc(d.p.brand + ' — ' + d.p.name) + '</b>?</div>' +
+      $('gameScore').textContent = 'streak ' + score.streak + ' · best ' + score.best;
+      $('gameBody').innerHTML = '<div style="margin-bottom:10px">Which note is in <b>' + esc(d.p.brand + ' — ' + d.p.name) + '</b>?</div>' +
         opts.map(o => '<button class="chip" data-note="' + esc(o) + '" style="display:block;width:100%;text-align:left;margin:4px 0">' + esc(o) + '</button>').join('') +
         '<div id="gameMsg" style="margin-top:10px;font-size:12.5px"></div>';
-      $('gameBox').querySelector('.wClose').addEventListener('click', closeNoteGame);
       $('gameBox').querySelectorAll('[data-note]').forEach(b => b.addEventListener('click', () => {
         const ok = b.dataset.note.toLowerCase() === correct.toLowerCase();
         if(ok) score.streak++; else score.streak = 0;
@@ -2854,10 +2881,10 @@ function noteGameRound(attempts){
         try{ localStorage.setItem('pgNoteGame', JSON.stringify(score)); }catch(e){}
         $('gameMsg').innerHTML = (ok ? '✓ Correct — ' + esc(correct) + ' is in it. ' : '✗ It was <b>' + esc(correct) + '</b>. ') + '<button id="gameNext">Next round</button>';
         $('gameBox').querySelectorAll('[data-note]').forEach(x => x.disabled = true);
-        $('gameNext').onclick = noteGameRound;
+        $('gameNext').onclick = () => noteGameRound();
       }));
     });
-  }).catch(() => { $('gameBox').innerHTML = '<div style="color:var(--muted)">Could not load a round.</div>'; });
+  }).catch(() => { $('gameBody').innerHTML = '<div style="color:var(--muted)">Could not load a round.</div>'; });
 }
 function openWear(mode){
   mode = mode || 'today';
@@ -3032,7 +3059,7 @@ document.addEventListener('keydown', e => {
                document.activeElement.classList.contains('card') ? document.activeElement : null;
   // Review: shortcuts must stand down while ANY dialog is open, not just the
   // detail overlay (j/k/c used to fire behind Compare / Wear today / Path).
-  const anyOv = ['overlay', 'cmpOv', 'wearOv', 'pathOv', 'brOverlay', 'pfOverlay'].some(id => {
+  const anyOv = ['overlay', 'cmpOv', 'wearOv', 'pathOv', 'brOverlay', 'pfOverlay', 'tasteOv', 'dupeOv', 'gameOv'].some(id => {
     const el = $(id);
     return !!el && (el.classList.contains('open') || el.style.display === 'block' || el.style.display === 'flex');
   });

@@ -537,7 +537,7 @@ function run(){
   };
   savedSel.onchange = function(){
     var vs = savedViews(), i = +savedSel.value;
-    curView = i;
+    curViewName = vs[i] ? vs[i].name : '';
     if(vs[i]){ setInputs(vs[i].brands); run(); }
     savedSel.value = '';   // U65: re-choosing the same view must fire change again
     delBtn.style.display = '';
@@ -547,11 +547,15 @@ function run(){
   delBtn.style.display = 'none';
   delBtn.onclick = function(){
     var vs = savedViews();
-    if(curView < 0 || !vs[curView]) return;
-    vs.splice(curView, 1);
+    var idx = vs.findIndex(function(v){ return v.name === curViewName; });
+    if(idx < 0) return;   // delete by identity, never by a stale index
+    vs.splice(idx, 1);
     try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs)); }catch(e){}
+    curViewName = '';
+    delBtn.style.display = 'none';
     refreshSaved();
   };
+  var curViewName = '';
   savedSel.setAttribute('aria-label', 'Saved comparison views');   // U65
   ctrlRow.appendChild(saveBtn); ctrlRow.appendChild(savedSel); ctrlRow.appendChild(delBtn);
   refreshSaved();

@@ -470,14 +470,17 @@ tlReadHash();
 try{
   if(location.search) history.replaceState(null, '', location.pathname + (location.hash || ''));
 }catch(e){}
+var _tlReq = 0;
 function loadTimeline(after){
   /* review-7: the year drill-down has to reach the API — ?y=1995 used to
      title the card 1995 over LIMIT-3-BY-decade notables and claim nothing
      was recorded for that year */
+  const myReq = ++_tlReq;
   fetch('/api/timeline' + (TL_YEAR != null ? '?y=' + TL_YEAR : '')).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(d => {
+  if(myReq !== _tlReq) return;   // a newer year request owns the screen
   DATA = d;
   LOADED_YEAR = TL_YEAR;
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
@@ -510,6 +513,7 @@ function loadTimeline(after){
   tlSyncHash();
   if(after) after();
   }).catch(e => {
+    if(myReq !== _tlReq) return;
     $('loading').style.display = 'none';
     $('err').style.display = 'block';
     $('err').textContent = 'failed to load timeline: ' + (e.message || e);

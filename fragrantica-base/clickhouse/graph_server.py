@@ -348,6 +348,10 @@ def validate_playground_sql(q):
     # old pattern consumed the window, so a JOIN or subquery inside it was
     # never scanned ("FROM fragrances f JOIN numbers_mt(1e9) n ON 1" passed)
     for m in re.finditer(r'\b(?:FROM|JOIN)\b', q2, re.IGNORECASE | re.DOTALL):
+        if m.group(0).upper() == 'JOIN':
+            _prev = re.findall(r'[A-Za-z_]+', q2[:m.start()])
+            if _prev and _prev[-1].upper() in ('ARRAY', 'LEFT'):
+                continue   # ARRAY JOIN / LEFT ARRAY JOIN expand an array column, not a table
         window = q2[m.end():m.end() + 120]
         _cs = _PG_CLAUSE_STOP.search(window)
         if _cs:
@@ -1499,7 +1503,7 @@ def search_clauses(p):
     if q:
         # tokenize: every token (2+ chars) must match somewhere (brand/name/notes),
         # case-insensitive substring — so "creed aventus" and "rose oud" work
-        toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', q.lower()) if len(t) >= 2][:6]
+        toks = [t for t in re.split(r'[^0-9A-Za-zА-Яа-яЁё]+', _fold(q).lower()) if len(t) >= 2][:6]
         if not toks:
             # tokenizer strips CJK and other scripts entirely — match the raw
             # query instead of dropping the filter (q=香水 used to return all)
@@ -1712,7 +1716,7 @@ def _search_count(p):
     """The count /api/search would return for p — the same WHERE plus the
     sort-specific loved join, so relaxation previews never promise rows the
     search cannot actually return (review-9 P1-3)."""
-    w, sort_key = _search_where(p)
+    w, sort_key, gated = _search_where(p)
     base = (' WHERE ' + ' AND '.join(w)) if w else ''
     join = _LOVED_JOIN if sort_key == 'loved' else ''
     return ch(f"SELECT count() AS c FROM fragrances{join}{base}")[0]['c']
@@ -1762,10 +1766,12 @@ def _search_where(p):
         sort_key = 'best' if (p.get('q') or [''])[0].strip() else 'rating'
     if sort_key not in SORT_SQL and sort_key not in ('best', 'loved'):
         sort_key = 'rating'  # unknown sort (e.g. sort=bogus) must not skip the gate
+    gated = False
     if sort_key != 'loved':
         # one rule everywhere (review-3 ff8): the troll gate is a SQL condition,
         # never just a UI badge — loved carries its own >=3-opinion floor
         w.append(_TROLL_GATE)
+        gated = True
     if sort_key == 'rating':
         # review-7 #5: the top-rated landing led with 5-star-spam entries the
         # app's own flag already caught (6 of the first 24: Nusuk Ateeq 809
@@ -1778,7 +1784,7 @@ def _search_where(p):
         w.append("sillage_avg IS NOT NULL AND arraySum(mapValues(sillage_hist)) >= 20")
     elif sort_key == 'price':
         w.append("price_value_avg IS NOT NULL AND arraySum(mapValues(price_value_hist)) >= 20")
-    return w, sort_key
+    return w, sort_key, gated
 
 
 def build_result_stats(p):
@@ -1786,7 +1792,7 @@ def build_result_stats(p):
     cheap aggregate queries over the same WHERE as /api/search). When sort=loved
     the same opinion join applies, so the histograms describe exactly the ranked
     result set and stay consistent with the /api/search total."""
-    w, sort_key = _search_where(p)
+    w, sort_key, gated = _search_where(p)
     base = (' WHERE ' + ' AND '.join(w)) if w else ''
     extra = lambda cond: base + (' AND ' if base else ' WHERE ') + cond
     join = _LOVED_JOIN if sort_key == 'loved' else ''
@@ -1981,8 +1987,19 @@ def _did_you_mean(q):
     return out
 
 
+def _hidden_count(p, w, gated):
+    """How many matching rows the troll gate hides — disclosed in the UI."""
+    if not gated:
+        return 0
+    w2 = [x for x in w if x != _TROLL_GATE]
+    try:
+        return int(ch(f"SELECT count() AS c FROM fragrances{' WHERE ' + ' AND '.join(w2) if w2 else ''}")[0]['c'])
+    except Exception:
+        return 0
+
+
 def build_search(p):
-    w, sort_key = _search_where(p)
+    w, sort_key, gated = _search_where(p)
     nv = []
     if (p.get('nvar') or ['0'])[0] == '1' and p.get('notes'):
         nv = _note_variant_expansion(p.get('notes'))
@@ -1998,6 +2015,7 @@ def build_search(p):
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{_LOVED_JOIN}{where}"
                   f" ORDER BY o.net DESC, id ASC LIMIT {limit} OFFSET {offset}")
         return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+                'hidden': _hidden_count(p, w, gated),
                 'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
     if sort_key == 'best':
         rel = _best_rel((p.get('q') or [''])[0])
@@ -2005,12 +2023,14 @@ def build_search(p):
         rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
                   f" ORDER BY {rel} LIMIT {limit} OFFSET {offset}")
         return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+                'hidden': _hidden_count(p, w, gated),
                 'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
     total = ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c']
     sort = SORT_SQL.get(sort_key, SORT_SQL['rating'])
     rows = ch(f"SELECT {SEARCH_COLS} FROM fragrances{where}"
               f" ORDER BY {sort} LIMIT {limit} OFFSET {offset}")
     return {'total': total, 'offset': offset, 'limit': limit, 'rows': rows, 'noteVariants': nv,
+            'hidden': _hidden_count(p, w, gated),
             'didYouMean': _did_you_mean((p.get('q') or [''])[0]) if total == 0 else []}
 
 
@@ -3357,7 +3377,7 @@ def build_csv(p):
     API's ifNull(...,0) wrote 0 for "no data" in 878 of 10 000 rows), rstd
     rounded, descr cut on a word boundary, and the 10 000-row cap rides the
     X-Export-Truncated header instead of a comment line inside the data."""
-    w, sort_key = _search_where(p)
+    w, sort_key, gated = _search_where(p)
     where = (' WHERE ' + ' AND '.join(w)) if w else ''
     join, order = '', SORT_SQL.get(sort_key, SORT_SQL['rating'])
     if sort_key == 'loved':
@@ -3564,6 +3584,9 @@ def build_compare_houses(brands):
         # the textbook centred cosine dots over the union of both profiles
         # (audit-2 F7: the smaller-profile-only dot swapped adjacent ranks)
         dot += sum(-gshare.get(k, 0.0) * v for k, v in b2.items() if k not in a)
+        # notes absent from BOTH profiles still contribute (+gshare)*(-gshare)
+        # = +g^2 each — without this term identical sparse profiles scored < 1
+        dot += sum(g * g for k, g in gkeys if k not in a and k not in b2)
         return dot / (norms[x] * norms[y])
     similar = {}
     for b in found:
@@ -4305,7 +4328,7 @@ def build_reviews(pid, q='', limit=20):
     q = (q or '').strip()[:80]
     cond = f"pid = {int(pid)}"
     if q:
-        cond += f" AND match(lowerUTF8(text), lowerUTF8({_sql_str(q)}))"
+        cond += f" AND positionCaseInsensitiveUTF8(text, {_sql_str(q)}) > 0"
     rows = ch_comments(f"SELECT author, date, rating, lang, text FROM comments "
                        f"WHERE {cond} ORDER BY date DESC LIMIT {int(limit)}")
     tot = ch_comments(f"SELECT count() AS n FROM comments WHERE {cond}")
@@ -4431,7 +4454,7 @@ def _shelf_rows(ids):
     if not ids:
         return []
     return ch(f"SELECT id, brand, name, year, family_norm, direction, seasons, "
-              f"daypart, top_notes, middle_notes, base_notes, accords, "
+              f"daypart, top_notes, middle_notes, base_notes, flat_notes, accords, "
               f"rating_avg, rating_votes FROM fragrances "
               f"WHERE id IN ({','.join(map(str, ids))})")
 
@@ -4445,10 +4468,10 @@ def build_shelf_gaps(ids):
     rows = _shelf_rows(ids)
     if not rows:
         return {'n': 0, 'checklist': [], 'families_missing': []}
-    allnotes = ' '.join(x for r in rows
-                        for k in ('top_notes', 'middle_notes', 'base_notes')
-                        for x in (r.get(k) or [])).lower()
-    checklist = [{'note': n, 'have': n in allnotes} for n in _CHECKLIST]
+    notelist = {x.strip().lower() for r in rows
+                for k in ('top_notes', 'middle_notes', 'base_notes', 'flat_notes')
+                for x in (r.get(k) or []) if x.strip()}
+    checklist = [{'note': n, 'have': n in notelist} for n in _CHECKLIST]
     fams = {r.get('family_norm') for r in rows if r.get('family_norm')}
     top_fams = ch("SELECT family_norm AS f, count() AS n FROM fragrances "
                   "WHERE family_norm != '' GROUP BY f ORDER BY n DESC LIMIT 30")
@@ -4473,7 +4496,8 @@ def build_shelf_dna(ids, stars):
         w = float(stars.get(str(r['id']), 3) or 3)
         for n in dict.fromkeys((r.get('top_notes') or [])
                                + (r.get('middle_notes') or [])
-                               + (r.get('base_notes') or [])):
+                               + (r.get('base_notes') or [])
+                               + (r.get('flat_notes') or [])):
             nw[n] = nw.get(n, 0) + w
         for a in (r.get('accords') or []):
             aw[a] = aw.get(a, 0) + w
@@ -4482,7 +4506,7 @@ def build_shelf_dna(ids, stars):
             decades[dk] = decades.get(dk, 0) + 1
         if w <= 2:
             low |= set((r.get('top_notes') or []) + (r.get('middle_notes') or [])
-                       + (r.get('base_notes') or []))
+                       + (r.get('base_notes') or []) + (r.get('flat_notes') or []))
     return {'top_notes': [{'note': k, 'weight': round(v, 1)}
                           for k, v in sorted(nw.items(), key=lambda kv: -kv[1])[:15]],
             'top_accords': [{'accord': k, 'weight': round(v, 1)}
@@ -4490,12 +4514,17 @@ def build_shelf_dna(ids, stars):
             'decades': decades, 'low_notes': sorted(low)[:15]}
 
 
-def build_shelf_layer(ids):
-    """F17: complementary pairs within the shelf itself."""
+def build_shelf_layer(ids, anchor=None):
+    """F17: complementary pairs within the shelf itself. With anchor=, only
+    pairs involving that perfume are scored (the detail page asks for it)."""
     rows = _shelf_rows(ids)
+    if anchor is not None:
+        rows = [r for r in rows if r.get('id') == anchor] + [r for r in rows if r.get('id') != anchor]
     out = []
     for i, a in enumerate(rows):
         for b in rows[i + 1:]:
+            if anchor is not None and a.get('id') != anchor and b.get('id') != anchor:
+                continue
             accA, accB = set(a.get('accords') or []), set(b.get('accords') or [])
             baseA, baseB = set(a.get('base_notes') or []), set(b.get('base_notes') or [])
             heartA = set(a.get('top_notes') or []) | set(a.get('middle_notes') or [])
@@ -4504,8 +4533,13 @@ def build_shelf_layer(ids):
             blend = len(baseA & heartB) + len(baseB & heartA)
             if comp + blend == 0:
                 continue
-            hint = ('blends via ' + ', '.join(sorted(baseA & heartB)[:2])
-                    if baseA & heartB else 'adds ' + ', '.join(sorted(accB - accA)[:3]))
+            if baseA & heartB:
+                hint = 'blends via ' + ', '.join(sorted(baseA & heartB)[:2])
+            elif baseB & heartA:
+                hint = 'blends via ' + ', '.join(sorted(baseB & heartA)[:2])
+            else:
+                extra = sorted((accB - accA) | (accA - accB))[:3]
+                hint = 'adds ' + ', '.join(extra) if extra else ''
             out.append({'a': {'id': a['id'], 'brand': a['brand'], 'name': a['name']},
                         'b': {'id': b['id'], 'brand': b['brand'], 'name': b['name']},
                         'score': blend * 2 + comp, 'hint': hint})
@@ -5576,7 +5610,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad id'}))
                     return
                 self._send(200, json.dumps(
-                    _bounded('nt:' + pid, TTL,
+                    _bounded('ntrust:' + pid, TTL,
                              lambda: build_note_trust(int(pid))),
                     ensure_ascii=False))
             elif path == '/api/review_bursts':
@@ -5632,9 +5666,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/shelf_layer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = _parse_ids(qs)
+                _anch = (qs.get('anchor') or [''])[0]
+                anchor = int(_anch) if _anch.isdigit() else None
                 self._send(200, json.dumps(
-                    _bounded('sl:' + json.dumps(sorted(ids)), TTL,
-                             lambda: build_shelf_layer(ids)),
+                    _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,
+                             lambda: build_shelf_layer(ids, anchor)),
                     ensure_ascii=False))
             elif path == '/api/discovery_set':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -5717,7 +5753,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not notes:
                     self._send(200, json.dumps({'notes': [], 'series': {}, 'display': {}}))
                 else:
-                    key = 'nt:' + ','.join(sorted(n.strip().lower() for n in notes))
+                    key = 'ntrend:' + ','.join(sorted(n.strip().lower() for n in notes))
                     self._send(200, json.dumps(
                         _bounded(key, TTL, lambda: build_note_trend(notes)),
                         ensure_ascii=False))

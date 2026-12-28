@@ -241,10 +241,12 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     if(!q.has('ids') && !q.has('gender') && !q.has('budget')) return;
     lastGiftHash = raw;
     var my = ++giftHashSeq;
-    var g = q.get('gender'); if(g) $('giftGender').value = g;
-    var b = q.get('budget'); if(b) $('giftBudget').value = b;
+    // reset from the hash each time — a hash with fewer filters must not keep
+    // the previous run's selections (review-12 M28)
+    $('giftGender').value = q.get('gender') || '';
+    $('giftBudget').value = q.get('budget') || '';
     var ids = (q.get('ids') || '').split(',').map(Number).filter(function(x){ return x > 0; }).slice(0, 5);
-    if(!ids.length) return;
+    if(!ids.length){ seeds = []; renderSeeds(); $('giftGo').click(); return; }
     fetch('/api/perfume_batch?ids=' + ids.join(',')).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
         if(my !== giftHashSeq) return;   // a newer hash owns the seeds

@@ -2572,16 +2572,10 @@ function bindSimRows(){
     el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } };   // U12: keyboard route into similar rows
   });
 }
-/* audit2 M3: the "why" buttons ([data-pair]) in Smells-like rows and path-bar hops were
-   rendered as accent links but had no handler (bindSimRows' go() skips them) - wire them
-   to fetchPath(), the same mechanism the compare tray's Path button uses */
-document.addEventListener('click', e => {
-  const wb = e.target.closest && e.target.closest('[data-pair]');
-  if(!wb) return;
-  const pp = String(wb.dataset.pair || '').split(',');
-  const wa = +pp[0], wz = +pp[1];
-  if(wa && wz){ e.preventDefault(); fetchPath(wa, wz); }
-});
+/* audit2 M3: "why" buttons ([data-pair]) in Smells-like rows and path-bar hops
+   are handled by shared/pg.js (the "why similar" explainer). Do NOT add a second
+   handler here — one used to also fetchPath(), which replaced the highlight and
+   moved the camera on every "why" click (review-12 M16). */
 /* review-8: out-of-subset ids carry no embedded edges — the sims section
    dashed although /api/neighbors answers; fill it + explain the scope */
 function simsFallback(id, secId){
