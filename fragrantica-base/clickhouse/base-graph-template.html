@@ -4576,7 +4576,7 @@ function readGraphHash(){
     }
     /* review-3: ns= repeats per note (names may contain commas); old links
        used one comma-joined param — split those too for backward compat */
-    if(p.has('ns')) state.noteSel = p.getAll('ns').flatMap(s => s.split(',')).map(x => x.trim()).filter(Boolean).slice(0, 8);
+    if(p.has('ns')) state.noteSel = p.getAll('ns').map(x => x.trim()).filter(Boolean).slice(0, 40);   // repeated ns= params — commas inside a name are part of it
     if(p.has('fam')) state.familyQ = get('fam').slice(0, 80);
   } finally { _applying = false; }
   return true;

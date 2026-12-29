@@ -1182,8 +1182,10 @@ function renderSayChips(){
     if(!items.length) return;
     const dl = $('xsayList');
     if(dl && !dl.options.length)
-      dl.innerHTML = res[1].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👎 ' + esc(o.t) + '</option>').join('') +
-        res[0].slice(0, 30).map(o => '<option value="' + esc(o.t) + '">👍 ' + esc(o.t) + '</option>').join('');
+      // value carries the kind (cons:/pros:) so picking a pros phrase does
+      // not file it under the default cons selector
+      dl.innerHTML = res[1].slice(0, 30).map(o => '<option value="cons:' + esc(o.t) + '">👎 ' + esc(o.t) + '</option>').join('') +
+        res[0].slice(0, 30).map(o => '<option value="pros:' + esc(o.t) + '">👍 ' + esc(o.t) + '</option>').join('');
     const shown = sayShowAll ? items : items.slice(0, 12);
     chipRow(box, shown, v => F.say === v,
       v => { F.say = (F.say === v ? '' : v); renderSayChips(); syncHash(); doSearch(true); });
@@ -1570,7 +1572,10 @@ function renderXsay(){
   $('xsayOff').onclick = () => { F.xsay = ''; $('xsayIn').value = ''; renderXsay(); syncHash(); doSearch(true); };
 }
 function xsayCommit(){
-  const phrase = $('xsayIn').value.trim().slice(0, 100);
+  const raw = $('xsayIn').value.trim();
+  const m = raw.match(/^(pros|cons):(.+)$/);
+  const phrase = (m ? m[2] : raw).trim().slice(0, 100);
+  if(m) $('xsayKind').value = m[1];
   F.xsay = phrase ? $('xsayKind').value + ':' + phrase : '';
   renderXsay(); syncHash(); doSearch(true);
 }
