@@ -2131,6 +2131,11 @@ document.getElementById('q').addEventListener('keydown', e => {
     // a few matched — count them
     const sn = document.getElementById('subnote');
     if(sn) sn.textContent = `${matches.toLocaleString('en-US')} of ${(SNAP_ROWS || 140228).toLocaleString('en-US')} perfumes match "${state.q}" — showing the most-voted; click it or zoom into a cluster.`;
+  } else {
+    // no match: redraw so a stale selection ring does not linger, and say so
+    const sn = document.getElementById('subnote');
+    if(sn) sn.textContent = `No cloud perfumes match "${state.q}" — try fewer tokens.`;
+    drawCloud();
   }
   return;
   }

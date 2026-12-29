@@ -2176,8 +2176,11 @@ window.addEventListener('hashchange', () => {
       try{ history.replaceState({}, '', noReopenTo || (location.pathname + location.search)); }catch(e){}
       return;
     }
-    /* ← back navigates via history now — keep the stack in step */
+    /* ← back navigates via history now — keep the stack in step. Forward
+       lands on an entry the stack never recorded, so push the previous
+       detail back on (Back then returns to it) */
     if(detailStack.length && detailStack[detailStack.length - 1] === id) detailStack.pop();
+    else if(curDetailId != null && curDetailId !== id) detailStack.push(curDetailId);
     hashNav = true; if(pushedDetail > 0) pushedDetail--; openDetail(id, true);
   }
   else if(curDetailId != null){ hashNav = true; pushedDetail = 0; noReopen = null; closeDetail(); }
