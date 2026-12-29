@@ -390,11 +390,27 @@ function pgProfileMerge(key, incoming){
     var curT = pgProfileRead('pgTaste');
     if(!curT || typeof curT !== 'object' || Array.isArray(curT)) curT = {};
     ['like', 'dislike', 'owned'].forEach(function(k){
-      var union = {};
-      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){ union[id] = 1; });
-      curT[k] = Object.keys(union).map(Number);
+      // preserve insertion order (local first) — Object.keys sorts numerically
+      var union = {}, order = [];
+      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){
+        id = +id; if(!id || union[id]) return; union[id] = 1; order.push(id);
+      });
+      curT[k] = order;
     });
+    // Love and Skip are exclusive — local feedback wins a conflict
+    var likeSet = {}; (curT.like || []).forEach(function(id){ likeSet[id] = 1; });
+    curT.dislike = (curT.dislike || []).filter(function(id){ return !likeSet[id]; });
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
+    return true;
+  }
+  // pgNoteGame is a {streak, best} object — keep the higher best, keep the
+  // current streak (an imported streak from another browser is stale)
+  if(key === 'pgNoteGame'){
+    if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
+    var curG = pgProfileRead('pgNoteGame');
+    if(!curG || typeof curG !== 'object') curG = {streak: 0, best: 0};
+    curG.best = Math.max(+curG.best || 0, +incoming.best || 0);
+    try{ localStorage.setItem('pgNoteGame', JSON.stringify(curG)); }catch(e){ return false; }
     return true;
   }
   var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);

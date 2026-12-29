@@ -562,8 +562,13 @@ def _merge_phrases(kind, limit=24, pool=400):
         toks = set(_pnorm_py(r['t']).split())
         if not toks:
             continue
+        # never merge across negation — "Sweet" and "Not sweet" share one
+        # token but mean opposite things
+        neg = bool(toks & {'not', 'no', 'never', 'without', 'poorly', 'weak'})
         hit = None
         for cl in clusters:
+            if neg != cl[5]:
+                continue
             inter = len(toks & cl[0])
             if inter and inter >= 0.6 * min(len(toks), len(cl[0])):
                 hit = cl
@@ -571,7 +576,7 @@ def _merge_phrases(kind, limit=24, pool=400):
         if hit is None:
             if len(clusters) >= 300:
                 continue
-            clusters.append([toks, r['t'], r['net'], r['n'], r['c']])
+            clusters.append([toks, r['t'], r['net'], r['n'], r['c'], neg])
         else:
             hit[0] |= toks
             hit[2] += r['net']
@@ -1988,12 +1993,16 @@ def _did_you_mean(q):
 
 
 def _hidden_count(p, w, gated):
-    """How many matching rows the troll gate hides — disclosed in the UI."""
+    """How many matching rows the troll gate hides — disclosed in the UI.
+    Count rows that match the other filters but FAIL the gate (not the
+    whole population — that counts the visible rows as hidden too)."""
     if not gated:
         return 0
     w2 = [x for x in w if x != _TROLL_GATE]
     try:
-        return int(ch(f"SELECT count() AS c FROM fragrances{' WHERE ' + ' AND '.join(w2) if w2 else ''}")[0]['c'])
+        where = (' WHERE ' + ' AND '.join(w2) + ' AND NOT (' + _TROLL_GATE + ')') if w2 else \
+                (' WHERE NOT (' + _TROLL_GATE + ')')
+        return int(ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c'])
     except Exception:
         return 0
 
@@ -2687,9 +2696,10 @@ def build_layer_ideas(pid, excl=None):
 
 
 def _catalog_note_counts():
-    """note -> occurrence count over the whole catalogue, same counting rule as
-    the per-slice note queries (occurrences across top/middle/base/flat)."""
-    rows = ch(f"SELECT x AS n, count() AS c FROM (SELECT {_NOTE_ARR} AS ns FROM fragrances)"
+    """note -> distinct-perfume count over the whole catalogue — the same
+    unit as the per-slice queries (count(DISTINCT id)); occurrence counts
+    would double-count a note listed in two tiers and inflate the baseline."""
+    rows = ch(f"SELECT x AS n, count(DISTINCT id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
               " ARRAY JOIN ns AS x WHERE x != '' GROUP BY x")
     return {r['n']: r['c'] for r in rows}
 
@@ -4484,7 +4494,18 @@ def build_shelf_gaps(ids):
     notelist = {x.strip().lower() for r in rows
                 for k in ('top_notes', 'middle_notes', 'base_notes', 'flat_notes')
                 for x in (r.get(k) or []) if x.strip()}
-    checklist = [{'note': n, 'have': n in notelist} for n in _CHECKLIST]
+
+    def _checklist_has(term):
+        # exact note, or the term as a parenthetical alias ("agarwood (oud)");
+        # whole-note only, so "rose" never matches "rosemary"
+        for n in notelist:
+            if n == term:
+                return True
+            if '(' in n and term in [p.strip() for p in n.split('(', 1)[1].split(')')[0].split(',')]:
+                return True
+        return False
+
+    checklist = [{'note': n, 'have': _checklist_has(n)} for n in _CHECKLIST]
     fams = {r.get('family_norm') for r in rows if r.get('family_norm')}
     top_fams = ch("SELECT family_norm AS f, count() AS n FROM fragrances "
                   "WHERE family_norm != '' GROUP BY f ORDER BY n DESC LIMIT 30")
@@ -4570,7 +4591,9 @@ def build_discovery_set(ids, n=5):
     if ids:
         rows = ch(f"SELECT {_PAIR_COLS} FROM fragrances "
                   f"WHERE id IN ({','.join(map(str, ids))})")
-        shelf = [_pair_prep(r, idf) for r in rows][:20]
+        # deterministic reference sample: top 20 by votes, not DB order
+        rows.sort(key=lambda r: (-(r.get('votes') or 0), r['id']))
+        shelf = [_pair_prep(r, idf) for r in rows[:20]]
     shelf_ids = set(ids)
     pool = [c for c in _gift_pool() if c['id'] not in shelf_ids]
     short = []
@@ -4592,7 +4615,7 @@ def build_discovery_set(ids, n=5):
                       'content': round(best_fit, 3)})
         picked_rows.append(best)
         short = [(f, c) for f, c in short if c['id'] != best['id']]
-    return {'picks': picks}
+    return {'picks': picks, 'shelf_used': len(shelf), 'shelf_total': len(ids)}
 
 
 # ---- pairwise perfume similarity (gift finder; shared by compare later) ----
@@ -5681,6 +5704,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ids, req, trunc = _parse_ids_info(qs)
                 _anch = (qs.get('anchor') or [''])[0]
                 anchor = int(_anch) if _anch.isdigit() else None
+                if anchor is not None and anchor not in ids:
+                    ids = [anchor] + ids[:199]   # anchor always survives the cap
                 res = _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,
                                lambda: build_shelf_layer(ids, anchor))
                 res = dict(res); res['requested'] = req; res['truncated'] = trunc

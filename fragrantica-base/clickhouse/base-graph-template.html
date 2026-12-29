@@ -835,7 +835,10 @@ function draw(){
     n.ry = n.y + Math.cos(_now*0.00043 + n.ph*1.7)*_dAmp;
   }
   const hov = state.hover;
-  const focus = state.selected != null ? state.selected : hov;   // selection wins; hover still lights its own neighborhood when nothing is selected
+  // one visible focus only — a selection filtered out of the view must not
+  // dim the whole graph through the focus path either (016)
+  const focus = (state.selected != null && nodeById[state.selected]) ? state.selected
+              : (hov != null && nodeById[hov] ? hov : null);
   const neigh = new Set();
   if(focus){
     neigh.add(focus);
@@ -1553,6 +1556,13 @@ function pickCloud(mx, my){
     for(let j = 0; j < arr.length; j++){
       const i = arr[j];
       if(!cloudVisible(i)) continue;
+      // collapsed clusters are drawn as a blob, not points — picking must
+      // use the same expansion test as the draw, or invisible members hit
+      const ci = NODE_CLUST ? NODE_CLUST[i] : -1;
+      if(ci >= 0 && CLUSTERS && CLUSTERS[ci]){
+        const cc = CLUSTERS[ci];
+        if(!(cc.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K)) continue;
+      }
       const d = Math.hypot(CX[i] - wx, CY[i] - wy);
       if(d < thr && d < bestD){ best = i; bestD = d; }
     }
@@ -2260,6 +2270,7 @@ function updateLensVis(){
   if(b) b.textContent = lensOn ? '🧿 Lens on — click to exit' : '🧿 Radial lens';
 }
 function toggleLens(){
+  if(state.view !== 'graph'){ return; }   // lens geometry is force-only
   if(lensOn){
     lensOn = false; lensData = null;
   } else {
@@ -2269,7 +2280,7 @@ function toggleLens(){
     fitLens();        // review-7: ring geometry, not force positions
   }
   updateLensVis();
-  draw();
+  renderNow();
   syncHash();
 }
 function drawLens(){
@@ -2646,7 +2657,8 @@ function cloudIndexOf(id){
 }
 function ensureById(id, cb, failCb){
   if(byId[id] && !byId[id].stub){ if(cb) cb(); return true; }
-  if(byId[id] && byId[id].stub) delete byId[id];   // re-fetch the full dossier
+  // keep the stub until the full dossier lands — deleting it up front left
+  // edges pointing at an undefined row and simsHtml threw on reselect
   if(_idPending.has(id)){ _idPending.get(id).push({cb: cb, failCb: failCb}); return false; }
   /* review-5 :66 — offline artifact: the dossier is live-only; the offline
      banner already says so, don't fire a doomed file:///api/ fetch */
@@ -4490,9 +4502,9 @@ function applyGraphHashToUI(){
     const hb = document.getElementById('detHops');
     if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
     updateLensVis();   // U15: a hops-only hash link must not leave the Lens button hidden
-    draw();
+    renderNow();
   }
-  if(_hashLens && state.hoodHl){                 // review-3 feature 6: restore the lens from the link
+  if(_hashLens && state.hoodHl && state.view === 'graph'){   // review-3 feature 6: restore the lens from the link
     lensData = buildLens();
     lensOn = !!lensData;
     if(lensOn) fitLens();   // review-8 #103: frame the rings, not force positions
@@ -4567,11 +4579,14 @@ function applyPendingCam(){
       esc(it.label) + (it.cam ? '' : '<span class="sp-fo">filters only</span>') + '</button>' +
       '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved view">✕</button></div>').join('');
     el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
-      const it = read()[+n.dataset.i]; if(it) applyView(it);
+      const fresh = read(); const key = list[+n.dataset.i];
+      const it = key.uid ? fresh.find(v => v.uid === key.uid) : fresh[+n.dataset.i];
+      if(it) applyView(it);
     });
     el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
-      // delete by identity (hash), not by a possibly-stale positional index
-      const l = read(); const ix = l.findIndex(v => v.hash === list[+n.dataset.i].hash);
+      // delete by persistent uid (legacy entries fall back to hash)
+      const l = read(); const key = list[+n.dataset.i];
+      const ix = key.uid ? l.findIndex(v => v.uid === key.uid) : l.findIndex(v => v.hash === key.hash);
       if(ix >= 0) l.splice(ix, 1); write(l); paint();
       // review-7: deleting must not drop focus to <body>
       const lb2 = document.getElementById('viewsLabel'); if(lb2) lb2.focus();
@@ -4609,7 +4624,8 @@ function applyPendingCam(){
                  : [transform.k, transform.x, transform.y];
     }
     const l = read();
-    l.unshift({label: label.slice(0, 60), hash: location.hash || '#/?',
+    l.unshift({uid: 'v' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+               label: label.slice(0, 60), hash: location.hash || '#/?',
                cam: cam, ts: Date.now()});
     write(l);
     document.getElementById('viewsLabel').value = '';

@@ -856,8 +856,9 @@ function doSearch(reset){
     if(reset && F.q && !d.total && +F.mv > 0){
       const p2 = new URLSearchParams(params()); p2.set('mv', '0');
       fetch('/api/search?' + p2.toString()).then(r => r.json()).then(d2 => {
+        if(seq !== searchSeq) return;   // a newer search owns the vote floor now
         if(d2 && d2.total){ relaxedMv = true; applyResults(d2, true); } else applyResults(d, false);
-      }).catch(() => applyResults(d, false));
+      }).catch(() => { if(seq === searchSeq) applyResults(d, false); });
       return;
     }
     applyResults(d, false);
@@ -1220,7 +1221,7 @@ function dropNvarWithNotes(kind){
 function makeFacet(kind, stateKey){
   const sec = document.querySelector('.fsec[data-facet="' + kind + '"]');
   const input = sec.querySelector('.sugin'), drop = sec.querySelector('.sugdrop'), chips = sec.querySelector('.chips');
-  let sugSeq = 0, hovIdx = -1, items = [];
+  let sugSeq = 0, hovIdx = -1, items = [], lastSugFor = null;
   /* review-3 a11y: combobox semantics for the suggest input */
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'false');
@@ -1271,6 +1272,7 @@ function makeFacet(kind, stateKey){
         .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(list => {
           if(seq !== sugSeq) return;
+          lastSugFor = q;
           /* review-5 P1 (UI): an error object used to reach items.map and
              leave a dead dropdown — require ok + array, else inline retry */
           if(!Array.isArray(list)) throw new Error('bad payload');
@@ -1278,6 +1280,7 @@ function makeFacet(kind, stateKey){
         })
         .catch(() => {
           if(seq !== sugSeq) return;
+          lastSugFor = q;   // a completed (failed) lookup still settles the fallback
           items = []; hovIdx = -1;
           drop.innerHTML = '<div class="it"><span style="color:var(--muted)">suggestions unavailable</span>' +
             '<button class="chip" data-sugretry style="margin-left:8px">retry</button></div>';
@@ -1291,7 +1294,7 @@ function makeFacet(kind, stateKey){
   input.addEventListener('keydown', e => {
     if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
     else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
-    else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); else if(input.value.trim()) add(input.value.trim()); /* 025: a typed value outside the suggestion caps still filters */ }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); else if(lastSugFor === input.value.trim() && input.value.trim()) add(input.value.trim()); /* 025: typed value outside the caps still filters, but only once its lookup has settled (006) */ }
     else if(e.key === 'Escape'){ if(drop.classList.contains('open')){ e.stopPropagation(); closeDrop(); } }   // U33: only swallow Escape while the dropdown is open
   });
   drop.addEventListener('click', e => {
@@ -1328,6 +1331,8 @@ document.querySelectorAll('[data-allergen]').forEach(b => b.addEventListener('cl
 /* ---------- plain inputs ---------- */
 $('q').addEventListener('input', () => {
   F.q = $('q').value.trim();
+  searchSeq++;   // editing invalidates the previous generation at once — its
+                 // pagination/stats must not land under the new query (030)
   /* no explicit sort chosen: relevance ranking while a query is set */
   if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
   $('sort').value = F.sort;
@@ -2653,7 +2658,8 @@ function tasteToggle(kind, id){
 }
 function tasteMeta(ids){
   if(!ids.length) return Promise.resolve({});
-  return fetch('/api/perfume_batch?ids=' + ids.join(',')).then(r => r.ok ? r.json() : null).then(d => (d && d.items) || {}).catch(() => ({}));
+  // reject on failure — callers must not read a failed batch as "no profile"
+  return fetch('/api/perfume_batch?ids=' + ids.join(',')).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => (d && d.items) || {});
 }
 function bindTasteButtons(p){
   const paint = () => {
@@ -2691,12 +2697,14 @@ function loadPersonalFit(p){
     const verdict = score >= 3 ? 'Likely fit for your taste' : score <= -3 ? 'Risky — sample first' : 'Neutral for your taste';
     const box = $('persFitBox'), sec = $('persFitSec');
     if(!box || !sec) return;
-    box.innerHTML = '<b>' + esc(verdict) + '</b> <span style="color:var(--muted)">(personal fit score ' + score + ' vs your ' + t.like.length + ' liked / ' + t.dislike.length + ' skipped)</span>' +
+    const resolved = ids.filter(id => items[id]).length;
+    if(resolved === 0) return;   // batch failed/empty — never render a confident score on no data
+    box.innerHTML = '<b>' + esc(verdict) + '</b> <span style="color:var(--muted)">(personal fit score ' + score + ' vs ' + resolved + ' of ' + ids.length + ' profiled perfumes)</span>' +
       (sharedLike.length ? '<div>shares with your favourites: ' + esc(sharedLike.slice(0, 6).join(', ')) + '</div>' : '') +
       (sharedDis.length ? '<div style="color:var(--down,#c0564a)">shares with perfumes you skip: ' + esc(sharedDis.slice(0, 6).join(', ')) + '</div>' : '') +
       (!sharedLike.length && !sharedDis.length ? '<div style="color:var(--muted)">No note overlap with your profile yet — mark a few favourites first.</div>' : '');
     sec.style.display = 'block';
-  }).catch(() => {});
+  }).catch(() => { /* fetch failed — leave the verdict hidden, not a false neutral */ });
 }
 /* ---- taste profile drawer ---- */
 function openTaste(tab){
@@ -2739,7 +2747,7 @@ function tasteListBody(kind){
     });
     $('tasteBody').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { tasteToggle(kind, +b.dataset.remove); tasteListBody(kind); }));
     const cl = $('tasteClear'); if(cl) cl.onclick = () => { const tt = tasteGet(); tt[kind] = []; tasteSave(tt); tasteListBody(kind); };
-  });
+  }).catch(() => { if(gen === _tasteGen) $('tasteBody').innerHTML = '<div style="color:var(--muted)">Could not load this list — check the connection and reopen.</div>'; });
 }
 function tasteInsightsBody(){
   const gen = ++_tasteGen;
@@ -3168,11 +3176,14 @@ window.addEventListener('hashchange', () => {
       esc(it.label) + '</button>' +
       '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved search">✕</button></div>').join('');
     el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
-      const it = read()[+n.dataset.i]; if(it) apply(it.hash);
+      const fresh = read(); const key = list[+n.dataset.i];
+      const it = key.uid ? fresh.find(v => v.uid === key.uid) : fresh[+n.dataset.i];
+      if(it) apply(it.hash);
     });
     el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
-      // delete by identity (hash), not by a possibly-stale positional index
-      const l = read(); const ix = l.findIndex(v => v.hash === list[+n.dataset.i].hash);
+      // delete by persistent uid (legacy entries fall back to hash)
+      const l = read(); const key = list[+n.dataset.i];
+      const ix = key.uid ? l.findIndex(v => v.uid === key.uid) : l.findIndex(v => v.hash === key.hash);
       if(ix >= 0) l.splice(ix, 1); write(l); paint();
       focusEl(btn);   // review-7: deleting a row dropped focus to the body
     });
@@ -3187,7 +3198,8 @@ window.addEventListener('hashchange', () => {
     syncHash();
     const label = ($('savedLabel').value || '').trim() || F.q || ('Search · ' + new Date().toLocaleDateString());
     const l = read();
-    l.unshift({label: label.slice(0, 60), hash: location.hash || '#/?', ts: Date.now()});
+    l.unshift({uid: 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+               label: label.slice(0, 60), hash: location.hash || '#/?', ts: Date.now()});
     write(l);
     $('savedLabel').value = '';
     paint();

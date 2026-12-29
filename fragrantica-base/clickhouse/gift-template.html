@@ -252,9 +252,17 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         if(my !== giftHashSeq) return;   // a newer hash owns the seeds
         if(!d || !d.items) return;
         seeds = Object.values(d.items).map(function(it){ return {id: it.id, brand: it.brand, name: it.name}; });
+        if(!seeds.length){
+          // all requested ids are unknown — say so instead of silently
+          // falling back to generic picks and rewriting the URL
+          $('giftBody').innerHTML = '<span style="color:var(--muted)">None of the perfumes in this link could be found. Pick a perfume below to start a new gift search.</span>';
+          return;
+        }
         renderSeeds();
         $('giftGo').click();
-      }).catch(function(){});
+      }).catch(function(){
+        if(my === giftHashSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load the perfumes in this link. Pick a perfume below to start a new gift search.</span>';
+      });
   }
   restoreGiftHash();
   window.addEventListener('hashchange', restoreGiftHash);
