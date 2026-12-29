@@ -1537,7 +1537,7 @@ def search_clauses(p):
     pyr = (p.get('pyr') or [''])[0].strip().lower()
     if pyr in _PYR_COL:
         col = _PYR_COL[pyr]
-        pvals = [v.strip()[:40] for v in p.get('notes', []) if v.strip()][:12]
+        pvals = [v.strip()[:120] for v in p.get('notes', []) if v.strip()][:40]
         if pvals:
             w.append("hasAny(" + col + ", [" + ','.join(_hl(v) for v in pvals) + "])")
         else:
@@ -1552,7 +1552,7 @@ def search_clauses(p):
     # review-3 feature 3: nvar=1 adds "include variants" matching for notes
     nvar = (p.get('nvar') or ['0'])[0] == '1'
     for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'fragrances.perfumers')):
-        vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
+        vals = [v.strip()[:120] for v in p.get(key, []) if v.strip()][:40]
         if vals:
             clauses = ["hasAny(" + arr + ", [" + ','.join(_hl(v) for v in vals) + "])"]
             if nvar and key == 'notes':
@@ -1573,19 +1573,19 @@ def search_clauses(p):
                         clauses.append("arrayExists(n -> n = " + _hl(alt)
                                        + ", " + arr + ")")
             w.append('(' + ' OR '.join(clauses) + ')')
-    bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:12]
+    bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:40]
     if bvals:
         w.append("brand IN (" + ','.join(_hl(v) for v in bvals) + ")")
     # feature #9: exclusion filters + concentration (vocabulary-validated,
     # word-boundary match on the raw name — same extraction as _concentration)
-    xbs = [v.strip()[:200] for v in p.get('xbrand', []) if v.strip()][:8]
+    xbs = [v.strip()[:200] for v in p.get('xbrand', []) if v.strip()][:40]
     if xbs:
         # audit4: case-insensitive prefix match — keep brands that do NOT start
         # with the term, so short names ("Lattafa") exclude "Lattafa Perfumes"
         # instead of silently matching nothing (exact IN matched full names only).
         for v in xbs:
             w.append("positionCaseInsensitive(brand, " + _hl(v) + ") != 1")
-    xps = [v.strip()[:40] for v in p.get('xperfumer', []) if v.strip()][:8]
+    xps = [v.strip()[:120] for v in p.get('xperfumer', []) if v.strip()][:40]
     if xps:
         w.append("NOT hasAny(fragrances.perfumers, [" + ','.join(_hl(v) for v in xps) + "])")
     conc = (p.get('conc') or [''])[0].strip()
@@ -1620,7 +1620,7 @@ def search_clauses(p):
     # Exclude filters (review #3): "no oud", "NOT cloying", excluded accords —
     # the include vocabulary negated; a bare phrase without kind: counts as a complaint
     for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
-        vals = [v.strip()[:40] for v in p.get(key, []) if v.strip()][:12]
+        vals = [v.strip()[:120] for v in p.get(key, []) if v.strip()][:40]
         if vals:
             # review-7: exclusion takes the note's known variants too —
             # excluding "Agarwood (Oud)" used to leave plain "Oud" rows;
@@ -2447,7 +2447,8 @@ def build_perfume(pid):
     # review-7 #5: no perfume in two lists at once — Smells like already shows
     # the strongest reminds edges; dupes repeating them read as filler
     rem_ids = {r['id'] for r in rem}
-    dup = [d for d in dupes() if d['id'] not in rem_ids][:24]
+    _all_dupes = dupes()
+    dup = [d for d in _all_dupes if d['id'] not in rem_ids][:24]
     # Review FIX4: layering must not repeat the smells-like/dupe lists.
     excl = {r['id'] for r in rem} | {d['id'] for d in dup}
     # review-5 :38 — sample size beside the phrase bars: the number of
@@ -2489,7 +2490,7 @@ def build_perfume(pid):
         pass
     return {'p': p, 'reminds': rem, 'alsoLiked': alk,
             'opinions': {'pros': opinions('pros'), 'cons': cons_rows, 'n': oprec},
-            'dupes': dup, 'layers': build_layer_ideas(pid, excl),
+            'dupes': dup, 'dupes_all': _all_dupes, 'layers': build_layer_ideas(pid, excl),
             'contentLike': cl, 'drift': drift}
 
 
@@ -5972,8 +5973,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     'Cache-Control': 'no-cache'})
             elif path == '/api/snapshot_diff':
                 _sids = _parse_ids(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query), cap=2000)   # U57: shelf-scoped diff
-                _sd = (cached('_snapdiff:' + ','.join(str(i) for i in _sids), lambda: build_snapshot_diff(_sids))
-                       if _sids else cached('_snapdiff', build_snapshot_diff))
+                # bounded LRU + canonical set key — an unbounded per-ordering
+                # aggregate entry per id list leaks keys (041)
+                _sd = _bounded('snapdiff:' + json.dumps(sorted(set(_sids))), TTL,
+                               lambda: build_snapshot_diff(sorted(set(_sids))))
                 self._send(200, json.dumps(_sd, ensure_ascii=False))
                     # key must NOT start with 'snap': cached() exempts that
                     # prefix from snapshot tagging, which would pin the diff

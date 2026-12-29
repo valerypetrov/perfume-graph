@@ -2353,9 +2353,11 @@ function fetchPerf(id){
     return r.json();
   }).then(d => d.p);
 }
-function closeCmp(){ restoreFocus(); const ov = $('cmpOv'); if(ov) ov.classList.remove('open'); }
+let _cmpGen = 0;
+function closeCmp(){ _cmpGen++; restoreFocus(); const ov = $('cmpOv'); if(ov) ov.classList.remove('open'); }
 /* ---------- community pathfinder (E5) ---------- */
-function closePath(){ restoreFocus(); const ov = $('pathOv'); if(ov) ov.classList.remove('open'); }
+let _pathGen = 0;
+function closePath(){ _pathGen++; restoreFocus(); const ov = $('pathOv'); if(ov) ov.classList.remove('open'); }
 function openPath(){
   let ov = $('pathOv');
   if(!ov){
@@ -2374,12 +2376,13 @@ function openPath(){
   focusEl($('pathClose'));
   $('pathBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">searching the community graph…</div>';
   const a = cmpState.ids[0], b = cmpState.ids[1];
+  const myGen = ++_pathGen;
   /* review-7: smells-like by default, like the graph's path dialog */
   fetch('/api/path?a=' + a + '&b=' + b + '&kinds=reminds').then(r => r.json().then(d => {
     if(!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));   // U37: surface the server's reason, not a bare 404
     return d;
-  })).then(renderPath).catch(e => {
-    $('pathBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>';
+  })).then(d => { if(myGen === _pathGen) renderPath(d); }).catch(e => {
+    if(myGen === _pathGen) $('pathBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>';
   });
 }
 function renderPath(d){
@@ -2419,9 +2422,10 @@ function openCmp(){
   ov.classList.add('open');
   focusEl($('cmpClose'));   /* review-8: every open — this used to run only inside the creation branch */
   $('cmpBody').innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">loading…</div>';
-  Promise.all([fetchPerf(cmpState.ids[0]), fetchPerf(cmpState.ids[1])])
-    .then(ps => renderCmp(ps[0], ps[1]))
-    .catch(e => { $('cmpBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>'; });
+  const myGen = ++_cmpGen, ids = cmpState.ids.slice();
+  Promise.all([fetchPerf(ids[0]), fetchPerf(ids[1])])
+    .then(ps => { if(myGen === _cmpGen) renderCmp(ps[0], ps[1]); })
+    .catch(e => { if(myGen === _cmpGen) $('cmpBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>'; });
 }
 function cmpRow(label, va, vb, eq){
   return '<tr' + (eq ? ' data-eq="1"' : '') + '><th>' + label + '</th><td>' + va + '</td><td>' + vb + '</td></tr>';
@@ -2834,7 +2838,7 @@ function dupeShow(id){
     if(gen !== _dupeGen) return;
     if(!d || !d.p){ $('dupeBody').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
     const basePv = d.p.price_value_avg;
-    const rows = (d.dupes || []).slice().sort((a, b) => ((b.content || 0) - (a.content || 0)) || ((b.agree || 0) - (a.agree || 0)));
+    const rows = (d.dupes_all || d.dupes || []).slice().sort((a, b) => ((b.content || 0) - (a.content || 0)) || ((b.agree || 0) - (a.agree || 0)));
     if(!rows.length){ $('dupeBody').innerHTML = '<div style="color:var(--muted)">No community dupes for ' + esc(d.p.brand + ' — ' + d.p.name) + ' yet.</div>'; return; }
     $('dupeBody').innerHTML = '<div style="font-size:12.5px;color:var(--muted);margin-bottom:8px">Dupes for <b>' + esc(d.p.brand + ' — ' + d.p.name) + '</b> (value ' + (basePv != null ? (+basePv).toFixed(2) : '—') + '):</div>' +
       rows.slice(0, 10).map(s => {
@@ -2983,8 +2987,10 @@ function wearTodayBody(){
     return r.json();
   }).then(rows => {
     if(myReq !== _wearReq) return;   // review-8 P1: stale — keep the current tab
-    const s = $('wearSeason').value, d = $('wearDay').value;
-    const filt = (F.genders.length || F.dirs.length) ? ' · respects your filters' : '';
+    // the effective season follows the temp when one is set — label what
+    // the votes actually counted, not the picker value (037)
+    const s = _wearTemp != null ? (_wearTemp < 8 ? 'winter' : _wearTemp >= 24 ? 'summer' : 'spring/autumn') : $('wearSeason').value, d = $('wearDay').value;
+    const filt = (_wearOwnedOnly ? ' · your shelf only' : '') + ((F.genders.length || F.dirs.length) ? ' · respects your filters' : '');
     $('wBody').innerHTML = '<div class="wHead"><b>Wear today</b><span style="color:var(--muted);font-size:12.5px">' +
       esc(s) + ' · ' + esc(d) + filt + '</span>' +
       '<label style="font-size:12.5px;color:var(--muted)">Temp <input type="range" id="wearTemp" min="-10" max="35" value="' + (_wearTemp != null ? _wearTemp : 20) + '" style="width:110px;vertical-align:middle"> <span id="wearTempV">' + (_wearTemp != null ? _wearTemp : 20) + '°</span> <button id="wearTempGo" style="padding:2px 8px">Apply temp</button></label> <button id="wearWx" style="padding:2px 8px">🌦 Weather</button></div>' +
@@ -3116,9 +3122,12 @@ readSearch();
 const _pHash = readHash();
 /* review-3: ?q= links resurrected on every reload — fold the query string into
    the hash state once, then strip it so the hash is the single source */
-if(location.search){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
+const _fromQueryString = !!location.search;
+if(_fromQueryString){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} }
 applyStateToUI();
-nlMaybeParse();   /* feature #11: a plain-language ?q= becomes chips before the first search */
+/* feature #11: only a ?q= link parses as plain language — a hash-restored
+   query is literal state the user already committed (031) */
+if(_fromQueryString){ nlMaybeParse(); applyStateToUI(); }
 fetch('/api/facets').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(f => {
   if(!f || !Array.isArray(f.genders)) throw new Error('bad facets payload');
   facets = f;
