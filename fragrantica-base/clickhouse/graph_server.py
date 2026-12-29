@@ -1556,7 +1556,16 @@ def search_clauses(p):
         col = _PYR_COL[pyr]
         pvals = [v.strip()[:120] for v in p.get('notes', []) if v.strip()][:40]
         if pvals:
-            w.append("hasAny(" + col + ", [" + ','.join(_hl(v) for v in pvals) + "])")
+            _pclauses = ["hasAny(" + col + ", [" + ','.join(_hl(v) for v in pvals) + "])"]
+            if (p.get('nvar') or ['0'])[0] == '1':
+                # include-variants applies to the position column too —
+                # a pyramid link used to silently cancel nvar
+                for v in pvals:
+                    for st in NOTE_VARIANTS.get(v.lower(), ()):
+                        _pclauses.append("arrayExists(n -> match(lower(n), '\\b" + st + "'), " + col + ")")
+                    for alt in _note_alias_siblings(v.lower()):
+                        _pclauses.append("arrayExists(n -> n = " + _hl(alt) + ", " + col + ")")
+            w.append('(' + ' OR '.join(_pclauses) + ')')
         else:
             w.append(f"NOT empty({col})")
     dirs = [d for v in p.get('dirs', []) for d in re.split(r'[,\s]+', v) if d in DIR_ORDER]
@@ -2667,7 +2676,7 @@ def build_layer_ideas(pid, excl=None):
     complementary accords + pyramid crossover (one's base under the other's
     heart/top). Review FIX4: anything already shown as a smells-like or a dupe
     is excluded — the same perfume in two lists read as a contradiction."""
-    rows = ch(f"SELECT brand, name, rating_avg AS rating, accords, top_notes, middle_notes, base_notes"
+    rows = ch(f"SELECT brand, name, rating_avg AS rating, accords, top_notes, middle_notes, base_notes, flat_notes"
               f" FROM fragrances WHERE id = {pid}")
     if not rows:
         return None
@@ -2676,7 +2685,7 @@ def build_layer_ideas(pid, excl=None):
     cands = ch(f"""
         SELECT f.id AS id, f.brand AS brand, f.name AS name, f.rating_avg AS rating,
                f.accords AS accords, f.top_notes AS top_notes, f.middle_notes AS middle_notes,
-               f.base_notes AS base_notes, s.v AS v, s.kind AS kind
+               f.base_notes AS base_notes, f.flat_notes AS flat_notes, s.v AS v, s.kind AS kind
         FROM ((SELECT similar_id AS sid, up_votes + down_votes AS v, 'reminds' AS kind
               FROM fragrance_similar
               WHERE id = {pid} AND kind = 'reminds' AND up_votes + down_votes >= 5
@@ -2692,8 +2701,8 @@ def build_layer_ideas(pid, excl=None):
         INNER JOIN fragrances AS f ON f.id = s.sid
         ORDER BY s.v DESC, s.sid ASC LIMIT 60""")
     accX = set(x['accords'])
-    baseX = set(x['base_notes'])
-    heartX = set(x['top_notes']) | set(x['middle_notes'])
+    baseX = set(x['base_notes']) | set(x.get('flat_notes') or [])
+    heartX = set(x['top_notes']) | set(x['middle_notes']) | set(x.get('flat_notes') or [])
     out = []
     seen = set()   # review-7: a perfume on both edge kinds counts once, as reminds
     for c in cands:
@@ -2701,8 +2710,8 @@ def build_layer_ideas(pid, excl=None):
             continue
         seen.add(c['id'])
         accY = set(c['accords'])
-        baseY = set(c['base_notes'])
-        heartY = set(c['top_notes']) | set(c['middle_notes'])
+        baseY = set(c['base_notes']) | set(c.get('flat_notes') or [])
+        heartY = set(c['top_notes']) | set(c['middle_notes']) | set(c.get('flat_notes') or [])
         comp = len(accY - accX) + len(accX - accY)
         blend = len(baseY & heartX) + len(baseX & heartY)
         if comp + blend == 0:
@@ -4432,8 +4441,11 @@ def build_note_trust(pid):
                                + (rows[0].get('base_notes') or [])))
     out = []
     for n in notes[:20]:
+        # escape regex metacharacters and word-bound: "rose" must not count
+        # "prose", and "Agarwood (Oud)" must match literally
+        _pat = '\\b' + re.escape(n.lower()) + '\\b'
         r = ch_comments(f"SELECT count() AS c FROM comments WHERE pid = {int(pid)} "
-                        f"AND match(lowerUTF8(text), lowerUTF8({_sql_str(n)}))")
+                        f"AND match(lowerUTF8(text), {_sql_str(_pat)})")
         out.append({'note': n, 'mentions': int(r[0]['c']) if r else 0})
     return {'notes': out}
 
@@ -4500,11 +4512,12 @@ def build_flankers(pid):
                   if w and w.lower().strip("'") not in _F_SUFFIX]
     if not stem_words:
         return {'rows': []}
-    stem = stem_words[0]
+    # full stem, not the first word: "Le Male" must not match every "Le …"
+    stem = ' '.join(stem_words)
     sibs = ch(f"SELECT id, name, year, rating_avg AS rating, longevity_avg AS lo, "
               f"sillage_avg AS si, top_notes, middle_notes, base_notes "
               f"FROM fragrances WHERE brand = {_sql_str(brand)} AND id != {int(pid)} "
-              f"AND match(lowerUTF8(name), lowerUTF8({_sql_str('^' + stem)})) "
+              f"AND match(lowerUTF8(name), lowerUTF8({_sql_str('^' + re.escape(stem))})) "
               f"ORDER BY rating_avg DESC LIMIT 12")
     return {'rows': sibs, 'stem': stem}
 
