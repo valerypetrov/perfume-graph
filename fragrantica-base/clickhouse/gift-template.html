@@ -177,7 +177,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     if(!e.target.closest('.sugwrap')) closeDrop();
   });
   var giftSeq = 0;
-  $('giftGo').addEventListener('click', function(){
+  function runGift(){
     var my = ++giftSeq;
     var p = new URLSearchParams();
     if(seeds.length) p.set('ids', seeds.map(function(s){ return s.id; }).join(','));
@@ -232,7 +232,8 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         $('giftGo').disabled = false;
         if(my === giftSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>';
       });
-  });
+  }
+  $('giftGo').addEventListener('click', runGift);
   var lastGiftHash = null, giftHashSeq = 0;
   function restoreGiftHash(){
     var raw = location.hash || '';
@@ -246,22 +247,36 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     $('giftGender').value = q.get('gender') || '';
     $('giftBudget').value = q.get('budget') || '';
     var ids = (q.get('ids') || '').split(',').map(Number).filter(function(x){ return x > 0; }).slice(0, 5);
-    if(!ids.length){ seeds = []; renderSeeds(); $('giftGo').click(); return; }
-    fetch('/api/perfume_batch?ids=' + ids.join(',')).then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(d){
+    if(!ids.length){ seeds = []; renderSeeds(); runGift(); return; }
+    fetch('/api/perfume_batch?ids=' + ids.join(',')).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function(d){
         if(my !== giftHashSeq) return;   // a newer hash owns the seeds
-        if(!d || !d.items) return;
+        if(!d || !d.items) throw new Error('bad response');
         seeds = Object.values(d.items).map(function(it){ return {id: it.id, brand: it.brand, name: it.name}; });
+        renderSeeds();
         if(!seeds.length){
           // all requested ids are unknown — say so instead of silently
           // falling back to generic picks and rewriting the URL
-          $('giftBody').innerHTML = '<span style="color:var(--muted)">None of the perfumes in this link could be found. Pick a perfume below to start a new gift search.</span>';
+          $('giftCard').style.display = 'block';
+          $('giftCard').querySelector('h2').textContent = 'Link could not be loaded';
+          $('giftBody').innerHTML = '<span style="color:var(--muted)">None of the ' + ids.length + ' perfumes in this link could be found. Pick a perfume above to start a new gift search.</span>';
           return;
         }
-        renderSeeds();
-        $('giftGo').click();
+        if(seeds.length < ids.length){
+          $('giftCard').style.display = 'block';
+          $('giftCard').querySelector('h2').textContent = 'Partially loaded link';
+          $('giftBody').innerHTML = '<span style="color:var(--muted)">' + (ids.length - seeds.length) + ' of ' + ids.length + ' perfumes in this link could not be found — continuing with the ones that loaded. </span>';
+        }
+        runGift();
       }).catch(function(){
-        if(my === giftHashSeq) $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load the perfumes in this link. Pick a perfume below to start a new gift search.</span>';
+        if(my === giftHashSeq){
+          seeds = []; renderSeeds();
+          $('giftCard').style.display = 'block';
+          $('giftCard').querySelector('h2').textContent = 'Link could not be loaded';
+          $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load the perfumes in this link. Pick a perfume above to start a new gift search.</span>';
+        }
       });
   }
   restoreGiftHash();

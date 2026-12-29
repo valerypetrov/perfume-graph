@@ -476,13 +476,14 @@ function loadTimeline(after){
      title the card 1995 over LIMIT-3-BY-decade notables and claim nothing
      was recorded for that year */
   const myReq = ++_tlReq;
-  fetch('/api/timeline' + (TL_YEAR != null ? '?y=' + TL_YEAR : '')).then(r => {
+  const reqYear = TL_YEAR;   // capture at request time — TL_YEAR mutates on Back
+  fetch('/api/timeline' + (reqYear != null ? '?y=' + reqYear : '')).then(r => {
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(d => {
   if(myReq !== _tlReq) return;   // a newer year request owns the screen
   DATA = d;
-  LOADED_YEAR = TL_YEAR;
+  LOADED_YEAR = reqYear;
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
   $('sub').textContent = fmt(dated) + ' dated launches · ' +
     d.decades[0].decade + 's → ' + d.decades[d.decades.length - 1].decade + 's (snapshot)';
@@ -492,8 +493,8 @@ function loadTimeline(after){
   /* review-5 :45 — the year state must actually drive the view: ?y=1995 used
      to show a 1995 heading over the default decade's data; now it selects
      the decade containing the year */
-  if(TL_YEAR != null){
-    const ydec = Math.floor(TL_YEAR / 10) * 10;
+  if(reqYear != null){
+    const ydec = Math.floor(reqYear / 10) * 10;
     if(d.decades.some(x => x.decade === ydec)) SEL = ydec;
   }
   if(TL_NOTES){
@@ -524,6 +525,7 @@ loadTimeline();
 /* review-5 :45 — an in-place hash edit used to leave the previous decade on
    screen until reload; re-derive the state and re-render instead */
 window.addEventListener('hashchange', () => {
+  _tlReq++;   // retire any in-flight year request before re-deriving state
   if(!DATA) return;
   TL_DEC = null; TL_YEAR = null; TL_NOTES = null;
   tlReadHash();

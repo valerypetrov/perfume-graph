@@ -667,7 +667,7 @@ function readParams(p){
          name per value — a decoded comma inside a value is part of the
          name. 200 = the server route cap; 60 cut long brand names off */
       F[k] = p.getAll(HASH_KEYS[k]).map(s => s.slice(0, 200))
-        .filter(Boolean).slice(0, 12);
+        .filter(Boolean).slice(0, 40);   // matches the server cap — 12 dropped values on reload
     } else if(k === 'sort'){
       F.sort = SORTS.includes(v) ? v : 'rating';
       F.sortUser = SORTS.includes(v);
@@ -1484,6 +1484,15 @@ function nlMaybeParse(){
   if(q){
     const r = nlParse(q);
     if(r){
+      /* detect a year conflict BEFORE applying anything — a conflicting
+         parse must not leave half its facets applied (M12) */
+      let _lo = null, _hi = null;
+      r.found.forEach(c2 => {
+        if(c2.facet === 'ymin') _lo = _lo == null ? +c2.val : Math.max(_lo, +c2.val);
+        if(c2.facet === 'ymax') _hi = _hi == null ? +c2.val : Math.min(_hi, +c2.val);
+        if(c2.facet === 'decade'){ const y = parseInt(c2.val, 10); _lo = _lo == null ? y : Math.max(_lo, y); _hi = _hi == null ? y + 9 : Math.min(_hi, y + 9); }
+      });
+      if(_lo != null && _hi != null && _lo > _hi){ nlRenderChips(); return; }
       const have = F._nl || [];
       r.found.forEach(c => {
         if(!have.some(h => h.facet === c.facet && h.val === c.val)){ have.push(c); nlApply(c); }
@@ -1523,11 +1532,11 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
 $('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1' : ''; syncHash(); doSearch(true); });
 /* feature #9: exclusion inputs + clickable did-you-mean (one-time wiring) */
 $('xbrandIn').addEventListener('input', () => {
-  F.xbrand = $('xbrandIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+  F.xbrand = $('xbrandIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
   syncHash(); scheduleSearch();
 });
 $('xperfumerIn').addEventListener('input', () => {
-  F.xperfumer = $('xperfumerIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 8);
+  F.xperfumer = $('xperfumerIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
   syncHash(); scheduleSearch();
 });
 $('emptyDym').addEventListener('click', e => {
@@ -2765,7 +2774,10 @@ function tasteInsightsBody(){
     fetch('/api/shelf_dna?ids=' + owned.join(',')).then(r => r.ok ? r.json() : null).catch(() => null)
   ]).then(([gaps, disc, layer, dna]) => {
     if(gen !== _tasteGen) return;
+    const failed = [gaps, disc, layer, dna].filter(x => x == null).length;
     let h = '';
+    if(failed === 4){ $('tasteBody').innerHTML = '<div style="color:var(--muted)">Insights could not be computed — the shelf requests failed. Reopen Insights to retry.</div>'; return; }
+    if(failed) h += '<div style="color:var(--muted);font-size:12.5px">Some insights failed to load.</div>';
     if(dna && dna.top_accords && dna.top_accords.length) h += '<h3 style="margin:8px 0 4px">Your scent DNA</h3><div style="font-size:12.5px">Top accords: ' + esc(dna.top_accords.slice(0, 6).map(a => a.accord).join(', ')) + '</div>';
     if(gaps){
       const miss = (gaps.checklist || []).filter(x => !x.have).map(x => x.note);
@@ -2773,9 +2785,9 @@ function tasteInsightsBody(){
         (miss.length ? 'Missing notes: ' + esc(miss.slice(0, 10).join(', ')) + '. ' : '') +
         (gaps.families_missing && gaps.families_missing.length ? 'Families not covered: ' + esc(gaps.families_missing.slice(0, 5).join(', ')) : '') + '</div>';
     }
-    if(disc && disc.picks && disc.picks.length) h += '<h3 style="margin:12px 0 4px">Discovery set</h3>' + disc.picks.slice(0, 5).map(p => '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + '</div></div><div class="wMeta">fit ' + Math.round((p.content || 0) * 100) + '%</div></div>').join('');
+    if(disc && disc.picks && disc.picks.length) h += '<h3 style="margin:12px 0 4px">Discovery set</h3>' + (disc.shelf_total != null && disc.shelf_used != null ? '<div style="font-size:12.5px;color:var(--muted)">based on ' + disc.shelf_used + ' of ' + disc.shelf_total + ' owned</div>' : '') + disc.picks.slice(0, 5).map(p => '<div class="wRow" data-id="' + p.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(p.brand) + '</div><div class="cname">' + esc(p.name) + '</div></div><div class="wMeta">fit ' + Math.round((p.content || 0) * 100) + '%</div></div>').join('');
     if(layer && layer.pairs && layer.pairs.length) h += '<h3 style="margin:12px 0 4px">Layer pairs from your shelf</h3>' + layer.pairs.slice(0, 5).map(pr => '<div style="font-size:12.5px;padding:3px 0">' + esc(pr.a.brand + ' — ' + pr.a.name) + ' ⚗ ' + esc(pr.b.brand + ' — ' + pr.b.name) + ' <span style="color:var(--muted)">score ' + pr.score + ' · ' + esc(pr.hint || '') + '</span></div>').join('');
-    $('tasteBody').innerHTML = h || '<div style="color:var(--muted)">No insights yet.</div>';
+    $('tasteBody').innerHTML = h || '<div style="color:var(--muted)">No insights for this collection yet.</div>';
     $('tasteBody').querySelectorAll('.wRow').forEach(row => row.addEventListener('click', () => { closeTaste(); openDetail(+row.dataset.id); }));
   });
 }
@@ -2789,7 +2801,8 @@ function bindLayerButton(p){
     if(!owned.length){ box.innerHTML = '<span style="color:var(--muted)">Mark perfumes as Owned first — layering pairs are computed from your collection.</span>'; sec.style.display = 'block'; return; }
     box.innerHTML = '<span style="color:var(--muted)">checking your shelf…</span>'; sec.style.display = 'block';
     fetch('/api/shelf_layer?ids=' + owned.concat(p.id).join(',') + '&anchor=' + p.id).then(r => r.ok ? r.json() : null).then(d => {
-      const pairs = ((d && d.pairs) || []).filter(pr => pr.a.id === p.id || pr.b.id === p.id);
+      if(!d){ box.innerHTML = '<span style="color:var(--muted)">Could not load layering (request failed).</span>'; return; }
+      const pairs = (d.pairs || []).filter(pr => pr.a.id === p.id || pr.b.id === p.id);
       if(!pairs.length){ box.innerHTML = '<span style="color:var(--muted)">No complementary pairs with your shelf yet.</span>'; return; }
       box.innerHTML = pairs.slice(0, 4).map(pr => {
         const other = pr.a.id === p.id ? pr.b : pr.a;
@@ -2810,11 +2823,12 @@ function openDupe(){
     ov.addEventListener('click', e => { if(e.target === ov) closeDupe(); });
   }
   ov.style.display = 'block';
-  $('dupeBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input id="dupeQ" type="search" placeholder="Perfume to find dupes for…" aria-label="Perfume to find dupes for" style="flex:1;min-width:0"><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div><div id="dupeBody"><div style="color:var(--muted)">Type a perfume, pick it, and see cheaper lookalikes ranked by community agreement.</div></div>';
+  $('dupeBox').innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input id="dupeQ" type="search" placeholder="Perfume to find dupes for…" aria-label="Perfume to find dupes for" style="flex:1;min-width:0"><button class="wClose" aria-label="Close" style="margin-left:auto">✕</button></div><div id="dupeBody"><div style="color:var(--muted)">Type a perfume, pick it, and see lookalikes ranked by composition match, then community agreement.</div></div>';
   $('dupeBox').querySelector('.wClose').addEventListener('click', closeDupe);
   let deb = null, sugGen = 0;
   $('dupeQ').addEventListener('input', e => {
     clearTimeout(deb);
+    _dupeGen++;   // typing retires any in-flight dupe result
     const q = e.target.value.trim();
     if(q.length < 2){ sugGen++; $('dupeBody').innerHTML = '<div style="color:var(--muted)">Type at least 2 characters.</div>'; return; }
     const mySug = ++sugGen;
@@ -2829,8 +2843,8 @@ function openDupe(){
   });
   focusEl($('dupeQ'));
 }
-function closeDupe(){ const ov = $('dupeOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
 let _dupeGen = 0;
+function closeDupe(){ _dupeGen++; const ov = $('dupeOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
 function dupeShow(id){
   const gen = ++_dupeGen;
   $('dupeBody').innerHTML = '<div style="color:var(--muted)">finding dupes…</div>';
@@ -2978,7 +2992,7 @@ function wearTodayBody(){
   const cp = new URLSearchParams();
   if(_wearTemp != null) cp.set('temp', _wearTemp);
   if(_wearOwnedOnly){ const _own = (tasteGet().owned || []); if(_own.length) cp.set('ids', _own.join(',')); }
-  else cp.set('season', $('wearSeason').value);
+  if(_wearTemp == null) cp.set('season', $('wearSeason').value);   // always send the season — owned-only used to fall back to summer server-side
   cp.set('daypart', $('wearDay').value);
   if(F.genders.length) cp.set('genders', F.genders.join(','));
   if(F.dirs.length) cp.set('dirs', F.dirs.join(','));

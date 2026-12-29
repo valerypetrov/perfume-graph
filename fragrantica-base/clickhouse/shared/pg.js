@@ -397,9 +397,15 @@ function pgProfileMerge(key, incoming){
       });
       curT[k] = order;
     });
-    // Love and Skip are exclusive — local feedback wins a conflict
-    var likeSet = {}; (curT.like || []).forEach(function(id){ likeSet[id] = 1; });
-    curT.dislike = (curT.dislike || []).filter(function(id){ return !likeSet[id]; });
+    // Love and Skip are exclusive — LOCAL feedback wins a conflict: drop
+    // incoming Loves that are locally Skipped and incoming Skips that are
+    // locally Loved BEFORE unioning (unioning first let imported Love beat
+    // a local Skip)
+    var localLike = {}, localDis = {};
+    (pgProfileRead('pgTaste').like || []).forEach(function(id){ localLike[id] = 1; });
+    (pgProfileRead('pgTaste').dislike || []).forEach(function(id){ localDis[id] = 1; });
+    curT.like = (curT.like || []).filter(function(id){ return !localDis[id]; });
+    curT.dislike = (curT.dislike || []).filter(function(id){ return !localLike[id]; });
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
     return true;
   }

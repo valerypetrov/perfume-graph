@@ -576,15 +576,31 @@ def _merge_phrases(kind, limit=24, pool=400):
         if hit is None:
             if len(clusters) >= 300:
                 continue
-            clusters.append([toks, r['t'], r['net'], r['n'], r['c'], neg])
+            clusters.append([toks, r['t'], r['net'], r['n'], r['c'], neg, [r['t']]])
         else:
             hit[0] |= toks
             hit[2] += r['net']
             hit[3] += r['n']
             hit[4] += r['c']
+            hit[6].append(r['t'])
     clusters.sort(key=lambda cl: (-cl[2], -cl[3]))
-    return [{'text': cl[1], 'net': cl[2], 'n': cl[3], 'c': cl[4]}
+    return [{'text': cl[1], 'net': cl[2], 'n': cl[3], 'c': cl[4], 'members': cl[6]}
             for cl in clusters[:limit]]
+
+
+def _phrase_members(kind, phrase):
+    """Normalized member phrases of the merged cluster displayed as `phrase`
+    (cached; returns [] when the phrase is not a merged chip)."""
+    key = 'pm:' + kind + ':' + _pnorm_py(phrase[:120])
+    return _bounded(key, TTL, lambda: _phrase_members_uncached(kind, phrase))
+
+
+def _phrase_members_uncached(kind, phrase):
+    want = _pnorm_py(phrase[:120])
+    for m in _merge_phrases(kind, limit=24, pool=400):
+        if _pnorm_py(m['text']) == want:
+            return [_pnorm_py(x[:120]) for x in m.get('members') or []]
+    return []
 
 
 def _cap_brand(rows, per_brand=2, limit=20):
@@ -1583,8 +1599,9 @@ def search_clauses(p):
         # audit4: case-insensitive prefix match — keep brands that do NOT start
         # with the term, so short names ("Lattafa") exclude "Lattafa Perfumes"
         # instead of silently matching nothing (exact IN matched full names only).
+        # accent-folded both sides: excluding "Hermes" must drop "Hermès"
         for v in xbs:
-            w.append("positionCaseInsensitive(brand, " + _hl(v) + ") != 1")
+            w.append("positionCaseInsensitiveUTF8(brand_fold, " + _hl(_fold(v)) + ") != 1")
     xps = [v.strip()[:120] for v in p.get('xperfumer', []) if v.strip()][:40]
     if xps:
         w.append("NOT hasAny(fragrances.perfumers, [" + ','.join(_hl(v) for v in xps) + "])")
@@ -1615,8 +1632,13 @@ def search_clauses(p):
     if ':' in say:
         kind, phrase = say.split(':', 1)
         if kind in ('pros', 'cons') and phrase:
+            # chips are merged clusters — match every member phrase so the
+            # chip count and the filter describe the same set
+            _forms = [m for m in _phrase_members(kind, phrase) if m]
+            if not _forms:
+                _forms = [_pnorm_py(phrase[:120])]
             w.append(f"id IN (SELECT perfume_id FROM perfume_opinions"
-                     f" WHERE kind = '{kind}' AND {_PNORM} = {_hl(_pnorm_py(phrase[:120]))})")
+                     f" WHERE kind = '{kind}' AND {_PNORM} IN ({','.join(_hl(x) for x in _forms)}))")
     # Exclude filters (review #3): "no oud", "NOT cloying", excluded accords —
     # the include vocabulary negated; a bare phrase without kind: counts as a complaint
     for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
@@ -1644,8 +1666,11 @@ def search_clauses(p):
             kind, phrase = 'cons', xsay
         phrase = phrase.strip()
         if phrase:
+            _forms = [m for m in _phrase_members(kind, phrase) if m]
+            if not _forms:
+                _forms = [_pnorm_py(phrase[:120])]
             w.append(f"id NOT IN (SELECT perfume_id FROM perfume_opinions"
-                     f" WHERE kind = '{kind}' AND {_PNORM} = {_hl(_pnorm_py(phrase[:120]))})")
+                     f" WHERE kind = '{kind}' AND {_PNORM} IN ({','.join(_hl(x) for x in _forms)}))")
     fam = (p.get('family') or [''])[0].strip()[:60]
     if fam:
         w.append(f"family_norm = {_hl(fam)}")
@@ -2396,7 +2421,8 @@ def build_perfume(pid):
               AND f.rating_avg IS NOT NULL
               AND abs(f.rating_avg - (SELECT rating_avg FROM fragrances WHERE id = {pid})) <= 0.2
               AND f.price_value_avg IS NOT NULL
-              AND f.price_value_avg >= ifNull((SELECT price_value_avg FROM fragrances WHERE id = {pid}), 0) + 0.3
+              AND (SELECT price_value_avg FROM fragrances WHERE id = {pid}) IS NOT NULL
+              AND f.price_value_avg >= (SELECT price_value_avg FROM fragrances WHERE id = {pid}) + 0.3
             ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 120""")
         # review-4 #5: rank by Wilson confidence first, then price-value —
         # price-value-first let a ▲21/▼19 edge top a ▲7,739 dupe (Aventus)
