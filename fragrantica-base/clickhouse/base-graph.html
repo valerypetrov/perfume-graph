@@ -679,9 +679,15 @@ function pgProfileMerge(key, incoming){
       });
       curT[k] = order;
     });
-    // Love and Skip are exclusive — local feedback wins a conflict
-    var likeSet = {}; (curT.like || []).forEach(function(id){ likeSet[id] = 1; });
-    curT.dislike = (curT.dislike || []).filter(function(id){ return !likeSet[id]; });
+    // Love and Skip are exclusive — LOCAL feedback wins a conflict: drop
+    // incoming Loves that are locally Skipped and incoming Skips that are
+    // locally Loved BEFORE unioning (unioning first let imported Love beat
+    // a local Skip)
+    var localLike = {}, localDis = {};
+    (pgProfileRead('pgTaste').like || []).forEach(function(id){ localLike[id] = 1; });
+    (pgProfileRead('pgTaste').dislike || []).forEach(function(id){ localDis[id] = 1; });
+    curT.like = (curT.like || []).filter(function(id){ return !localDis[id]; });
+    curT.dislike = (curT.dislike || []).filter(function(id){ return !localLike[id]; });
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
     return true;
   }
@@ -2717,17 +2723,24 @@ function exportPerfumes(){
     const out = [];
     for(let i = 0; i < CLOUD.n; i++){
       if(!cloudVisible(i)) continue;
+      // rating_votes is left empty: CLOUD.votes is have+had+want, not the
+      // rating-vote count — exporting it under that name invented numbers
       out.push({id: CLOUD.ids[i], brand: CLOUD.brands[i], name: CLOUD.names[i],
                 year: CLOUD.years[i] || null, gender: GENDER_LIST[CLOUD.genders[i]],
                 dir: DIR_ORDER[CLOUD.dirs[i]], rating: CLOUD.ratings[i] || null,
-                rvotes: CLOUD.votes[i], votes: CLOUD.votes[i]});
+                votes: CLOUD.votes[i]});
     }
     return out;
   }
   const vis = visiblePerfumes().slice();
   const seen = new Set(vis.map(p => p.id));
-  for(const n of nodes){ if(n.sat && n.p && !seen.has(n.p.id)){ vis.push(n.p); seen.add(n.p.id); } }
-  return vis;
+  // path/expansion satellites are layout stubs (votes 0, dir 0) — export
+  // them only in Graph view and never as real zeros; Table exports the
+  // preloaded population it actually lists
+  if(state.view === 'graph'){
+    for(const n of nodes){ if(n.sat && n.p && !n.p.stub && !seen.has(n.p.id)){ vis.push(n.p); seen.add(n.p.id); } }
+  }
+  return vis.filter(p => !p.stub);
 }
 document.getElementById('zCsv').onclick = () => {
   const vis = exportPerfumes();
@@ -2994,6 +3007,7 @@ function buildLens(){
   return {center: id, ring1, ring2};
 }
 function fitLens(){
+  if(state.view !== 'graph') return;   // lens geometry is force-only — never move the Cloud camera
   // review-7: fit the lens RING geometry, not the force-layout positions.
   // review-8 #103: reserve the panel width + the widest label in screen px.
   const L = lensData; if(!L) return;
@@ -3202,8 +3216,12 @@ function clearHL(){
 }
 function panelOffX(){
   // details panel is a 370px overlay: when open, frame content in the visible area
+  // (on phones it is a full-width sheet — offsetting by half of it lands the
+  // target on the left edge, so no offset there)
   const d = document.getElementById('details');
-  return (d && d.classList.contains('open')) ? -(d.offsetWidth || 0)/2 : 0;
+  if(!d || !d.classList.contains('open')) return 0;
+  const w = d.offsetWidth || 0;
+  return w >= window.innerWidth - 4 ? 0 : -w/2;
 }
 function fitViewToIds(ids, maxK){
   if(state.view !== 'graph') setView('graph');
@@ -3218,6 +3236,12 @@ function fitViewToIds(ids, maxK){
   setCam(-((minX+maxX)/2)*k + panelOffX(), -((minY+maxY)/2)*k, k, false);
 }
 function setPathHL(d){
+  // drop the previous path's satellites first — a re-run used to orphan them
+  if(state.pathHl && state.pathHl.satIds && state.pathHl.satIds.length){
+    const _drop = new Set(state.pathHl.satIds);
+    nodes = nodes.filter(n => !(_drop.has(n.id) && n.sat));
+    _drop.forEach(id => { if(nodeById[id] && nodeById[id].sat) delete nodeById[id]; });
+  }
   const ids = d.path.map(nd => nd.id);
   const nodeIds = new Set(ids.filter(i => nodeById[i]));
   const segs = [];
@@ -3600,7 +3624,7 @@ function selectPerfume(id){
       writeHashNow();
       ensureCloud(() => {
         const c2 = cloudIndexOf(id);
-        if(c2 >= 0 && state.selected === id) selectCloudPoint(c2);
+        if(c2 >= 0 && state.selected === id && state.view === 'cloud') selectCloudPoint(c2);
       });
       return;
     }
@@ -3893,6 +3917,14 @@ function fetchPath(a, b){
           '<p style="color:var(--muted);font-size:13px">Not linked within ' + d.depth +
           ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.' +
           ((ro && ro.checked) ? ' Try with co-likes bridges included.' : '') + '</p>';
+        // re-run from the path bar: the dialog is hidden — show the result
+        // in the bar itself, keeping the previous route visible
+        const _pb = document.getElementById('pathBar');
+        if(_pb && _pb.style.display !== 'none' && document.getElementById('pathOv').style.display !== 'block'){
+          _pb.innerHTML = 'No ' + ((ro && ro.checked) ? 'smells-like' : 'any') + ' connection found for this pair.' +
+            ' <button id="pathBarClose" style="margin-left:8px">✕</button>';
+          document.getElementById('pathBarClose').onclick = () => clearHL();
+        }
         return;
       }
       // review #7: the canvas is the star now — highlight each hop, fit the
@@ -4228,7 +4260,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   // review r2: dialogs close first — a modal on top of the canvas must not
   // survive a highlight-clearing press (Path sits above Compare)
   const pov = document.getElementById('pathOv');
-  if(pov && pov.style.display === 'block'){ dlgClose(pov); return; }
+  if(pov && pov.style.display === 'block'){ pathSeq++; dlgClose(pov); return; }
   const fov = document.getElementById('famOverlay');
   if(fov && fov.style.display === 'block'){ closeFamOv(); return; }
   const cov = document.getElementById('cmpOverlay');
@@ -4320,6 +4352,8 @@ function renderTable(){
 // ---------- notes filter ----------
 function updateNoteStatus(){
   const el = document.getElementById('noteStatus');
+  if(state.noteError){ el.style.display = ''; el.innerHTML = 'Note search failed — the filter was not applied. <button id="noteRetry" style="cursor:pointer">Retry</button>';
+    document.getElementById('noteRetry').onclick = applyNoteFilter; return; }
   if(state.noteLoading){ el.style.display = ''; el.textContent = 'searching notes…'; return; }
   if(!state.noteQ && state.familyQ){
     el.style.display = '';
@@ -4348,7 +4382,7 @@ function applyNoteFilter(){
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // one dynamic source at a time — cycle-3 P2-8: clear an in-flight family's loading state so it can't stick
   const sel = state.noteSel;
   if(!q && !sel.length){
-    state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+    state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null; state.noteError = false;
     _pendingCam = null;   // cycle-3 P2-8: clearing the notes must not leave a camera pending forever
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
@@ -4362,7 +4396,7 @@ function applyNoteFilter(){
     if(myGen !== _noteGen) return;                     // a newer query won the race
     const mask = new Uint8Array((d.maxId || 0) + 1);
     for(const id of d.ids) mask[id] = 1;
-    state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
+    state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null; state.noteError = false;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
     // cycle-3 P2-7: apply the deferred camera AFTER loadDynRows rebuilds the graph
     // with the dyn rows — a dyn-only anchor isn't in nodeById until then, so
@@ -4370,7 +4404,7 @@ function applyNoteFilter(){
     loadDynRows(q, qs, d.total, () => { rescueForceEmpty(); if(_pendingCam) applyPendingCam(); });
   }).catch(() => {
     if(myGen !== _noteGen) return;
-    state.noteMask = null; state.noteCount = 0; state.dyn = null; state.noteLoading = false;
+    state.noteMask = null; state.noteCount = 0; state.dyn = null; state.noteLoading = false; state.noteError = true;
     updateNoteStatus(); applyFilters();
     _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
   });
@@ -4767,6 +4801,7 @@ function syncFamilyUi(){
 }
 function openFamily(name){
   if(!name) return;
+  _noteGen++;   // retire an in-flight note request so it cannot overwrite the family view
   // one dynamic source at a time: the family view replaces an active note filter
   if(state.noteQ || state.noteSel.length){
     document.getElementById('noteQ').value = '';
@@ -4895,6 +4930,9 @@ function updateEmptyHint(){
 function applyFilters(){
   syncSpaceLock();
   pokeDrift();
+  // a filter rebuild drops path waypoints — clear the drawn path rather
+  // than leave a chain with gaps under a stale bar
+  if(state.pathHl){ state.pathHl = null; const _pb = document.getElementById('pathBar'); if(_pb) _pb.style.display = 'none'; }
   if(state.view === 'cloud'){
     _graphDirty = true;   // P1#1: cloud never builds the force graph — mark it stale so Graph rebuilds on entry
     if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
@@ -4952,6 +4990,7 @@ document.getElementById('colorMode').addEventListener('change', e => {
   applyFilters();
 });
 document.getElementById('resetAll').onclick = () => {
+  _noteGen++;   // retire an in-flight note request before clearing state
   state.q = ''; state.minV = 2; state.selected = null; state.bridges = false;
   state.compare = []; renderCmpTray(); closeCompare();
   { const bb = document.getElementById('bridgeBtn');
@@ -5008,11 +5047,10 @@ function setView(v){
     _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // P1#1: remember the outgoing view's camera
   state.view = v;
   // family mode lives in the force graph only — entering Cloud/Table leaves
-  // it rather than silently broadening the view under a family control
-  if(v !== 'graph' && (state.dyn || state.familyQ)){
-    state.dyn = null; state.familyQ = '';
-    const fc = document.getElementById('famClearBtn'); if(fc) fc.style.display = 'none';
-    applyFilters();
+  // it (familyQ only: state.dyn also holds note-filter rows, which must
+  // survive the switch)
+  if(v !== 'graph' && state.familyQ){
+    clearFamily();
   }
   tooltip.style.display = 'none';              // hover tip must not survive a view switch
   if(state.noteQ) updateNoteStatus();
@@ -5177,6 +5215,7 @@ function readGraphHash(){
   try{
     // an absent param means "default": reset everything first so Back/Forward
     // to a sparser hash really clears state instead of overlaying it
+    _noteGen++;   // a navigation retires any in-flight note request
     state.q = ''; state.selected = null; state.compare = []; state.bridges = false;
     state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0;
     state.noteLoading = false; state.dyn = null; state.trail = [];
@@ -5196,7 +5235,7 @@ function readGraphHash(){
     // review-7: the sort rides in the URL like everything else
     if(p.has('sort')){
       const sm = get('sort').match(/^([a-z]+)([+-])$/);
-      if(sm && COLS.some(c => c[0] === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
+      if(sm && COLS.some(c => c.k === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
     }
     if(p.has('q')){
       state.q = get('q').toLowerCase().slice(0, 60);
