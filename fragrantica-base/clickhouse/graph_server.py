@@ -446,7 +446,7 @@ def ch_playground(sql, pwd, params=None, qid=None):
         qd['query_id'] = qid
     for k, v in (params or {}).items():
         if re.fullmatch(r'\w{1,40}', str(k)):
-            qd['param_' + str(k)] = str(v)[:200]
+            qd['param_' + str(k)] = str(v)[:2000]
     qs = urllib.parse.urlencode(qd)
     req = urllib.request.Request('http://127.0.0.1:8123/?' + qs, data=sql.encode('utf-8'),
                                  headers={'X-ClickHouse-User': 'playground',
@@ -3556,10 +3556,16 @@ def build_compare_houses(brands):
                  " GROUP BY brand, d ORDER BY d" % hf)
     dirs = ch("SELECT brand, toString(direction) AS d, count() AS c FROM fragrances"
               " WHERE brand IN (%s) GROUP BY brand, d" % hf)
-    # note profiles for the whole cosine pool (HAVING trims one-off noise)
+    # note profiles for the whole cosine pool (HAVING trims one-off noise
+    # from candidates only — the denominator below uses ALL mentions)
     bnotes = ch("SELECT brand, n AS note, count() AS c FROM fragrances"
                 " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
                 " WHERE length(n) > 2 GROUP BY brand, n HAVING c >= 3")
+    brand_totals = {}
+    for r in ch("SELECT brand, count() AS c FROM fragrances"
+                " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
+                " WHERE length(n) > 2 GROUP BY brand"):
+        brand_totals[r['brand']] = r['c']
     gnotes = ch("SELECT n AS note, count() AS c FROM fragrances"
                 " ARRAY JOIN arrayConcat(top_notes, middle_notes, base_notes, flat_notes) AS n"
                 " WHERE length(n) > 2 GROUP BY n")
@@ -3582,7 +3588,7 @@ def build_compare_houses(brands):
     vecs, norms = {}, {}
     gkeys = list(gshare.items())
     for b, d in prof.items():
-        t = sum(d.values()) or 1
+        t = brand_totals.get(b) or sum(d.values()) or 1   # full denominator, not the >=3 subset
         v = {k: c / t - gshare.get(k, 0.0) for k, c in d.items()}
         vecs[b] = v
         # full centred vector: notes the house never mentions deviate by -gshare
@@ -3617,7 +3623,7 @@ def build_compare_houses(brands):
     houses = []
     for b in found:
         nb = prof.get(b, {})
-        t = sum(nb.values()) or 1
+        t = brand_totals.get(b) or sum(nb.values()) or 1
         sig = []
         for note, c in nb.items():
             # review-4 #6: the flat c<25 floor gave mid-size houses (MFK,
@@ -6135,6 +6141,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # fill {name:Type} placeholders via param_<name> URL args
             explain = bool(req.get('explain'))
             params = req.get('params') if isinstance(req.get('params'), dict) else {}
+            _bad_param = next((k for k, v in params.items() if re.fullmatch(r'\w{1,40}', str(k)) and len(str(v)) > 2000), None)
+            if _bad_param is not None:
+                _pg_audit(ip, sql, 400, None, 0)
+                self._send(400, json.dumps({'error': 'parameter %s exceeds 2000 characters' % _bad_param}),
+                           headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+                return
             capped = False
             # review-9 P2-2: initialise request state BEFORE the watcher start —
             # a thread-start failure lands in the except handler, which reads

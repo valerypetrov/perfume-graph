@@ -1659,6 +1659,8 @@ function focusLocal(p){
 function selectCloudPoint(i){
   cloudSelected = i;
   state.selected = CLOUD.ids[i];   // review-7: the cloud selection joins the URL (sel=)
+  // phone drawer stays above the sheet (z 101 > 9) — close it on selection
+  if(window.innerWidth <= 760){ document.getElementById('sidebar').classList.remove('open'); document.getElementById('menuBtn').setAttribute('aria-expanded', 'false'); }
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').innerHTML =
@@ -2972,10 +2974,13 @@ function selectPerfume(id){
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
   // (skipped while the lens owns the frame — fitLens reserved the canvas)
   const _sn = nodeById[id];
-  if(_sn && !(state.hoodHl && lensOn)){
+  const _detW = document.getElementById('details').offsetWidth || 0;
+  // a full-width phone sheet covers the whole canvas — no compensation
+  // (subtracting its width + 48 pushes the node to x = -48)
+  if(_sn && !(state.hoodHl && lensOn) && _detW < window.innerWidth - 4){
     const _srx = typeof _sn.rx === 'number' ? _sn.rx : _sn.x;
     const _sx = _srx*transform.k + W/2 + transform.x;
-    const _lim = W - (document.getElementById('details').offsetWidth || 0) - 48;
+    const _lim = W - _detW - 48;
     if(_sx > _lim) setCam(transform.x - (_sx - _lim), transform.y, transform.k, false);
   }
 }
@@ -3229,7 +3234,7 @@ function drawAccordRadar(Ps){
 function drawNotesVenn(Ps){
   const host = document.getElementById('cmpVenn');
   if(!host) return;
-  const sets = Ps.map(p => cmpSet([p.top, p.mid, p.base].filter(Boolean).join(',')));
+  const sets = Ps.map(p => cmpSet([p.top, p.mid, p.base, p.flat].filter(Boolean).join(',')));   // flat notes count too
   const names = Ps.map(p => cmpTrunc(p.brand + ' — ' + p.name, 20));
   if(sets.length === 2){
     const a = sets[0], b = sets[1];
@@ -3377,6 +3382,7 @@ async function openCompare(){
       ${row('Top notes', p => cEsc(p.top))}
       ${row('Heart', p => cEsc(p.mid))}
       ${row('Base', p => cEsc(p.base))}
+      ${row('Unranked', p => cEsc(p.flat))}
       ${row('Accords', p => cEsc(p.acc))}
     </table></div>
     <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords</span></h3><div id="cmpRadar"></div></div>
@@ -4246,6 +4252,13 @@ function setView(v){
   if((_prevView === 'graph' || _prevView === 'cloud') && _prevView !== v)
     _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // P1#1: remember the outgoing view's camera
   state.view = v;
+  // family mode lives in the force graph only — entering Cloud/Table leaves
+  // it rather than silently broadening the view under a family control
+  if(v !== 'graph' && (state.dyn || state.familyQ)){
+    state.dyn = null; state.familyQ = '';
+    const fc = document.getElementById('famClearBtn'); if(fc) fc.style.display = 'none';
+    applyFilters();
+  }
   tooltip.style.display = 'none';              // hover tip must not survive a view switch
   if(state.noteQ) updateNoteStatus();
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
