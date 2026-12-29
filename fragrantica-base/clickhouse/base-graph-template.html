@@ -1375,9 +1375,15 @@ function cloudColorVal(key){
   if(m === 'accord'){ const x = +key; return isNaN(x) ? key : cloudAccordColor(x); }
   return dirColor(DIR_ORDER[key]);
 }
-let _blobCache = null, _blobMode = null;
+let _blobCache = null, _blobMode = null, _blobTheme = null, _blobLayout = null;
 function clusterColor(c){
-  if(_blobMode !== state.colorMode || !_blobCache){ _blobCache = new Map(); _blobMode = state.colorMode; }
+  // key on theme + layout identity too — a theme change or a rebuilt cluster
+  // list used to leave stale colours in the cache
+  const theme = document.documentElement.getAttribute('data-theme') || '';
+  const layout = CLUSTERS;
+  if(_blobMode !== state.colorMode || _blobTheme !== theme || _blobLayout !== layout || !_blobCache){
+    _blobCache = new Map(); _blobMode = state.colorMode; _blobTheme = theme; _blobLayout = layout;
+  }
   if(_blobCache.has(c)) return _blobCache.get(c);
   const m = state.colorMode; let col = c.dir >= 0 ? dirColor(DIR_ORDER[c.dir]) : '#8a93a3';
   if(m !== 'dir'){
@@ -2297,12 +2303,17 @@ function fitLens(){
 }
 function updateLensVis(){
   const s = document.getElementById('lensSec');
-  if(s) s.style.display = (state.hoodHl && !state.pathHl) ? '' : 'none';
+  if(s) s.style.display = (state.hoodHl && !state.pathHl && state.view === 'graph') ? '' : 'none';
   const b = document.getElementById('detLens');
-  if(b) b.textContent = lensOn ? '🧿 Lens on — click to exit' : '🧿 Radial lens';
+  if(b){ b.textContent = lensOn ? '🧿 Lens on — click to exit' : '🧿 Radial lens'; b.style.display = state.view === 'graph' ? '' : 'none'; }
 }
 function toggleLens(){
-  if(state.view !== 'graph'){ return; }   // lens geometry is force-only
+  // switching the lens OFF is allowed in any view; turning it on is Graph-only
+  if(lensOn){
+    lensOn = false; lensData = null;
+    updateLensVis(); renderNow(); syncHash(); return;
+  }
+  if(state.view !== 'graph'){ return; }
   if(lensOn){
     lensOn = false; lensData = null;
   } else {
@@ -4259,6 +4270,7 @@ document.getElementById('colorMode').addEventListener('change', e => {
 });
 document.getElementById('resetAll').onclick = () => {
   _noteGen++;   // retire an in-flight note request before clearing state
+  clearTimeout(qDebounce); clearTimeout(noteDebounce);   // pending typing must not re-apply after Reset
   state.q = ''; state.minV = 2; state.selected = null; state.bridges = false;
   state.compare = []; renderCmpTray(); closeCompare();
   { const bb = document.getElementById('bridgeBtn');
