@@ -3815,8 +3815,8 @@ document.getElementById('bridgeBtn').addEventListener('click', () => {
   b.textContent = on ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
   b.setAttribute('aria-pressed', on ? 'true' : 'false');   /* audit7 E */
   bridgeCacheKey = null;
-  buildLegend(visiblePerfumes());
-  if(state.view === 'graph') draw();
+  if(state.view === 'cloud'){ if(cloudStatus === 'ready') buildLegendCloud(); }
+  else { buildLegend(visiblePerfumes()); if(state.view === 'graph') draw(); }
 });
 document.getElementById('famBtn').addEventListener('click', openFamOv);
 document.getElementById('famClearBtn').addEventListener('click', clearFamily);

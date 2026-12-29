@@ -530,6 +530,8 @@ function pgProfileImport(obj){
 (function(){
   function apply(t){
     if(t !== 'light' && t !== 'dark') return;
+    // pages with their own applyTheme (canvas redraw, palette sync) own it
+    if(typeof window.applyTheme === 'function'){ window.applyTheme(t, false); return; }
     if(document.body) document.body.classList.toggle('light', t === 'light');
     document.documentElement.setAttribute('data-theme', t);
     var b = document.getElementById('themeBtn');
