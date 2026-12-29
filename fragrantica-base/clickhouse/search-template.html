@@ -849,7 +849,7 @@ function doSearch(reset){
       if(reset) kbIdx = -1;   // review: j/k must not remember a position from the old result set
       renderHead(); renderGrid(reset);
       if(reset) loadStats();
-      if(relaxed) $('resSub').textContent = 'no matches above ' + F.mv + ' votes — showing all votes';
+      if(relaxed) $('resSub').textContent += ' · no matches above ' + F.mv + ' votes — showing all votes';
     };
     /* unpopular perfumes (few votes) are hidden by the default mv=100 gate;
        a text search that finds nothing retries without it */
@@ -1245,6 +1245,7 @@ function makeFacet(kind, stateKey){
   sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; dropNvarWithNotes(kind); renderChips(); syncHash(); doSearch(true); };
   function add(v){
     if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
+    items = []; hovIdx = -1;   // clear so a second Enter on the empty box cannot re-add the stale first item
     input.value = ''; closeDrop(); input.focus();
   }
   function closeDrop(){ drop.classList.remove('open'); hovIdx = -1; input.setAttribute('aria-expanded', 'false'); }
@@ -1294,7 +1295,7 @@ function makeFacet(kind, stateKey){
   input.addEventListener('keydown', e => {
     if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
     else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
-    else if(e.key === 'Enter'){ e.preventDefault(); if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); else if(lastSugFor === input.value.trim() && input.value.trim()) add(input.value.trim()); /* 025: typed value outside the caps still filters, but only once its lookup has settled (006) */ }
+    else if(e.key === 'Enter'){ e.preventDefault(); if(!input.value.trim()) return; if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); else if(lastSugFor === input.value.trim() && input.value.trim()) add(input.value.trim()); /* 025: typed value outside the caps still filters, but only once its lookup has settled (006) */ }
     else if(e.key === 'Escape'){ if(drop.classList.contains('open')){ e.stopPropagation(); closeDrop(); } }   // U33: only swallow Escape while the dropdown is open
   });
   drop.addEventListener('click', e => {
@@ -2338,8 +2339,8 @@ function renderCmpTray(){
       }
       const x = e.target.closest('.slot .x');
       if(x){ toggleCmp(+x.dataset.id); return; }
-      if(e.target.id === 'cmpGo' && cmpState.ids.length === 2) openCmp();
-      if(e.target.id === 'cmpPath' && cmpState.ids.length === 2) openPath();
+      if(e.target.closest && e.target.closest('#cmpGo') && cmpState.ids.length === 2) openCmp();
+      if(e.target.closest && e.target.closest('#cmpPath') && cmpState.ids.length === 2) openPath();
     });
   }
   const mn = $('main');

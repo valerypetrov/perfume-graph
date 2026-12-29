@@ -349,9 +349,10 @@ def validate_playground_sql(q):
     # never scanned ("FROM fragrances f JOIN numbers_mt(1e9) n ON 1" passed)
     for m in re.finditer(r'\b(?:FROM|JOIN)\b', q2, re.IGNORECASE | re.DOTALL):
         if m.group(0).upper() == 'JOIN':
-            _prev = re.findall(r'[A-Za-z_]+', q2[:m.start()])
-            if _prev and _prev[-1].upper() in ('ARRAY', 'LEFT'):
+            _prev = [w.upper() for w in re.findall(r'[A-Za-z_]+', q2[:m.start()])][-2:]
+            if _prev and _prev[-1] == 'ARRAY':
                 continue   # ARRAY JOIN / LEFT ARRAY JOIN expand an array column, not a table
+            # a bare "LEFT JOIN" is an outer join — it must be table-checked
         window = q2[m.end():m.end() + 120]
         _cs = _PG_CLAUSE_STOP.search(window)
         if _cs:
@@ -559,7 +560,7 @@ def _merge_phrases(kind, limit=24, pool=400):
               f" ORDER BY c DESC, net DESC LIMIT {int(pool)}")
     clusters = []
     for r in rows:
-        toks = set(_pnorm_py(r['t']).split())
+        toks = set(_pnorm_py(r['t'].lower().replace("n't", ' not')).split())
         if not toks:
             continue
         # never merge across negation — "Sweet" and "Not sweet" share one
@@ -4361,8 +4362,8 @@ def _parse_ids(qs, cap=200):
     out, seen = [], set()
     for x in (qs.get('ids') or [''])[0].split(','):
         x = x.strip()
-        if _dig(x) and x not in seen:
-            seen.add(x)
+        if _dig(x) and int(x) not in seen:   # dedupe on the int: "07" == "7"
+            seen.add(int(x))
             out.append(int(x))
     return out[:cap]
 
@@ -4528,11 +4529,18 @@ def build_shelf_gaps(ids):
                 for k in ('top_notes', 'middle_notes', 'base_notes', 'flat_notes')
                 for x in (r.get(k) or []) if x.strip()}
 
+    accordset = {a.strip().lower() for r in rows for a in (r.get('accords') or []) if a.strip()}
+    _ACCORD_CHECK = {'gourmand': {'gourmand'}, 'citrus': {'citrus'}}
+
     def _checklist_has(term):
-        # exact note, or the term as a parenthetical alias ("agarwood (oud)");
-        # whole-note only, so "rose" never matches "rosemary"
+        # exact note, the term as a whole word in a note name ("Madagascar
+        # Vanilla", "Turkish Rose"), or a parenthetical alias
+        # ("agarwood (oud)"); whole words only, so "rose" never matches
+        # "rosemary". Style/group terms check the accord list instead.
+        if term in _ACCORD_CHECK:
+            return bool(_ACCORD_CHECK[term] & accordset)
         for n in notelist:
-            if n == term:
+            if n == term or term in re.split(r'[^a-z0-9]+', n):
                 return True
             if '(' in n and term in [p.strip() for p in n.split('(', 1)[1].split(')')[0].split(',')]:
                 return True
@@ -4560,7 +4568,7 @@ def build_shelf_dna(ids, stars):
         return {'top_notes': [], 'top_accords': [], 'decades': {}, 'low_notes': []}
     nw, aw, decades, low = {}, {}, {}, set()
     for r in rows:
-        w = float(stars.get(str(r['id']), 3) or 3)
+        w = float(stars[str(r['id'])]) if str(r['id']) in stars else 3.0
         for n in dict.fromkeys((r.get('top_notes') or [])
                                + (r.get('middle_notes') or [])
                                + (r.get('base_notes') or [])
@@ -5542,7 +5550,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 genders = (qs.get('genders') or [''])[0][:60]
                 dirs = (qs.get('dirs') or [''])[0][:120]
-                _wt_ids = _parse_ids(qs, cap=200)
+                _wt_ids, _wt_req, _wt_trunc = _parse_ids_info(qs, cap=200)
+                if 'ids' in qs and not _wt_ids:
+                    self._send(400, json.dumps({'error': 'bad ids'}))
+                    return
                 # review-9 P2-25: structured cache key — ':'-joined fields collided
                 # when genders/dirs themselves contained a colon
                 _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs, temp, _wt_ids])
@@ -5721,7 +5732,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/shelf_dna':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                ids = _parse_ids(qs)
+                ids, _req, _trunc = _parse_ids_info(qs)
                 stars = {}
                 for part in (qs.get('stars') or [''])[0].split(','):
                     if ':' in part:
@@ -5730,13 +5741,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             stars[k] = int(v)
                 res = _bounded('sd:' + json.dumps([sorted(ids), sorted(stars.items())]), TTL,
                                lambda: build_shelf_dna(ids, stars))
-                res = dict(res); res['requested'] = len(ids); res['truncated'] = False
+                res = dict(res); res['requested'] = _req; res['truncated'] = _trunc
                 self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/shelf_layer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids, req, trunc = _parse_ids_info(qs)
                 _anch = (qs.get('anchor') or [''])[0]
-                anchor = int(_anch) if _anch.isdigit() else None
+                if _anch and not _dig(_anch):
+                    self._send(400, json.dumps({'error': 'bad anchor'}))
+                    return
+                anchor = int(_anch) if _anch else None
                 if anchor is not None and anchor not in ids:
                     ids = [anchor] + ids[:199]   # anchor always survives the cap
                 res = _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,

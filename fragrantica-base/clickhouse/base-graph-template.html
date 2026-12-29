@@ -4500,7 +4500,7 @@ function readGraphHash(){
     // review-7: the sort rides in the URL like everything else
     if(p.has('sort')){
       const sm = get('sort').match(/^([a-z]+)([+-])$/);
-      if(sm && COLS.some(c => c[0] === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
+      if(sm && COLS.some(c => c.k === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
     }
     if(p.has('q')){
       state.q = get('q').toLowerCase().slice(0, 60);
