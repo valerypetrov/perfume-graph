@@ -2547,13 +2547,18 @@ def build_similar_ex(pid, fam, brand, note, limit):
 
 
 def build_opinion_phrases(kind, limit=16):
-    """Most frequent community opinion phrases — powers the 'people say' facet."""
+    """Most frequent community opinion phrases — powers the 'people say' facet.
+    Uses the same token-containment merge as /analytics so near-duplicate
+    forms ("Excellent value for the price" / "Exceptional value for the
+    price") don't split into separate chips."""
     kind = 'cons' if kind == 'cons' else 'pros'
-    return ch(f"SELECT argMax(text, up_votes+down_votes) AS t, count() AS c,"
-              f" sum(up_votes) AS u, sum(down_votes) AS d"
-              f" FROM perfume_opinions WHERE kind = '{kind}'"
-              f" GROUP BY {_PNORM}"
-              f" ORDER BY c DESC, u DESC LIMIT {int(limit)}")
+    merged = _merge_phrases(kind, limit=int(limit), pool=400)
+    out = []
+    for m in merged:
+        # split the merged vote total by the merged net: u - d = net, u + d = n
+        out.append({'t': m['text'], 'c': m['c'],
+                    'u': int((m['n'] + m['net']) / 2), 'd': int((m['n'] - m['net']) / 2)})
+    return out
 
 
 def get_desc(pid):
@@ -3204,7 +3209,7 @@ def build_snapshot_diff(ids=None):
     new_n = ch(f"SELECT count() AS c FROM fragrance_snapshots"
                f" WHERE {B} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})")[0]['c']
     idf = '' if not ids else ' AND id IN (' + ','.join(str(i) for i in ids) + ')'
-    lim = '' if ids else ' LIMIT 20'
+    lim = ' LIMIT 50' if ids else ' LIMIT 20'   # shelf diffs were unbounded
     new = ch(f"SELECT id, brand, name, year, rating_votes AS rv FROM fragrance_snapshots"
              f" WHERE {B}{idf} AND id NOT IN (SELECT id FROM fragrance_snapshots WHERE {A})"
              f" ORDER BY rv DESC, id ASC{lim}")
@@ -4317,6 +4322,14 @@ def _parse_ids(qs, cap=200):
             seen.add(x)
             out.append(int(x))
     return out[:cap]
+
+
+def _parse_ids_info(qs, cap=200):
+    """(ids, requested, truncated) — shelf endpoints report truncation so a
+    250-item collection never silently computes insights over the first 200."""
+    raw = (qs.get('ids') or [''])[0]
+    uniq = {x.strip() for x in raw.split(',') if _dig(x.strip())}
+    return _parse_ids(qs, cap), len(uniq), len(uniq) > cap
 
 
 def _sql_str(s):
@@ -5645,11 +5658,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ensure_ascii=False))
             elif path == '/api/shelf_gaps':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                ids = _parse_ids(qs)
-                self._send(200, json.dumps(
-                    _bounded('sg:' + json.dumps(sorted(ids)), TTL,
-                             lambda: build_shelf_gaps(ids)),
-                    ensure_ascii=False))
+                ids, req, trunc = _parse_ids_info(qs)
+                res = _bounded('sg:' + json.dumps(sorted(ids)), TTL,
+                               lambda: build_shelf_gaps(ids))
+                res = dict(res); res['requested'] = req; res['truncated'] = trunc
+                self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/shelf_dna':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = _parse_ids(qs)
@@ -5659,26 +5672,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         k, v = part.split(':', 1)
                         if _dig(k) and _dig(v) and 0 <= int(v) <= 5:
                             stars[k] = int(v)
-                self._send(200, json.dumps(
-                    _bounded('sd:' + json.dumps([sorted(ids), sorted(stars.items())]), TTL,
-                             lambda: build_shelf_dna(ids, stars)),
-                    ensure_ascii=False))
+                res = _bounded('sd:' + json.dumps([sorted(ids), sorted(stars.items())]), TTL,
+                               lambda: build_shelf_dna(ids, stars))
+                res = dict(res); res['requested'] = len(ids); res['truncated'] = False
+                self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/shelf_layer':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                ids = _parse_ids(qs)
+                ids, req, trunc = _parse_ids_info(qs)
                 _anch = (qs.get('anchor') or [''])[0]
                 anchor = int(_anch) if _anch.isdigit() else None
-                self._send(200, json.dumps(
-                    _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,
-                             lambda: build_shelf_layer(ids, anchor)),
-                    ensure_ascii=False))
+                res = _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,
+                               lambda: build_shelf_layer(ids, anchor))
+                res = dict(res); res['requested'] = req; res['truncated'] = trunc
+                self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/discovery_set':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                ids = _parse_ids(qs)
-                self._send(200, json.dumps(
-                    _bounded('ds:' + json.dumps(sorted(ids)), TTL,
-                             lambda: build_discovery_set(ids)),
-                    ensure_ascii=False))
+                ids, req, trunc = _parse_ids_info(qs)
+                res = _bounded('ds:' + json.dumps(sorted(ids)), TTL,
+                               lambda: build_discovery_set(ids))
+                res = dict(res); res['requested'] = req; res['truncated'] = trunc
+                self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/gift':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 seeds = _parse_ids(qs, cap=5)

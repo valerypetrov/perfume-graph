@@ -369,7 +369,7 @@ document.addEventListener('click', function(e){
    saved graph views) collected into one JSON file and merged back.
    Merge = dedupe union (by id for watchlist, by content otherwise),
    current items first, per-key caps. */
-var PG_PROFILE_KEYS = ['pgWatchlist', 'pgWearLog', 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews', 'pgCompareViews'];
+var PG_PROFILE_KEYS = ['pgWatchlist', 'pgWearLog', 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews', 'pgCompareViews', 'pgTaste', 'pgNoteGame'];
 function pgProfileRead(key){
   try{ var v = JSON.parse(localStorage.getItem(key)); return (v === undefined) ? null : v; }
   catch(e){ return null; }
@@ -383,6 +383,20 @@ function pgProfileCollect(){
   return {app:'perfume-graph', version:1, exported:new Date().toISOString(), data:data};
 }
 function pgProfileMerge(key, incoming){
+  // pgTaste is an object of id lists (like/skip/own), not an array — union
+  // each list instead of dropping the whole taste profile on import
+  if(key === 'pgTaste'){
+    if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
+    var curT = pgProfileRead('pgTaste');
+    if(!curT || typeof curT !== 'object' || Array.isArray(curT)) curT = {};
+    ['like', 'dislike', 'owned'].forEach(function(k){
+      var union = {};
+      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){ union[id] = 1; });
+      curT[k] = Object.keys(union).map(Number);
+    });
+    try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
+    return true;
+  }
   var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
   if(!Array.isArray(incoming)) return false;
   var cur = pgProfileRead(key);

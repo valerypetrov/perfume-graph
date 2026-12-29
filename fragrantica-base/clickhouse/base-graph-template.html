@@ -844,7 +844,9 @@ function draw(){
   }
   // isolation mode: a clicked node shows ONLY its neighborhood — direct neighbors,
   // or center+hop1+hop2 with "Show 1–2 hops"; cluster hulls/labels stay as context
-  const isolating = state.selected != null && !state.pathHl;
+  // only isolate when the selected node is actually drawn — a selection
+  // filtered out of the view must not fade the whole graph to 8%
+  const isolating = state.selected != null && nodeById[state.selected] && !state.pathHl;
   const hoodKeep = id => { const h = state.hoodHl; return !!h && (id === h.center || h.hop1.has(id) || h.hop2.has(id)); };
   const byDir = {};
   for(const n of nodes){ if(n.sat) continue; (byDir[n.dir] = byDir[n.dir] || []).push(n); }
@@ -1264,6 +1266,19 @@ function buildCloudClustersComp(){
   }
   const list = [];
   const order = CLOUD.accordOrder || [];
+  const uncl = [];
+  for(let i = 0; i < n; i++) if(CLOUD.acc[i] === 255) uncl.push(i);
+  if(uncl.length){
+    let sx = 0, sy = 0;
+    for(const i of uncl){ sx += CX[i]; sy += CY[i]; }
+    const cx = sx / uncl.length, cy = sy / uncl.length;
+    let bMinX = 1e9, bMaxX = -1e9, bMinY = 1e9, bMaxY = -1e9;
+    for(const i of uncl){ bMinX = Math.min(bMinX, CX[i]); bMaxX = Math.max(bMaxX, CX[i]); bMinY = Math.min(bMinY, CY[i]); bMaxY = Math.max(bMaxY, CY[i]); }
+    const sorted = uncl.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
+    list.push({ idx: list.length, dir: -1, gen: -1, label: 'no top accord',
+      members: uncl, sorted, cx, cy, count: uncl.length, fcount: uncl.length,
+      vcount: uncl.length, rad: 200, bMinX, bMaxX, bMinY, bMaxY });
+  }
   for(const key of Object.keys(groups).sort((a, b) => a - b)){
     const members = groups[key];
     let sx = 0, sy = 0, rad2 = 0;
@@ -1274,9 +1289,12 @@ function buildCloudClustersComp(){
       if(d2 > rad2) rad2 = d2;
     }
     const sorted = members.slice().sort((a, b) => CLOUD.votes[b] - CLOUD.votes[a]);
+    let bMinX = 1e9, bMaxX = -1e9, bMinY = 1e9, bMaxY = -1e9;
+    for(const i of members){ bMinX = Math.min(bMinX, CX[i]); bMaxX = Math.max(bMaxX, CX[i]); bMinY = Math.min(bMinY, CY[i]); bMaxY = Math.max(bMaxY, CY[i]); }
     list.push({ idx: list.length, dir: -1, gen: -1, label: order[+key] || ('accord ' + key),
       members, sorted, cx, cy, count: members.length, fcount: members.length,
-      vcount: members.length, rad: Math.min(Math.sqrt(rad2) * 1.05, C_RAD_MAX * 4) });
+      vcount: members.length, rad: Math.min(Math.sqrt(rad2) * 1.05, C_RAD_MAX * 4),
+      bMinX, bMaxX, bMinY, bMaxY });
   }
   CLUSTERS = list;
   NODE_CLUST = new Int32Array(n).fill(-1);
@@ -1388,7 +1406,13 @@ function drawCloud(){
     if(c.gen >= 0 && !state.genders.has(GENDER_LIST[c.gen])) continue;
     if(c.vcount === 0) continue;
     const sx = c.cx * k + tx + W2, sy = c.cy * k + ty + H2, sr = c.rad * k;
-    if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
+    // cull against actual member bounds when known — the decorative rad is
+    // capped and can reject clusters whose members are still on screen
+    if(c.bMinX !== undefined){
+      const bx0 = c.bMinX * k + tx + W2, bx1 = c.bMaxX * k + tx + W2;
+      const by0 = c.bMinY * k + ty + H2, by1 = c.bMaxY * k + ty + H2;
+      if(bx1 < -M || bx0 > W + M || by1 < -M || by0 > H + M) continue;
+    } else if(sx < -sr - M || sx > W + sr + M || sy < -sr - M || sy > H + sr + M) continue;
     if(sr > C_EXPAND_PX && k > C_EXPAND_K){        // zoomed in -> reconstruct into nodes
       let lab = 0;
       for(const i of c.sorted){
@@ -1867,6 +1891,16 @@ function fitView(instant){
   setCam(-((minX+maxX)/2)*k, -((minY+maxY)/2)*k, k, instant);
 }
 function centerOn(id){
+  if(state.view === 'table') return;   // no canvas to centre in Table
+  if(state.view === 'cloud'){
+    // Cloud points live in CX/CY (cloud index), not force-graph x/y
+    if(!CLOUD || !CLOUD.ids) return;
+    const ci = CLOUD.ids.indexOf(id);
+    if(ci < 0 || CX == null) return;
+    const k = Math.max(target.k, 1.0);
+    setCam(-CX[ci]*k + panelOffX(), -CY[ci]*k, k);
+    return;
+  }
   const n = nodeById[id]; if(!n) return;
   const k = Math.max(target.k, 1.0);
   setCam(-n.x*k + panelOffX(), -n.y*k, k);
@@ -2379,7 +2413,7 @@ function setHoodHL(){
     : hoodHops === 1 ? '👁 1 hop — click for 2'
     : '👁 2 hops — click to clear';
   updateLensVis();
-  draw();
+  renderNow();   // view-aware — draw() is force-only and paints over the cloud canvas
 }
 function clearHL(){
   /* review-3: path satellites live in `nodes` — drop them with the highlight */
@@ -2611,7 +2645,8 @@ function cloudIndexOf(id){
   return ix == null ? -1 : ix;
 }
 function ensureById(id, cb, failCb){
-  if(byId[id]){ if(cb) cb(); return true; }
+  if(byId[id] && !byId[id].stub){ if(cb) cb(); return true; }
+  if(byId[id] && byId[id].stub) delete byId[id];   // re-fetch the full dossier
   if(_idPending.has(id)){ _idPending.get(id).push({cb: cb, failCb: failCb}); return false; }
   /* review-5 :66 — offline artifact: the dossier is live-only; the offline
      banner already says so, don't fire a doomed file:///api/ fetch */
@@ -2810,8 +2845,8 @@ function selectPerfume(id){
   /* review-7 #7: path satellites are layout stubs (votes:0, dir:0) — never
      let a satellite's stub p stand in for the real dossier; fall through to
      ensureById so an out-of-base stop shows the API's actual numbers */
-  const p = byId[id] || (nodeById[id] && !nodeById[id].sat && nodeById[id].p);
-  if(!p){
+  const p = (byId[id] && !byId[id].stub) ? byId[id] : (nodeById[id] && !nodeById[id].sat && nodeById[id].p);
+  if(!p || (byId[id] && byId[id].stub)){
     /* (Claude review P2 #10 moved the cloud handling above — in cloud view an
        id reaching here is one the cloud does not know) */
     document.getElementById('detName').textContent = 'Loading…';   // U18: show a loading state immediately
@@ -2995,6 +3030,9 @@ function dlgClose(ov){
     const sheet = open && detEl.offsetWidth >= window.innerWidth - 4;
     const w = (open && !sheet) ? (detEl.offsetWidth || 370) : 0;
     dockEl.style.padding = '0 ' + w + 'px';
+    /* review-12 032: #bottomDock (z 84) draws over the full-width sheet (z 9);
+       hide it while the sheet covers the screen — restore on close */
+    dockEl.style.visibility = sheet ? 'hidden' : '';
   };
   if(detEl && window.MutationObserver){
     new MutationObserver(dockDodge).observe(detEl, {attributes: true, attributeFilter: ['class']});
@@ -3746,7 +3784,8 @@ async function expandNode(id, btn){
       if(!byId[pid]){
         byId[pid] = {id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
           perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
-          rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19]};
+          rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19],
+          stub: 1};   // layout-only record (ego fallback pads notes/votes) — hydrate on select
       }
       let nn = nodeById[pid];
       if(!nn){
@@ -4434,7 +4473,9 @@ function applyGraphHashToUI(){
   applyFilters();
   if(state.selected != null) selectPerfume(state.selected);
   // unknown id (dyn-only or typo) -> panel never opened; drop it from state+hash
-  if(state.selected != null && !_idPending.has(state.selected) && !document.getElementById('details').classList.contains('open')) state.selected = null;
+  // (but a cloud selection is pending while the cloud loads — keep it)
+  if(state.selected != null && !_idPending.has(state.selected) && !(state.view === 'cloud' && cloudStatus !== 'ready')
+     && !document.getElementById('details').classList.contains('open')) state.selected = null;
   // review-3 feature 6: sanitize a shared trail= so it always ends at the selection
   if(state.selected != null){
     const ti = state.trail.indexOf(state.selected);
@@ -4529,7 +4570,9 @@ function applyPendingCam(){
       const it = read()[+n.dataset.i]; if(it) applyView(it);
     });
     el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
-      const l = read(); l.splice(+n.dataset.i, 1); write(l); paint();
+      // delete by identity (hash), not by a possibly-stale positional index
+      const l = read(); const ix = l.findIndex(v => v.hash === list[+n.dataset.i].hash);
+      if(ix >= 0) l.splice(ix, 1); write(l); paint();
       // review-7: deleting must not drop focus to <body>
       const lb2 = document.getElementById('viewsLabel'); if(lb2) lb2.focus();
     });
