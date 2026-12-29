@@ -2875,6 +2875,11 @@ document.getElementById('q').addEventListener('keydown', e => {
     // a few matched — count them
     const sn = document.getElementById('subnote');
     if(sn) sn.textContent = `${matches.toLocaleString('en-US')} of ${(SNAP_ROWS || 140228).toLocaleString('en-US')} perfumes match "${state.q}" — showing the most-voted; click it or zoom into a cluster.`;
+  } else {
+    // no match: redraw so a stale selection ring does not linger, and say so
+    const sn = document.getElementById('subnote');
+    if(sn) sn.textContent = `No cloud perfumes match "${state.q}" — try fewer tokens.`;
+    drawCloud();
   }
   return;
   }
@@ -4590,7 +4595,7 @@ async function expandNode(id, btn){
           d = { nodes: eg.nodes.map(n =>
                   [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
                    [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
-                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0]),
+                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0, e.kind || 'reminds']),
                 total: eg.nodes.length - 1 };
         }
       }catch(e2){}
@@ -4606,7 +4611,7 @@ async function expandNode(id, btn){
           d = { nodes: eg.nodes.filter(n => n.id !== id).map(n =>
                   [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
                    [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
-                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0]),
+                edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0, e.kind || 'reminds']),
                 total: eg.nodes.length - 1 };
         }
       }catch(e2){}
@@ -4646,6 +4651,7 @@ async function expandNode(id, btn){
     let ed = 0;
     (d.edges || []).forEach(e => {
       const a = e[0], b = e[1], up = e[2], down = e[3] || 0;
+      const kind = e[4] || 'reminds';   // ego fallback carries kind; neighbours default to reminds
       if(!nodeById[a] || !nodeById[b]) return;
       const key = a < b ? a + '_' + b : b + '_' + a;
       if(havePair.has(key)){
@@ -4659,7 +4665,7 @@ async function expandNode(id, btn){
         return;
       }
       havePair.add(key);
-      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true};   // cycle-1: simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
+      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true, kind};   // cycle-1: simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
       edges.push(edge); ed++;
       if(state.dyn){
         // dyn view: mirror into the dyn store (isolation/hops/smells-like read
@@ -5172,11 +5178,19 @@ function applyTheme(t, save){
 }
 document.getElementById('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
+function _syncSidebarInert(){
+  const _sb = document.getElementById('sidebar'); if(!_sb) return;
+  // off-canvas drawer must not stay tabbable when closed (mobile only)
+  _sb.inert = window.innerWidth <= 760 && !_sb.classList.contains('open');
+}
 document.getElementById('menuBtn').onclick = () => {
   const _sb = document.getElementById('sidebar');
   _sb.classList.toggle('open');
   document.getElementById('menuBtn').setAttribute('aria-expanded', _sb.classList.contains('open') ? 'true' : 'false');   // U25
+  _syncSidebarInert();
 };
+window.addEventListener('resize', _syncSidebarInert);
+_syncSidebarInert();
 
 /* ---------- URL state (review #1) ----------
    Filters + selection live in the hash (#/?q=…&sel=…) so any view is shareable.
@@ -5311,7 +5325,7 @@ function readGraphHash(){
     }
     /* review-3: ns= repeats per note (names may contain commas); old links
        used one comma-joined param — split those too for backward compat */
-    if(p.has('ns')) state.noteSel = p.getAll('ns').flatMap(s => s.split(',')).map(x => x.trim()).filter(Boolean).slice(0, 8);
+    if(p.has('ns')) state.noteSel = p.getAll('ns').map(x => x.trim()).filter(Boolean).slice(0, 40);   // repeated ns= params — commas inside a name are part of it
     if(p.has('fam')) state.familyQ = get('fam').slice(0, 80);
   } finally { _applying = false; }
   return true;
