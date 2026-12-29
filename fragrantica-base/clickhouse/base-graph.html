@@ -672,11 +672,27 @@ function pgProfileMerge(key, incoming){
     var curT = pgProfileRead('pgTaste');
     if(!curT || typeof curT !== 'object' || Array.isArray(curT)) curT = {};
     ['like', 'dislike', 'owned'].forEach(function(k){
-      var union = {};
-      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){ union[id] = 1; });
-      curT[k] = Object.keys(union).map(Number);
+      // preserve insertion order (local first) — Object.keys sorts numerically
+      var union = {}, order = [];
+      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){
+        id = +id; if(!id || union[id]) return; union[id] = 1; order.push(id);
+      });
+      curT[k] = order;
     });
+    // Love and Skip are exclusive — local feedback wins a conflict
+    var likeSet = {}; (curT.like || []).forEach(function(id){ likeSet[id] = 1; });
+    curT.dislike = (curT.dislike || []).filter(function(id){ return !likeSet[id]; });
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
+    return true;
+  }
+  // pgNoteGame is a {streak, best} object — keep the higher best, keep the
+  // current streak (an imported streak from another browser is stale)
+  if(key === 'pgNoteGame'){
+    if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
+    var curG = pgProfileRead('pgNoteGame');
+    if(!curG || typeof curG !== 'object') curG = {streak: 0, best: 0};
+    curG.best = Math.max(+curG.best || 0, +incoming.best || 0);
+    try{ localStorage.setItem('pgNoteGame', JSON.stringify(curG)); }catch(e){ return false; }
     return true;
   }
   var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
@@ -1548,7 +1564,10 @@ function draw(){
     n.ry = n.y + Math.cos(_now*0.00043 + n.ph*1.7)*_dAmp;
   }
   const hov = state.hover;
-  const focus = state.selected != null ? state.selected : hov;   // selection wins; hover still lights its own neighborhood when nothing is selected
+  // one visible focus only — a selection filtered out of the view must not
+  // dim the whole graph through the focus path either (016)
+  const focus = (state.selected != null && nodeById[state.selected]) ? state.selected
+              : (hov != null && nodeById[hov] ? hov : null);
   const neigh = new Set();
   if(focus){
     neigh.add(focus);
@@ -2266,6 +2285,13 @@ function pickCloud(mx, my){
     for(let j = 0; j < arr.length; j++){
       const i = arr[j];
       if(!cloudVisible(i)) continue;
+      // collapsed clusters are drawn as a blob, not points — picking must
+      // use the same expansion test as the draw, or invisible members hit
+      const ci = NODE_CLUST ? NODE_CLUST[i] : -1;
+      if(ci >= 0 && CLUSTERS && CLUSTERS[ci]){
+        const cc = CLUSTERS[ci];
+        if(!(cc.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K)) continue;
+      }
       const d = Math.hypot(CX[i] - wx, CY[i] - wy);
       if(d < thr && d < bestD){ best = i; bestD = d; }
     }
@@ -2362,6 +2388,8 @@ function focusLocal(p){
 function selectCloudPoint(i){
   cloudSelected = i;
   state.selected = CLOUD.ids[i];   // review-7: the cloud selection joins the URL (sel=)
+  // phone drawer stays above the sheet (z 101 > 9) — close it on selection
+  if(window.innerWidth <= 760){ document.getElementById('sidebar').classList.remove('open'); document.getElementById('menuBtn').setAttribute('aria-expanded', 'false'); }
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
   document.getElementById('details').classList.add('open');
   document.getElementById('detBrand').innerHTML =
@@ -2682,14 +2710,33 @@ document.getElementById('zPng').onclick = () => {
     a.remove();
   }catch(e){ /* a tainted canvas would throw here — nothing external is drawn */ }
 };
+// export scope follows the active view: Cloud exports the filter-matched
+// cloud points (not the 4500-record force pack); Graph includes satellites
+function exportPerfumes(){
+  if(state.view === 'cloud' && CLOUD && cloudStatus === 'ready'){
+    const out = [];
+    for(let i = 0; i < CLOUD.n; i++){
+      if(!cloudVisible(i)) continue;
+      out.push({id: CLOUD.ids[i], brand: CLOUD.brands[i], name: CLOUD.names[i],
+                year: CLOUD.years[i] || null, gender: GENDER_LIST[CLOUD.genders[i]],
+                dir: DIR_ORDER[CLOUD.dirs[i]], rating: CLOUD.ratings[i] || null,
+                rvotes: CLOUD.votes[i], votes: CLOUD.votes[i]});
+    }
+    return out;
+  }
+  const vis = visiblePerfumes().slice();
+  const seen = new Set(vis.map(p => p.id));
+  for(const n of nodes){ if(n.sat && n.p && !seen.has(n.p.id)){ vis.push(n.p); seen.add(n.p.id); } }
+  return vis;
+}
 document.getElementById('zCsv').onclick = () => {
-  const vis = visiblePerfumes();
+  const vis = exportPerfumes();
   const lines = [EXP_COLS.map(c => c[0]).join(',')];
   vis.forEach(p => lines.push(EXP_COLS.map(c => expCell(c[1](p))).join(',')));
   expDownload('perfume-graph.csv', lines.join('\n'), 'text/csv;charset=utf-8');
 };
 document.getElementById('zJson').onclick = () => {
-  const vis = visiblePerfumes();
+  const vis = exportPerfumes();
   const out = vis.map(p => {
     const o = {};
     EXP_COLS.forEach(c => { o[c[0]] = c[1](p); });
@@ -2973,6 +3020,7 @@ function updateLensVis(){
   if(b) b.textContent = lensOn ? '🧿 Lens on — click to exit' : '🧿 Radial lens';
 }
 function toggleLens(){
+  if(state.view !== 'graph'){ return; }   // lens geometry is force-only
   if(lensOn){
     lensOn = false; lensData = null;
   } else {
@@ -2982,7 +3030,7 @@ function toggleLens(){
     fitLens();        // review-7: ring geometry, not force positions
   }
   updateLensVis();
-  draw();
+  renderNow();
   syncHash();
 }
 function drawLens(){
@@ -3129,6 +3177,7 @@ function setHoodHL(){
   renderNow();   // view-aware — draw() is force-only and paints over the cloud canvas
 }
 function clearHL(){
+  pathSeq++;   // retire any in-flight path request — a late response must not reopen
   /* review-3: path satellites live in `nodes` — drop them with the highlight */
   if(state.pathHl && state.pathHl.satIds){
     for(const sid of state.pathHl.satIds){
@@ -3359,7 +3408,8 @@ function cloudIndexOf(id){
 }
 function ensureById(id, cb, failCb){
   if(byId[id] && !byId[id].stub){ if(cb) cb(); return true; }
-  if(byId[id] && byId[id].stub) delete byId[id];   // re-fetch the full dossier
+  // keep the stub until the full dossier lands — deleting it up front left
+  // edges pointing at an undefined row and simsHtml threw on reselect
   if(_idPending.has(id)){ _idPending.get(id).push({cb: cb, failCb: failCb}); return false; }
   /* review-5 :66 — offline artifact: the dossier is live-only; the offline
      banner already says so, don't fire a doomed file:///api/ fetch */
@@ -3673,10 +3723,13 @@ function selectPerfume(id){
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
   // (skipped while the lens owns the frame — fitLens reserved the canvas)
   const _sn = nodeById[id];
-  if(_sn && !(state.hoodHl && lensOn)){
+  const _detW = document.getElementById('details').offsetWidth || 0;
+  // a full-width phone sheet covers the whole canvas — no compensation
+  // (subtracting its width + 48 pushes the node to x = -48)
+  if(_sn && !(state.hoodHl && lensOn) && _detW < window.innerWidth - 4){
     const _srx = typeof _sn.rx === 'number' ? _sn.rx : _sn.x;
     const _sx = _srx*transform.k + W/2 + transform.x;
-    const _lim = W - (document.getElementById('details').offsetWidth || 0) - 48;
+    const _lim = W - _detW - 48;
     if(_sx > _lim) setCam(transform.x - (_sx - _lim), transform.y, transform.k, false);
   }
 }
@@ -3930,7 +3983,7 @@ function drawAccordRadar(Ps){
 function drawNotesVenn(Ps){
   const host = document.getElementById('cmpVenn');
   if(!host) return;
-  const sets = Ps.map(p => cmpSet([p.top, p.mid, p.base].filter(Boolean).join(',')));
+  const sets = Ps.map(p => cmpSet([p.top, p.mid, p.base, p.flat].filter(Boolean).join(',')));   // flat notes count too
   const names = Ps.map(p => cmpTrunc(p.brand + ' — ' + p.name, 20));
   if(sets.length === 2){
     const a = sets[0], b = sets[1];
@@ -4078,6 +4131,7 @@ async function openCompare(){
       ${row('Top notes', p => cEsc(p.top))}
       ${row('Heart', p => cEsc(p.mid))}
       ${row('Base', p => cEsc(p.base))}
+      ${row('Unranked', p => cEsc(p.flat))}
       ${row('Accords', p => cEsc(p.acc))}
     </table></div>
     <div class="sec" style="margin-top:16px"><h3>🎯 Accord radar <span style="color:var(--muted);font-weight:400;font-size:12px">— top shared accords</span></h3><div id="cmpRadar"></div></div>
@@ -4286,7 +4340,9 @@ function updateNoteStatus(){
   el.textContent = state.noteCount.toLocaleString('en-US') + ' perfumes match' + suf +
     (state.noteCount ? '' : ' — try fewer or broader tokens');
 }
+let _noteGen = 0;
 function applyNoteFilter(){
+  const myGen = ++_noteGen;   // generation keyed on the whole query, not just the text
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // one dynamic source at a time — cycle-3 P2-8: clear an in-flight family's loading state so it can't stick
@@ -4303,7 +4359,7 @@ function applyNoteFilter(){
   const qs = sel.length ? sel.map(n => 'notes=' + encodeURIComponent(n)).join('&')
                         : 'q=' + encodeURIComponent(q);
   jget('/api/note_filter?' + qs).then(d => {
-    if(state.noteQ !== q) return;                     // a newer query won the race
+    if(myGen !== _noteGen) return;                     // a newer query won the race
     const mask = new Uint8Array((d.maxId || 0) + 1);
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null;
@@ -4313,8 +4369,9 @@ function applyNoteFilter(){
     // applying now (pre-dyn) fell back to the origin permanently
     loadDynRows(q, qs, d.total, () => { rescueForceEmpty(); if(_pendingCam) applyPendingCam(); });
   }).catch(() => {
-    if(state.noteQ !== q) return;
-    state.noteMask = null; state.noteLoading = false; updateNoteStatus(); applyFilters();
+    if(myGen !== _noteGen) return;
+    state.noteMask = null; state.noteCount = 0; state.dyn = null; state.noteLoading = false;
+    updateNoteStatus(); applyFilters();
     _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
   });
 }
@@ -4323,6 +4380,9 @@ function applyNoteFilter(){
 // graph centroid, then select + center it. Shared by 🎲 and search fallback.
 function focusExternal(n){
   const pid = n[0];
+  // switch views FIRST — seating a satellite before setView lets the dirty
+  // graph rebuild overwrite nodes/nodeById and lose the new node (020)
+  if(state.view !== 'graph') setView('graph');
   if(!byId[pid]){
     byId[pid] = {id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
       perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
@@ -4348,7 +4408,6 @@ function focusExternal(n){
     alpha = Math.max(alpha, 0.25);
     if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
   }
-  if(state.view !== 'graph') setView('graph');
   selectPerfume(pid); centerOn(pid);
   setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 350);
   setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 1200);
@@ -4683,16 +4742,17 @@ function mapDynPayload(d){
   return { perf, edges, jad };
 }
 function loadDynRows(q, qs, total, done){
+  const myGen = _noteGen;
   state.dyn = null; state.dynCapped = false;
   if(!total || total > DYN_MAX){ done(); return; }
   jget('/api/note_perfumes?' + qs).then(d => {
-    if(state.noteQ !== q) return;                     // a newer query won the race
+    if(myGen !== _noteGen) return;                     // a newer query won the race
     const { perf, edges, jad } = mapDynPayload(d);
     state.dyn = { perf, edges, adj: jad };
     state.dynCapped = total > perf.length;   // server trimmed to its cap
     applyFilters(); updateNoteStatus();
     done();
-  }).catch(() => done());
+  }).catch(() => { if(myGen === _noteGen){ state.dyn = null; } done(); });
 }
 
 // ---------- scent families (offline community detection over up-voted reminds edges) ----------
@@ -4947,6 +5007,13 @@ function setView(v){
   if((_prevView === 'graph' || _prevView === 'cloud') && _prevView !== v)
     _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // P1#1: remember the outgoing view's camera
   state.view = v;
+  // family mode lives in the force graph only — entering Cloud/Table leaves
+  // it rather than silently broadening the view under a family control
+  if(v !== 'graph' && (state.dyn || state.familyQ)){
+    state.dyn = null; state.familyQ = '';
+    const fc = document.getElementById('famClearBtn'); if(fc) fc.style.display = 'none';
+    applyFilters();
+  }
   tooltip.style.display = 'none';              // hover tip must not survive a view switch
   if(state.noteQ) updateNoteStatus();
   document.getElementById('tabGraph').classList.toggle('on', v==='graph');
@@ -5119,6 +5186,8 @@ function readGraphHash(){
     state.sortKey = 'votes'; state.sortDir = -1;   // U22: sparse hashes must reset sort too
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
     lensOn = false; lensData = null; _hashLens = 0;
+    // paths are not in the hash — a navigation must not resurrect one (024)
+    if(state.pathHl){ state.pathHl = null; const pb = document.getElementById('pathBar'); if(pb) pb.style.display = 'none'; }
     const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
     const mi0 = document.getElementById('minV'); if(mi0) mi0.value = 2;
     const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
@@ -5203,9 +5272,9 @@ function applyGraphHashToUI(){
     const hb = document.getElementById('detHops');
     if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
     updateLensVis();   // U15: a hops-only hash link must not leave the Lens button hidden
-    draw();
+    renderNow();
   }
-  if(_hashLens && state.hoodHl){                 // review-3 feature 6: restore the lens from the link
+  if(_hashLens && state.hoodHl && state.view === 'graph'){   // review-3 feature 6: restore the lens from the link
     lensData = buildLens();
     lensOn = !!lensData;
     if(lensOn) fitLens();   // review-8 #103: frame the rings, not force positions
@@ -5280,11 +5349,14 @@ function applyPendingCam(){
       esc(it.label) + (it.cam ? '' : '<span class="sp-fo">filters only</span>') + '</button>' +
       '<button class="sp-del" data-i="' + i + '" title="Delete" aria-label="Delete saved view">✕</button></div>').join('');
     el.querySelectorAll('.sp-name').forEach(n => n.onclick = () => {
-      const it = read()[+n.dataset.i]; if(it) applyView(it);
+      const fresh = read(); const key = list[+n.dataset.i];
+      const it = key.uid ? fresh.find(v => v.uid === key.uid) : fresh[+n.dataset.i];
+      if(it) applyView(it);
     });
     el.querySelectorAll('.sp-del').forEach(n => n.onclick = () => {
-      // delete by identity (hash), not by a possibly-stale positional index
-      const l = read(); const ix = l.findIndex(v => v.hash === list[+n.dataset.i].hash);
+      // delete by persistent uid (legacy entries fall back to hash)
+      const l = read(); const key = list[+n.dataset.i];
+      const ix = key.uid ? l.findIndex(v => v.uid === key.uid) : l.findIndex(v => v.hash === key.hash);
       if(ix >= 0) l.splice(ix, 1); write(l); paint();
       // review-7: deleting must not drop focus to <body>
       const lb2 = document.getElementById('viewsLabel'); if(lb2) lb2.focus();
@@ -5322,7 +5394,8 @@ function applyPendingCam(){
                  : [transform.k, transform.x, transform.y];
     }
     const l = read();
-    l.unshift({label: label.slice(0, 60), hash: location.hash || '#/?',
+    l.unshift({uid: 'v' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+               label: label.slice(0, 60), hash: location.hash || '#/?',
                cam: cam, ts: Date.now()});
     write(l);
     document.getElementById('viewsLabel').value = '';
