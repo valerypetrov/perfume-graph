@@ -110,7 +110,8 @@ body.light .divisive{color:#8a6400} /* review-3: 2.36:1 in light theme */
 .dactions #dClose{margin-left:auto}
 #dCmp.on{color:var(--sel)}
 #cmpTray{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;display:none;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
-#cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmpTray .slot{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);max-width:220px;display:inline-flex;align-items:center;gap:6px}
+#cmpTray .slot .slotTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 @media (max-width:480px){#cmpTray .slot{max-width:42vw}}
 #cmpTray .slot .x{margin-left:6px;opacity:.6;cursor:pointer}
 /* review-8: tray removal/clear controls are real buttons — reset UA chrome */
@@ -1801,16 +1802,19 @@ function loadDetailExtras(pid, drift){
     const box = $('egoBox');
     if(box) drawEgoGraph(d, box);
   }).catch(() => {});
-  const loadReviews = q => fetch('/api/reviews?id=' + pid + '&limit=20' + (q ? '&q=' + encodeURIComponent(q) : ''))
+  let _revGen = 0;
+  const loadReviews = q => { const myRev = ++_revGen;
+    fetch('/api/reviews?id=' + pid + '&limit=20' + (q ? '&q=' + encodeURIComponent(q) : ''))
     .then(r => r.ok ? r.json() : null).then(d => {
-      if(gen !== _detGen || !d) return;
+      if(gen !== _detGen || myRev !== _revGen || !d) return;
       const tot = $('revTot'); if(tot) tot.textContent = d.total ? d.total.toLocaleString() + ' reviews' : '';
       show('revBox', (d.reviews || []).map(rv =>
         '<div style="border-top:1px solid var(--border);padding:8px 0"><div style="font-size:12px;color:var(--muted)">' +
         esc(rv.author || 'anonymous') + ' · ' + esc(rv.date || '') + (rv.rating ? ' · ★' + rv.rating : '') + '</div>' +
         '<div style="font-size:13px;line-height:1.45;margin-top:2px">' + esc(rv.text) + '</div></div>').join('') ||
-        '<div style="color:var(--muted);font-size:12.5px">No reviews yet.</div>');
+        '<div style="color:var(--muted);font-size:12.5px">' + (q ? 'No reviews match “' + esc(q) + '”.' : 'No reviews yet.') + '</div>');
     }).catch(() => {});
+  };
   loadReviews('');
   const go = $('revGo');
   if(go) go.onclick = () => loadReviews(($('revQ') || {}).value || '');
@@ -2348,7 +2352,7 @@ function renderCmpTray(){
   if(!cmpState.ids.length){ t.style.display = 'none'; t.innerHTML = ''; if(mn) mn.style.paddingBottom = ''; return; }
   t.style.display = 'flex';
   t.innerHTML = cmpState.ids.map(id =>
-      '<span class="slot">' + esc(cmpState.labels[id] || ('perfume #' + id)) +
+      '<span class="slot"><span class="slotTxt">' + esc(cmpState.labels[id] || ('perfume #' + id)) + '</span>' +
       '<button class="x" data-id="' + id + '" aria-label="Remove from compare">✕</button></span>').join('') +
     '<button id="cmpGo"' + (cmpState.ids.length < 2 ? ' disabled' : '') + '>' +
     (cmpState.ids.length < 2 ? 'pick one more…' : pgIcon('scale') + ' Compare') + '</button>' +

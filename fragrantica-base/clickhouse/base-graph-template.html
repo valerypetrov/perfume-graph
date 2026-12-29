@@ -1667,7 +1667,15 @@ function focusLocal(p){
 }
 function selectCloudPoint(i){
   cloudSelected = i;
-  state.selected = CLOUD.ids[i];   // review-7: the cloud selection joins the URL (sel=)
+  const cid = CLOUD.ids[i];
+  // same trail bookkeeping as selectPerfume — Cloud picks used to skip it
+  if(cid !== state.selected){
+    const ti = state.trail.indexOf(cid);
+    if(ti >= 0) state.trail = state.trail.slice(0, ti);
+    state.trail.push(cid);
+    if(state.trail.length > 10) state.trail.shift();
+  }
+  state.selected = cid;   // review-7: the cloud selection joins the URL (sel=)
   // phone drawer stays above the sheet (z 101 > 9) — close it on selection
   if(window.innerWidth <= 760){ document.getElementById('sidebar').classList.remove('open'); document.getElementById('menuBtn').setAttribute('aria-expanded', 'false'); }
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
