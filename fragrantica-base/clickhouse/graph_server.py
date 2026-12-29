@@ -558,28 +558,46 @@ def _merge_phrases(kind, limit=24, pool=400):
               f" sum(up_votes)-sum(down_votes) AS net, sum(up_votes)+sum(down_votes) AS n"
               f" FROM perfume_opinions WHERE kind = '{kind}' GROUP BY {_PNORM}"
               f" ORDER BY c DESC, net DESC LIMIT {int(pool)}")
+    # generic words carry no discriminating power: "Good for summer" and
+    # "Good for winter" must not merge on 'good'/'for' alone
+    _STOP = {'good', 'for', 'the', 'a', 'an', 'and', 'of', 'to', 'in', 'on',
+             'with', 'very', 'really', 'just', 'quite', 'so', 'it', 'is',
+             'this', 'that', 'my', 'me', 'i', 'we', 'you', 'your', 'they',
+             'them', 'are', 'was', 'were', 'be', 'been', 'has', 'have',
+             'had', 'can', 'could', 'will', 'would', 'should', 'but', 'at',
+             'by', 'from', 'as', 'all', 'any', 'both', 'each', 'more',
+             'most', 'other', 'some', 'such', 'no', 'nor', 'or', 'own',
+             'same', 'than', 'too', 'when', 'while', 'about', 'into',
+             'over', 'under', 'again', 'once', 'here', 'there', 'then'}
     clusters = []
     for r in rows:
-        toks = set(_pnorm_py(r['t'].lower().replace("n't", ' not')).split())
+        # normalise curly apostrophes first, or "Isn't" slips past negation
+        norm = (r['t'].lower().replace('\u2019', "'").replace('\u2018', "'")
+                .replace("n't", ' not'))
+        toks = set(_pnorm_py(norm).split())
         if not toks:
             continue
         # never merge across negation — "Sweet" and "Not sweet" share one
         # token but mean opposite things
         neg = bool(toks & {'not', 'no', 'never', 'without', 'poorly', 'weak'})
+        red = toks - _STOP
+        if not red:
+            continue
         hit = None
         for cl in clusters:
             if neg != cl[5]:
                 continue
-            inter = len(toks & cl[0])
-            if inter and inter >= 0.6 * min(len(toks), len(cl[0])):
+            inter = len(red & cl[0])
+            if inter and inter >= 0.6 * min(len(red), len(cl[0])):
                 hit = cl
                 break
         if hit is None:
             if len(clusters) >= 300:
                 continue
-            clusters.append([toks, r['t'], r['net'], r['n'], r['c'], neg, [r['t']]])
+            clusters.append([red, r['t'], r['net'], r['n'], r['c'], neg, [r['t']]])
         else:
-            hit[0] |= toks
+            # compare against the seed's tokens only — union growth would
+            # let A~B and B~C chain into one cluster
             hit[2] += r['net']
             hit[3] += r['n']
             hit[4] += r['c']
@@ -1562,9 +1580,9 @@ def search_clauses(p):
                 # a pyramid link used to silently cancel nvar
                 for v in pvals:
                     for st in NOTE_VARIANTS.get(v.lower(), ()):
-                        _pclauses.append("arrayExists(n -> match(lower(n), '\\b" + st + "'), " + col + ")")
+                        _pclauses.append("arrayExists(n -> match(lower(n), '\\\\b" + st + "'), " + col + ")")
                     for alt in _note_alias_siblings(v.lower()):
-                        _pclauses.append("arrayExists(n -> n = " + _hl(alt) + ", " + col + ")")
+                        _pclauses.append("arrayExists(n -> lower(n) = " + _hl(alt.lower()) + ", " + col + ")")
             w.append('(' + ' OR '.join(_pclauses) + ')')
         else:
             w.append(f"NOT empty({col})")
@@ -1596,7 +1614,7 @@ def search_clauses(p):
                                        + st + "'), " + arr + ")")
                     # review-7 #8: alias-table siblings are exact spellings
                     for alt in _note_alias_siblings(v.lower()):
-                        clauses.append("arrayExists(n -> n = " + _hl(alt)
+                        clauses.append("arrayExists(n -> lower(n) = " + _hl(alt.lower())
                                        + ", " + arr + ")")
             w.append('(' + ' OR '.join(clauses) + ')')
     bvals = [v.strip()[:200] for v in p.get('brands', []) if v.strip()][:40]
@@ -3445,6 +3463,8 @@ def build_csv(p):
             .replace('ifNull(price_value_avg,0) val', 'price_value_avg AS val'))
     rows = ch(f"SELECT {cols} FROM fragrances{join}{where}"
               f" ORDER BY {order} LIMIT 10001")
+    truncated = len(rows) > 10000
+    rows = rows[:10000]
     DIR_EN_CSV = {'восточный': 'Oriental', 'цветочный': 'Floral', 'фужерный': 'Fougère',
                   'древесный': 'Woody', 'гурманский': 'Gourmand', 'кожаный': 'Leather',
                   'шипр': 'Chypre', 'свежий': 'Fresh', 'другое': 'Other'}
@@ -3478,7 +3498,7 @@ def build_csv(p):
                 return "'" + s if s[:1] in ('=', '+', '-', '@') else s
             return v
         wr.writerow([_cell(v) for v in r.values()])
-    return buf.getvalue(), len(rows) >= 10000
+    return buf.getvalue(), truncated
 
 
 # ---- corpus timeline (E-backlog) ----
@@ -4383,7 +4403,7 @@ def _parse_ids_info(qs, cap=200):
     """(ids, requested, truncated) — shelf endpoints report truncation so a
     250-item collection never silently computes insights over the first 200."""
     raw = (qs.get('ids') or [''])[0]
-    uniq = {x.strip() for x in raw.split(',') if _dig(x.strip())}
+    uniq = {int(x.strip()) for x in raw.split(',') if _dig(x.strip())}
     return _parse_ids(qs, cap), len(uniq), len(uniq) > cap
 
 
@@ -4637,7 +4657,7 @@ def build_shelf_layer(ids, anchor=None):
     return {'pairs': out[:10]}
 
 
-def build_discovery_set(ids, n=5):
+def build_discovery_set(ids, n=5, exclude=None):
     """F18: a minimal sample set — greedy fit-vs-diversity over the cached
     gift pool (well-known, not-widely-disliked) instead of the old
     top-200-by-rating accord tally; shelf fit via pair_content."""
@@ -4650,7 +4670,7 @@ def build_discovery_set(ids, n=5):
         # deterministic reference sample: top 20 by votes, not DB order
         rows.sort(key=lambda r: (-(r.get('votes') or 0), r['id']))
         shelf = [_pair_prep(r, idf) for r in rows[:20]]
-    shelf_ids = set(ids)
+    shelf_ids = set(exclude) if exclude is not None else set(ids)
     pool = [c for c in _gift_pool() if c['id'] not in shelf_ids]
     short = []
     for c in pool:
@@ -4695,10 +4715,9 @@ def _pair_idf():
         n = ch("SELECT count() AS n, avg(rating_avg) AS mu, "
                "avg(longevity_avg) AS lo_mu, avg(sillage_avg) AS si_mu FROM fragrances")[0]
         notes = {}
-        for r in ch(f"SELECT lowerUTF8(x) AS x, uniqExact(id) AS c FROM (SELECT id, "
-                    f"arrayJoin({_NOTE_ARR}) AS x FROM fragrances) GROUP BY x"):
-            k = _pair_note(r['x'])
-            notes[k] = max(notes.get(k, 0), r['c'])
+        for r in ch(f"SELECT {_note_canon_case('x')} AS k, uniqExact(id) AS c FROM (SELECT id, "
+                    f"arrayJoin({_NOTE_ARR}) AS x FROM fragrances) GROUP BY k"):
+            notes[_pair_note(r['k'])] = r['c']
         accords = {}
         for r in ch("SELECT lowerUTF8(x) AS x, uniqExact(id) AS c FROM "
                     "(SELECT id, arrayJoin(accords) AS x FROM fragrances) GROUP BY x"):
@@ -5768,6 +5787,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 anchor = int(_anch) if _anch else None
                 if anchor is not None and anchor not in ids:
                     ids = [anchor] + ids[:199]   # anchor always survives the cap
+                _want = {int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
+                         if _dig(x.strip())}
+                trunc = trunc or not _want <= set(ids)
                 res = _bounded('sl:' + json.dumps([sorted(ids), anchor]), TTL,
                                lambda: build_shelf_layer(ids, anchor))
                 res = dict(res); res['requested'] = req; res['truncated'] = trunc
@@ -5775,8 +5797,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == '/api/discovery_set':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids, req, trunc = _parse_ids_info(qs)
-                res = _bounded('ds:' + json.dumps(sorted(ids)), TTL,
-                               lambda: build_discovery_set(ids))
+                exclude = sorted({int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
+                                  if _dig(x.strip())})
+                res = _bounded('ds:' + json.dumps([sorted(ids), exclude]), TTL,
+                               lambda: build_discovery_set(ids, exclude=exclude))
                 res = dict(res); res['requested'] = req; res['truncated'] = trunc
                 self._send(200, json.dumps(res, ensure_ascii=False))
             elif path == '/api/gift':

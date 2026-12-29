@@ -524,21 +524,25 @@ function run(){
     curView = -1;
     delBtn.style.display = 'none';
     savedSel.innerHTML = '<option value="">saved views…</option>' + vs.map(function(v, i){
-      return '<option value="' + i + '">' + esc(v.name) + '</option>'; }).join('');
+      return '<option value="' + esc(v.uid || ('name:' + v.name)) + '">' + esc(v.name) + '</option>'; }).join('');
     savedSel.style.display = vs.length ? '' : 'none';
   }
   saveBtn.onclick = function(){
     var bs = readBrands();
     if(!bs.length) return;
     var vs = savedViews().filter(function(v){ return v.name !== bs.join(' vs '); });
-    vs.unshift({name: bs.join(' vs '), brands: bs});
+    vs.unshift({uid: 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+                name: bs.join(' vs '), brands: bs});
     try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs.slice(0, 12))); }catch(e){}
     refreshSaved();
   };
   savedSel.onchange = function(){
-    var vs = savedViews(), i = +savedSel.value;
-    curViewName = vs[i] ? vs[i].name : '';
-    if(vs[i]){ setInputs(vs[i].brands); run(); }
+    var vs = savedViews(), key = savedSel.value;
+    var v = key.indexOf('name:') === 0 ? vs.find(function(x){ return x.name === key.slice(5); })
+                                       : vs.find(function(x){ return x.uid === key; });
+    curViewUid = v ? (v.uid || null) : null;
+    curViewName = v ? v.name : '';
+    if(v){ setInputs(v.brands); run(); }
     savedSel.value = '';   // U65: re-choosing the same view must fire change again
     delBtn.style.display = '';
   };
@@ -547,7 +551,8 @@ function run(){
   delBtn.style.display = 'none';
   delBtn.onclick = function(){
     var vs = savedViews();
-    var idx = vs.findIndex(function(v){ return v.name === curViewName; });
+    var idx = curViewUid ? vs.findIndex(function(v){ return v.uid === curViewUid; })
+                         : vs.findIndex(function(v){ return v.name === curViewName; });
     if(idx < 0) return;   // delete by identity, never by a stale index
     vs.splice(idx, 1);
     try{ localStorage.setItem('pgCompareViews', JSON.stringify(vs)); }catch(e){}
@@ -555,7 +560,7 @@ function run(){
     delBtn.style.display = 'none';
     refreshSaved();
   };
-  var curViewName = '';
+  var curViewName = '', curViewUid = null;
   savedSel.setAttribute('aria-label', 'Saved comparison views');   // U65
   ctrlRow.appendChild(saveBtn); ctrlRow.appendChild(savedSel); ctrlRow.appendChild(delBtn);
   refreshSaved();

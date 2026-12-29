@@ -335,7 +335,7 @@ function tlSyncHash(){
   try{
     const p = new URLSearchParams();
     if(SEL != null) p.set('dec', String(SEL));
-    if(NT_SEL.length) p.set('notes', NT_SEL.join(','));
+    p.set('notes', NT_SEL.join(','));
     if(TL_YEAR != null) p.set('y', String(TL_YEAR));
     const h = '#/?' + p.toString();
     if(location.hash !== h) history.replaceState(null, '', h);
@@ -353,8 +353,9 @@ function tlReadHash(){
     if(!isNaN(dec)) TL_DEC = dec;
     const y = parseInt(get('y'), 10);
     if(y >= 1900 && y <= 2100) TL_YEAR = y;
-    const notes = (get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-    if(notes.length) TL_NOTES = notes.slice(0, 8);
+    if(p.has('notes') || qs.has('notes')){
+      TL_NOTES = (get('notes') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean).slice(0, 8);
+    }
   }catch(e){}
 }
 
@@ -497,14 +498,14 @@ function loadTimeline(after){
     const ydec = Math.floor(reqYear / 10) * 10;
     if(d.decades.some(x => x.decade === ydec)) SEL = ydec;
   }
-  if(TL_NOTES){
+  if(TL_NOTES != null){
     const vocab = (d.note_vocab || []).map(v => String(v[0]).toLowerCase());
     /* review-7: prefix match — the hash keeps "ylang", the vocabulary stores
        the canonical "Ylang-Ylang", and the exact compare dropped the line
        on every reload */
     const kept = TL_NOTES.filter(n =>
       vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
-    if(kept.length) NT_SEL = kept;
+    NT_SEL = kept;   // explicit selection (possibly empty) replaces the defaults
   }
   $('loading').style.display = 'none';
   $('launchCard').style.display = $('mixCard').style.display = '';
@@ -526,19 +527,26 @@ loadTimeline();
    screen until reload; re-derive the state and re-render instead */
 window.addEventListener('hashchange', () => {
   _tlReq++;   // retire any in-flight year request before re-deriving state
-  if(!DATA) return;
   TL_DEC = null; TL_YEAR = null; TL_NOTES = null;
   tlReadHash();
+  if(!DATA){
+    // initial load still in flight: start a replacement for the new route
+    $('loading').style.display = '';
+    $('err').style.display = 'none';
+    loadTimeline();
+    return;
+  }
   const ydec = TL_YEAR != null ? Math.floor(TL_YEAR / 10) * 10 : null;
   let tDec = SEL;
   if(TL_DEC != null && DATA.decades.some(x => x.decade === TL_DEC)) tDec = TL_DEC;
   else if(ydec != null && DATA.decades.some(x => x.decade === ydec)) tDec = ydec;
   let tNotes = NT_SEL, notesChanged = false;
-  if(TL_NOTES && TL_NOTES.length){
+  if(TL_NOTES != null){
     const vocab = (DATA.note_vocab || []).map(v => String(v[0]).toLowerCase());
     const kept = TL_NOTES.filter(n =>
       vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
-    if(kept.length){ tNotes = kept; notesChanged = true; }
+    notesChanged = kept.join(',') !== NT_SEL.join(',');
+    tNotes = kept;
   }
   /* review-7: a year change needs the year-specific notable list — refetch */
   if(TL_YEAR !== LOADED_YEAR){ loadTimeline(); return; }

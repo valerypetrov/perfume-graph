@@ -784,7 +784,7 @@ function params(){
   if(F.q) p.set('q', F.q);
   /* repeated params (not join(',')) — an encoded comma inside one name
      must not read as a separator to the server's raw-comma split */
-  for(const k of LIST_KEYS) if(F[k].length) F[k].forEach(x => p.append(k, x));
+  for(const k of LIST_KEYS) if(F[k].length) F[k].slice(0, 40).forEach(x => p.append(k, x));
   if(F.season) p.set('season', F.season);
   if(F.daypart) p.set('daypart', F.daypart);
   if(F.conc) p.set('conc', F.conc);
@@ -1247,7 +1247,7 @@ function makeFacet(kind, stateKey){
   };
   sec.querySelector('.fclear').onclick = () => { F[stateKey] = []; dropNvarWithNotes(kind); renderChips(); syncHash(); doSearch(true); };
   function add(v){
-    if(v && !F[stateKey].includes(v)){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
+    if(v && !F[stateKey].includes(v) && F[stateKey].length < 40){ F[stateKey].push(v); renderChips(); syncHash(); doSearch(true); }
     items = []; hovIdx = -1;   // clear so a second Enter on the empty box cannot re-add the stale first item
     input.value = ''; closeDrop(); input.focus();
   }
@@ -1491,7 +1491,7 @@ function nlMaybeParse(){
     if(r){
       /* detect a year conflict BEFORE applying anything — a conflicting
          parse must not leave half its facets applied (M12) */
-      let _lo = null, _hi = null;
+      let _lo = F.ymin ? +F.ymin : null, _hi = F.ymax ? +F.ymax : null;
       r.found.forEach(c2 => {
         if(c2.facet === 'ymin') _lo = _lo == null ? +c2.val : Math.max(_lo, +c2.val);
         if(c2.facet === 'ymax') _hi = _hi == null ? +c2.val : Math.min(_hi, +c2.val);
@@ -1538,10 +1538,16 @@ $('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1
 /* feature #9: exclusion inputs + clickable did-you-mean (one-time wiring) */
 $('xbrandIn').addEventListener('input', () => {
   F.xbrand = $('xbrandIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
+  $('xbrandIn').value = F.xbrand.join(', ');   // M08: show only the applied subset
+  searchSeq++;
+  const _mb = $('moreBtn'); if(_mb) _mb.disabled = true;
   syncHash(); scheduleSearch();
 });
 $('xperfumerIn').addEventListener('input', () => {
   F.xperfumer = $('xperfumerIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
+  $('xperfumerIn').value = F.xperfumer.join(', ');   // M08: show only the applied subset
+  searchSeq++;
+  const _mb = $('moreBtn'); if(_mb) _mb.disabled = true;
   syncHash(); scheduleSearch();
 });
 $('emptyDym').addEventListener('click', e => {
@@ -2794,6 +2800,8 @@ function tasteInsightsBody(){
     let h = '';
     if(failed === 4){ $('tasteBody').innerHTML = '<div style="color:var(--muted)">Insights could not be computed — the shelf requests failed. Reopen Insights to retry.</div>'; return; }
     if(failed) h += '<div style="color:var(--muted);font-size:12.5px">Some insights failed to load.</div>';
+    const _tr = [gaps, disc, layer, dna].filter(x => x && x.truncated && x.requested);
+    if(_tr.length) h += '<div style="color:var(--muted);font-size:12.5px">Insights computed over the first 200 of ' + Math.max.apply(null, _tr.map(x => x.requested)) + ' owned — the shelf cap.</div>';
     if(dna && dna.top_accords && dna.top_accords.length) h += '<h3 style="margin:8px 0 4px">Your scent DNA</h3><div style="font-size:12.5px">Top accords: ' + esc(dna.top_accords.slice(0, 6).map(a => a.accord).join(', ')) + '</div>';
     if(gaps){
       const miss = (gaps.checklist || []).filter(x => !x.have).map(x => x.note);
@@ -2819,8 +2827,8 @@ function bindLayerButton(p){
     fetch('/api/shelf_layer?ids=' + owned.concat(p.id).join(',') + '&anchor=' + p.id).then(r => r.ok ? r.json() : null).then(d => {
       if(!d){ box.innerHTML = '<span style="color:var(--muted)">Could not load layering (request failed).</span>'; return; }
       const pairs = (d.pairs || []).filter(pr => pr.a.id === p.id || pr.b.id === p.id);
-      if(!pairs.length){ box.innerHTML = '<span style="color:var(--muted)">No complementary pairs with your shelf yet.</span>'; return; }
-      box.innerHTML = pairs.slice(0, 4).map(pr => {
+      if(!pairs.length){ box.innerHTML = '<span style="color:var(--muted)">No complementary pairs with your shelf yet.</span>' + (d.truncated && d.requested ? ' <span style="color:var(--muted)">(searched the first 200 of ' + d.requested + ' owned)</span>' : ''); return; }
+      box.innerHTML = (d.truncated && d.requested ? '<div style="color:var(--muted);font-size:12.5px">searched the first 200 of ' + d.requested + ' owned</div>' : '') + pairs.slice(0, 4).map(pr => {
         const other = pr.a.id === p.id ? pr.b : pr.a;
         return '<div style="padding:3px 0"><b>' + esc(other.brand + ' — ' + other.name) + '</b> <span style="color:var(--muted)">score ' + pr.score + (pr.hint ? ' · ' + esc(pr.hint) : '') + '</span></div>';
       }).join('');
@@ -2847,10 +2855,10 @@ function openDupe(){
     _dupeGen++;   // typing retires any in-flight dupe result
     const q = e.target.value.trim();
     if(q.length < 2){ sugGen++; $('dupeBody').innerHTML = '<div style="color:var(--muted)">Type at least 2 characters.</div>'; return; }
-    const mySug = ++sugGen;
+    const mySug = ++sugGen, myGen = _dupeGen;
     deb = setTimeout(() => {
       fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8').then(r => r.ok ? r.json() : null).then(d => {
-        if(mySug !== sugGen) return;
+        if(mySug !== sugGen || myGen !== _dupeGen) return;   // closed, reopened or a pick won the race
         const rows = (d && d.rows) || [];
         $('dupeBody').innerHTML = rows.length ? rows.map(r => '<div class="wRow" data-id="' + r.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(r.brand) + '</div><div class="cname">' + esc(r.name) + (r.year ? ' · ' + r.year : '') + '</div></div><div class="wMeta">★ ' + (r.rating != null ? (+r.rating).toFixed(2) : '—') + '</div></div>').join('') : '<div style="color:var(--muted)">No matches.</div>';
         $('dupeBody').querySelectorAll('.wRow').forEach(row => { row.addEventListener('click', () => dupeShow(+row.dataset.id)); row.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); dupeShow(+row.dataset.id); } }); });

@@ -388,25 +388,31 @@ function pgProfileMerge(key, incoming){
   // each list instead of dropping the whole taste profile on import
   if(key === 'pgTaste'){
     if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
-    var curT = pgProfileRead('pgTaste');
-    if(!curT || typeof curT !== 'object' || Array.isArray(curT)) curT = {};
-    ['like', 'dislike', 'owned'].forEach(function(k){
-      // preserve insertion order (local first) — Object.keys sorts numerically
-      var union = {}, order = [];
-      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){
-        id = +id; if(!id || union[id]) return; union[id] = 1; order.push(id);
+    // snapshot the local store ONCE — a second read after normalizing an
+    // absent store returned null and threw on .like, aborting the import
+    var orig = pgProfileRead('pgTaste');
+    if(!orig || typeof orig !== 'object' || Array.isArray(orig)) orig = {};
+    var inLike = {}, inDis = {}, localLike = {}, localDis = {};
+    (incoming.like || []).forEach(function(id){ inLike[+id] = 1; });
+    (incoming.dislike || []).forEach(function(id){ inDis[+id] = 1; });
+    (orig.like || []).forEach(function(id){ localLike[+id] = 1; });
+    (orig.dislike || []).forEach(function(id){ localDis[+id] = 1; });
+    function unionIds(a, b){
+      var seen = {}, out = [];
+      (a || []).concat(b || []).forEach(function(id){
+        id = +id; if(!id || seen[id]) return; seen[id] = 1; out.push(id);
       });
-      curT[k] = order;
-    });
-    // Love and Skip are exclusive — LOCAL feedback wins a conflict: drop
-    // incoming Loves that are locally Skipped and incoming Skips that are
-    // locally Loved BEFORE unioning (unioning first let imported Love beat
-    // a local Skip)
-    var localLike = {}, localDis = {};
-    (pgProfileRead('pgTaste').like || []).forEach(function(id){ localLike[id] = 1; });
-    (pgProfileRead('pgTaste').dislike || []).forEach(function(id){ localDis[id] = 1; });
-    curT.like = (curT.like || []).filter(function(id){ return !localDis[id]; });
-    curT.dislike = (curT.dislike || []).filter(function(id){ return !localLike[id]; });
+      return out;
+    }
+    // Love and Skip are exclusive: local feedback wins; an incoming id in
+    // both lists resolves to Love (deterministic tie rule)
+    var curT = {
+      like: unionIds(orig.like, incoming.like).filter(function(id){ return !localDis[id]; }),
+      dislike: unionIds(orig.dislike, incoming.dislike).filter(function(id){
+        return !localLike[id] && !(inLike[id] && !localDis[id]);
+      }),
+      owned: unionIds(orig.owned, incoming.owned)
+    };
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
     return true;
   }
@@ -420,7 +426,8 @@ function pgProfileMerge(key, incoming){
     try{ localStorage.setItem('pgNoteGame', JSON.stringify(curG)); }catch(e){ return false; }
     return true;
   }
-  var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
+  var cap = ({'pgQueryHistory': 20, 'pgSavedSearches': 30, 'pgSavedViews': 30,
+              'pgCompareViews': 12})[key] || 5000;
   if(!Array.isArray(incoming)) return false;
   var cur = pgProfileRead(key);
   if(!Array.isArray(cur)){
@@ -441,7 +448,7 @@ function pgProfileImport(obj){
   var n = 0;
   Object.keys(obj.data).forEach(function(k){
     if(PG_PROFILE_KEYS.indexOf(k) < 0) return;
-    if(pgProfileMerge(k, obj.data[k])) n++;
+    try{ if(pgProfileMerge(k, obj.data[k])) n++; }catch(e){ /* keep merging the rest */ }
   });
   return n;
 }

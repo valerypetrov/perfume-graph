@@ -183,7 +183,9 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     if(seeds.length) p.set('ids', seeds.map(function(s){ return s.id; }).join(','));
     if($('giftGender').value) p.set('gender', $('giftGender').value);
     if($('giftBudget').value) p.set('budget', $('giftBudget').value);
-    history.replaceState(null, '', p.toString() ? '#/?' + p.toString() : location.pathname + location.search);
+    var h = p.toString() ? '#/?' + p.toString() : location.pathname + location.search;
+    lastGiftHash = h; giftHashSeq++;
+    history.replaceState(null, '', h);
     $('giftCard').style.display = 'block';
     $('giftBody').innerHTML = '<span style="color:var(--muted)">loading…</span>';
     $('giftGo').disabled = true;   // U68: no double submits while loading
@@ -238,6 +240,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
   function restoreGiftHash(){
     var raw = location.hash || '';
     if(raw === lastGiftHash) return;
+    giftSeq++;
     var q = new URLSearchParams(raw.replace(/^#\/?/, ''));
     if(!q.has('ids') && !q.has('gender') && !q.has('budget')) return;
     lastGiftHash = raw;
