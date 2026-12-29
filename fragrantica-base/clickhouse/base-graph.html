@@ -670,25 +670,31 @@ function pgProfileMerge(key, incoming){
   // each list instead of dropping the whole taste profile on import
   if(key === 'pgTaste'){
     if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
-    var curT = pgProfileRead('pgTaste');
-    if(!curT || typeof curT !== 'object' || Array.isArray(curT)) curT = {};
-    ['like', 'dislike', 'owned'].forEach(function(k){
-      // preserve insertion order (local first) — Object.keys sorts numerically
-      var union = {}, order = [];
-      (curT[k] || []).concat(incoming[k] || []).forEach(function(id){
-        id = +id; if(!id || union[id]) return; union[id] = 1; order.push(id);
+    // snapshot the local store ONCE — a second read after normalizing an
+    // absent store returned null and threw on .like, aborting the import
+    var orig = pgProfileRead('pgTaste');
+    if(!orig || typeof orig !== 'object' || Array.isArray(orig)) orig = {};
+    var inLike = {}, inDis = {}, localLike = {}, localDis = {};
+    (incoming.like || []).forEach(function(id){ inLike[+id] = 1; });
+    (incoming.dislike || []).forEach(function(id){ inDis[+id] = 1; });
+    (orig.like || []).forEach(function(id){ localLike[+id] = 1; });
+    (orig.dislike || []).forEach(function(id){ localDis[+id] = 1; });
+    function unionIds(a, b){
+      var seen = {}, out = [];
+      (a || []).concat(b || []).forEach(function(id){
+        id = +id; if(!id || seen[id]) return; seen[id] = 1; out.push(id);
       });
-      curT[k] = order;
-    });
-    // Love and Skip are exclusive — LOCAL feedback wins a conflict: drop
-    // incoming Loves that are locally Skipped and incoming Skips that are
-    // locally Loved BEFORE unioning (unioning first let imported Love beat
-    // a local Skip)
-    var localLike = {}, localDis = {};
-    (pgProfileRead('pgTaste').like || []).forEach(function(id){ localLike[id] = 1; });
-    (pgProfileRead('pgTaste').dislike || []).forEach(function(id){ localDis[id] = 1; });
-    curT.like = (curT.like || []).filter(function(id){ return !localDis[id]; });
-    curT.dislike = (curT.dislike || []).filter(function(id){ return !localLike[id]; });
+      return out;
+    }
+    // Love and Skip are exclusive: local feedback wins; an incoming id in
+    // both lists resolves to Love (deterministic tie rule)
+    var curT = {
+      like: unionIds(orig.like, incoming.like).filter(function(id){ return !localDis[id]; }),
+      dislike: unionIds(orig.dislike, incoming.dislike).filter(function(id){
+        return !localLike[id] && !(inLike[id] && !localDis[id]);
+      }),
+      owned: unionIds(orig.owned, incoming.owned)
+    };
     try{ localStorage.setItem('pgTaste', JSON.stringify(curT)); }catch(e){ return false; }
     return true;
   }
@@ -702,7 +708,8 @@ function pgProfileMerge(key, incoming){
     try{ localStorage.setItem('pgNoteGame', JSON.stringify(curG)); }catch(e){ return false; }
     return true;
   }
-  var cap = key === 'pgQueryHistory' ? 20 : (key === 'pgSavedSearches' ? 30 : 5000);
+  var cap = ({'pgQueryHistory': 20, 'pgSavedSearches': 30, 'pgSavedViews': 30,
+              'pgCompareViews': 12})[key] || 5000;
   if(!Array.isArray(incoming)) return false;
   var cur = pgProfileRead(key);
   if(!Array.isArray(cur)){
@@ -723,7 +730,7 @@ function pgProfileImport(obj){
   var n = 0;
   Object.keys(obj.data).forEach(function(k){
     if(PG_PROFILE_KEYS.indexOf(k) < 0) return;
-    if(pgProfileMerge(k, obj.data[k])) n++;
+    try{ if(pgProfileMerge(k, obj.data[k])) n++; }catch(e){ /* keep merging the rest */ }
   });
   return n;
 }
@@ -1675,7 +1682,7 @@ function draw(){
     if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
     let na = focus ? (neigh.has(n.id)?1:0.18) : 1;
     if(state.pathHl) na = state.pathHl.nodeIds.has(n.id) ? 1 : 0.10;
-    else if(state.hoodHl) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
+    else if(state.hoodHl && nodeById[state.hoodHl.center]) na = n.id===state.hoodHl.center || state.hoodHl.hop1.has(n.id) ? 1 : state.hoodHl.hop2.has(n.id) ? 0.5 : 0.07;
     // review: isolation dims instead of hiding — 0.08 keeps the whole graph's
     // shape visible; connected nodes stay at full alpha
     if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) na = 0.08;
@@ -2047,7 +2054,9 @@ function buildCloudClustersComp(){
   NODE_CLUST = new Int32Array(n).fill(-1);
   for(const c of list){ for(const i of c.members) NODE_CLUST[i] = c.idx; }
 }
+let _cloudLaidOutMode = null;
 function computeCloudLayout(){
+  _cloudLaidOutMode = cloudLayoutMode;
   const n = CLOUD.n;
   CX = new Float32Array(n); CY = new Float32Array(n);
   if(cloudLayoutMode === 'comp' && CLOUD.cx && CLOUD.cx.length === n){
@@ -2412,6 +2421,11 @@ function focusLocal(p){
 function selectCloudPoint(i){
   cloudSelected = i;
   const cid = CLOUD.ids[i];
+  if(cid !== state.selected && state.hoodHl){   // a new selection owns no old neighbourhood
+    state.hoodHl = null; hoodHops = 0; lensOn = false; lensData = null;
+    const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops';
+    updateLensVis();
+  }
   // same trail bookkeeping as selectPerfume — Cloud picks used to skip it
   if(cid !== state.selected){
     const ti = state.trail.indexOf(cid);
@@ -2745,6 +2759,7 @@ document.getElementById('zPng').onclick = () => {
 // export scope follows the active view: Cloud exports the filter-matched
 // cloud points (not the 4500-record force pack); Graph includes satellites
 function exportPerfumes(){
+  if(state.view === 'cloud' && cloudStatus !== 'ready') return null;
   if(state.view === 'cloud' && CLOUD && cloudStatus === 'ready'){
     const out = [];
     for(let i = 0; i < CLOUD.n; i++){
@@ -2770,12 +2785,14 @@ function exportPerfumes(){
 }
 document.getElementById('zCsv').onclick = () => {
   const vis = exportPerfumes();
+  if(vis == null){ document.getElementById('stats').textContent = 'point cloud not ready — export is unavailable until it loads'; return; }
   const lines = [EXP_COLS.map(c => c[0]).join(',')];
   vis.forEach(p => lines.push(EXP_COLS.map(c => expCell(c[1](p))).join(',')));
   expDownload('perfume-graph.csv', lines.join('\n'), 'text/csv;charset=utf-8');
 };
 document.getElementById('zJson').onclick = () => {
   const vis = exportPerfumes();
+  if(vis == null){ document.getElementById('stats').textContent = 'point cloud not ready — export is unavailable until it loads'; return; }
   const out = vis.map(p => {
     const o = {};
     EXP_COLS.forEach(c => { o[c[0]] = c[1](p); });
@@ -2853,6 +2870,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   if(_sg && _sg.style.display === 'block' && e.target.getAttribute('aria-activedescendant')) return;
   clearTimeout(qDebounce); state.q = e.target.value.trim().toLowerCase();   // flush pending debounce
   if(state.view === 'cloud'){
+  applyFilters();   // flush through the same filter function first — Enter must not skip the counts/redraw
   if(cloudStatus !== 'ready' || !state.q) return;
   const q = state.q.toLowerCase();
   // review-7: token AND — a contiguous substring missed "lattafa khamrah"
@@ -3211,7 +3229,8 @@ function setHoodHL(){
     if(pb) pb.style.display = 'none';
   }
   hoodHops = (hoodHops + 1) % 3;             // off -> 1 hop -> 2 hops -> off
-  state.hoodHl = hoodHops ? computeHoodHL(id, hoodHops) : null;
+  state.hoodHl = (hoodHops && nodeById[id]) ? computeHoodHL(id, hoodHops) : null;
+  if(hoodHops && !nodeById[id]) hoodHops = 0;   // undrawn centre: no neighbourhood
   if(!state.hoodHl){ lensOn = false; lensData = null; }   // review-3 feature 6: lens dies with the highlight
   // review-5: the lens follows the hop depth — rebuild it when hops change
   else if(lensOn){
@@ -3294,7 +3313,7 @@ function setPathHL(d){
       if(nn){ ax += (typeof nn.rx === 'number' ? nn.rx : nn.x); ay += (typeof nn.ry === 'number' ? nn.ry : nn.y); cn++; }
     }
     if(!cn){ for(const m of nodes){ if(!m.sat){ ax = m.x; ay = m.y; cn = 1; break; } } }
-    const sn = {id:nd.id, p:{id:nd.id, brand:nd.brand, name:nd.name, year:nd.year, votes:0, dir:0},
+    const sn = {id:nd.id, p:{id:nd.id, brand:nd.brand, name:nd.name, year:nd.year, votes:0, dir:0, stub:1},
       r:7, dir:0, x:(cn ? ax/cn : 0) + (Math.random()-0.5)*30, y:(cn ? ay/cn : 0) + (Math.random()-0.5)*30,
       vx:0, vy:0, ph:Math.random()*Math.PI*2, deg:0, sat:true};
     nodes.push(sn); nodeById[nd.id] = sn; nodeIds.add(nd.id); satIds.push(nd.id);
@@ -3502,6 +3521,7 @@ function ensureById(id, cb, failCb){
                       votes: (q.have == null && q.had == null && q.want == null) ? null
                              : (q.have || 0) + (q.had || 0) + (q.want || 0),
                       url: q.url || '', descr: q.description || ''};
+        if(nodeById[q.id] && nodeById[q.id].p) nodeById[q.id].p = byId[q.id];
         waits.forEach(function(w){ if(w.cb) w.cb(); });
       } else {
         waits.forEach(function(w){ if(w.failCb) w.failCb(); });
@@ -3955,12 +3975,15 @@ function fetchPath(a, b){
           '<p style="color:var(--muted);font-size:13px">Not linked within ' + d.depth +
           ' hops — explored ' + (d.reached || 0).toLocaleString('en-US') + ' perfumes.' +
           ((ro && ro.checked) ? ' Try with co-likes bridges included.' : '') + '</p>';
+        // the old route no longer matches the requested options — drop it
+        if(state.pathHl) clearHL();
         // re-run from the path bar: the dialog is hidden — show the result
-        // in the bar itself, keeping the previous route visible
+        // in the bar itself
         const _pb = document.getElementById('pathBar');
-        if(_pb && _pb.style.display !== 'none' && document.getElementById('pathOv').style.display !== 'block'){
+        if(_pb && document.getElementById('pathOv').style.display !== 'block'){
           _pb.innerHTML = 'No ' + ((ro && ro.checked) ? 'smells-like' : 'any') + ' connection found for this pair.' +
             ' <button id="pathBarClose" style="margin-left:8px">✕</button>';
+          _pb.style.display = '';
           document.getElementById('pathBarClose').onclick = () => clearHL();
         }
         return;
@@ -3968,14 +3991,23 @@ function fetchPath(a, b){
       // review #7: the canvas is the star now — highlight each hop, fit the
       // view to the chain, and keep a slim clickable bar instead of a list
       if(ov) ov.style.display = 'none';
+      if(state.view !== 'graph' || _graphDirty) setView('graph');
       setPathHL(d);
       renderPathBar(d);
     })
     .catch(e => {
       if(myPath !== pathSeq) return;
+      if(state.pathHl) clearHL();
       const pb2 = document.getElementById('pathBody');
       if(pb2) pb2.innerHTML =
         '<p style="color:#c0564a;font-size:13px">' + cEsc(String(e.message || e)) + '</p>';
+      const _pb = document.getElementById('pathBar');
+      if(_pb && document.getElementById('pathOv').style.display !== 'block'){
+        _pb.innerHTML = '<span style="color:#c0564a">Path request failed: ' + cEsc(String(e.message || e)) +
+          '</span> <button id="pathBarClose" style="margin-left:8px">✕</button>';
+        _pb.style.display = '';
+        document.getElementById('pathBarClose').onclick = () => clearHL();
+      }
     });
 }
 function openGraphPath(){
@@ -4443,6 +4475,7 @@ function applyNoteFilter(){
   }).catch(() => {
     if(myGen !== _noteGen) return;
     state.noteMask = null; state.noteCount = 0; state.dyn = null; state.noteLoading = false; state.noteError = true;
+    state.noteQ = ''; state.noteSel = []; paintNoteSel();   // applied filter cleared; the input text stays for Retry
     updateNoteStatus(); applyFilters();
     _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
   });
@@ -4596,11 +4629,11 @@ async function expandNode(id, btn){
                   [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
                    [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
                 edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0, e.kind || 'reminds']),
-                total: eg.nodes.length - 1 };
+                total: eg.nodes.length - 1, _ego: true };
         }
       }catch(e2){}
       if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; btn.disabled = false; return; }
-      cx = { x: (W/2 - transform.x)/transform.k, y: (H/2 - transform.y)/transform.k };   // anchor seats at the camera centre
+      cx = { x: (panelOffX() - transform.x)/transform.k, y: -transform.y/transform.k };   // anchor seats at the visible camera centre
     }
     if(!d.nodes || !d.nodes.length){
       /* no community edges: build the neighbourhood from ClickHouse
@@ -4612,9 +4645,12 @@ async function expandNode(id, btn){
                   [n.id, n.brand, n.name, n.year || null, null, n.dir || null, n.family || null,
                    [], [], [], [], [], [], n.rating != null ? n.rating : null, 0, 0, 0, 0, 0]),
                 edges: (eg.edges || []).filter(e => e.hop === 1).map(e => [e.a, e.b, e.up || 0, e.down || 0, e.kind || 'reminds']),
-                total: eg.nodes.length - 1 };
+                total: eg.nodes.length - 1, _ego: true };
         }
       }catch(e2){}
+      // M21: a filter rebuild during the ego fetch must not let the old
+      // neighbourhood land in the replacement graph
+      if(nodes !== _nodesAtStart){ btn.disabled = false; return; }
       if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; btn.disabled = false; return; }
     }
     const ekey = e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a;
@@ -4630,9 +4666,11 @@ async function expandNode(id, btn){
     d.nodes.forEach((n, k) => {
       const pid = n[0];
       if(!byId[pid]){
-        // only the ego fallback pads notes/votes — a full /api/neighbors row
-        // is a real record and must not be re-fetched on select
-        const _isStub = !(n[8] || n[9] || n[10]);
+        // ego rows are synthetic (empty tiers, zeroed votes) — always
+        // hydrate; a full /api/neighbors row is complete when ANY tier
+        // carries a note (empty arrays are truthy, so test length)
+        const _isStub = d._ego ? 1 : !((n[8] && n[8].length) || (n[9] && n[9].length)
+          || (n[10] && n[10].length) || (n[11] && n[11].length));
         byId[pid] = {id:n[0], brand:n[1], name:n[2], year:n[3]||null, gender:n[4], dir:n[5], family:n[6],
           perfumers:n[7], top:n[8], mid:n[9], base:n[10], flat:n[11], acc:n[12],
           rating:n[13], rvotes:n[14], have:n[15], had:n[16], want:n[17], votes:n[18], descr:n[19],
@@ -4727,7 +4765,9 @@ function renderNoteChips(list){
       // multi-select: toggle this note in the selection, AND-ed (intersected) across chips
       const sel = state.noteSel;
       const i = sel.findIndex(n => n.toLowerCase() === it.note.toLowerCase());
-      if(i >= 0) sel.splice(i, 1); else sel.push(it.note);
+      if(i >= 0) sel.splice(i, 1);
+      else if(sel.length < 8) sel.push(it.note);
+      else { document.getElementById('noteStatus').style.display = ''; document.getElementById('noteStatus').textContent = 'note filter holds at most 8 notes'; return; }
       document.getElementById('noteQ').value = sel.join(', ');
       paintNoteSel();
       applyNoteFilter();
@@ -4851,7 +4891,7 @@ function openFamily(name){
   // one dynamic source at a time: the family view replaces an active note filter
   if(state.noteQ || state.noteSel.length){
     document.getElementById('noteQ').value = '';
-    state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false;
+    state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.noteError = false;
     paintNoteSel();   // Claude review P2 #14: chips stayed lit; a click on a lit chip re-applied the note filter and left the family view
   }
   state.familyQ = name; state.familyLoading = true;
@@ -4978,7 +5018,7 @@ function applyFilters(){
   pokeDrift();
   // a filter rebuild drops path waypoints — clear the drawn path rather
   // than leave a chain with gaps under a stale bar
-  if(state.pathHl){ state.pathHl = null; const _pb = document.getElementById('pathBar'); if(_pb) _pb.style.display = 'none'; }
+  if(state.pathHl){ pathSeq++; state.pathHl = null; const _pb = document.getElementById('pathBar'); if(_pb) _pb.style.display = 'none'; }
   if(state.view === 'cloud'){
     _graphDirty = true;   // P1#1: cloud never builds the force graph — mark it stale so Graph rebuilds on entry
     if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
@@ -5042,7 +5082,7 @@ document.getElementById('resetAll').onclick = () => {
   state.compare = []; renderCmpTray(); closeCompare();
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
-  state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null;
+  state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null; state.noteError = false;
   _pendingCam = null;   // cycle-3 P2-8: Reset all discards a pending saved-view camera too
   state.trail = [];   // review-3 feature 6: Reset all clears the visited trail too
   // review-7: Reset all also restores the colour mode and the graph space
@@ -5268,21 +5308,24 @@ function readGraphHash(){
   const p = new URLSearchParams(m[1]);
   const get = k => (p.get(k) || '').trim();
   _applying = true;
+  clearTimeout(qDebounce); clearTimeout(noteDebounce);
   try{
     // an absent param means "default": reset everything first so Back/Forward
     // to a sparser hash really clears state instead of overlaying it
     _noteGen++;   // a navigation retires any in-flight note request
     state.q = ''; state.selected = null; state.compare = []; state.bridges = false;
+    cloudSelected = null; cloudHover = null;
     state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0;
-    state.noteLoading = false; state.dyn = null; state.trail = [];
+    state.noteLoading = false; state.dyn = null; state.noteError = false; state.trail = [];
     state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
     state.sortKey = 'votes'; state.sortDir = -1;   // U22: sparse hashes must reset sort too
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
+    cloudLayoutMode = 'dg';   // absent cl = default layout, not the warm tab's last one
     lensOn = false; lensData = null; _hashLens = 0;
     // paths are not in the hash — a navigation must not resurrect one (024)
-    if(state.pathHl){ state.pathHl = null; const pb = document.getElementById('pathBar'); if(pb) pb.style.display = 'none'; }
+    if(state.pathHl){ pathSeq++; state.pathHl = null; const pb = document.getElementById('pathBar'); if(pb) pb.style.display = 'none'; }
     const qi0 = document.getElementById('q'); if(qi0) qi0.value = '';
     const mi0 = document.getElementById('minV'); if(mi0) mi0.value = 2;
     const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
@@ -5311,7 +5354,8 @@ function readGraphHash(){
       const cm = document.getElementById('colorMode'); if(cm) cm.value = state.colorMode;
     }
     if(p.has('view') && ['graph','cloud','table'].indexOf(get('view')) >= 0) state.view = get('view');
-    if(p.has('cl') && ['dg','comp'].indexOf(get('cl')) >= 0){ cloudLayoutMode = get('cl'); const _cls = document.getElementById('cloudLayoutSel'); if(_cls) _cls.value = cloudLayoutMode; }
+    if(p.has('cl') && ['dg','comp'].indexOf(get('cl')) >= 0) cloudLayoutMode = get('cl');
+    { const _cls = document.getElementById('cloudLayoutSel'); if(_cls) _cls.value = cloudLayoutMode; }
     if(p.has('sel')){ const s = parseInt(get('sel'), 10); if(s > 0) state.selected = s; }
     if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
     if(p.has('sp') && SPACES.some(x => x[0] === get('sp'))) state.space = get('sp');
@@ -5320,18 +5364,21 @@ function readGraphHash(){
     if(p.has('trail')) state.trail = get('trail').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 10);
     if(p.has('bridges')) state.bridges = get('bridges') === '1';
     if(p.has('nq')){
-      state.noteQ = get('nq').slice(0, 80);
+      state.noteQ = get('nq').slice(0, 200);   // same cap applyNoteFilter applies to the input
       const nq = document.getElementById('noteQ'); if(nq) nq.value = state.noteQ;
     }
     /* review-3: ns= repeats per note (names may contain commas); old links
        used one comma-joined param — split those too for backward compat */
-    if(p.has('ns')) state.noteSel = p.getAll('ns').map(x => x.trim()).filter(Boolean).slice(0, 40);   // repeated ns= params — commas inside a name are part of it
+    if(p.has('ns')) state.noteSel = p.getAll('ns').map(x => x.trim()).filter(Boolean).slice(0, 8);   // repeated ns= params — commas inside a name are part of it
     if(p.has('fam')) state.familyQ = get('fam').slice(0, 80);
   } finally { _applying = false; }
   return true;
 }
 function applyGraphHashToUI(){
   setView(state.view);
+  if(state.view === 'cloud' && cloudStatus === 'ready' && _cloudLaidOutMode !== cloudLayoutMode){
+    computeCloudLayout(); drawCloud(); fitCloud();
+  }
   renderCmpTray();
   const bb = document.getElementById('bridgeBtn');
   if(bb){
@@ -5362,7 +5409,7 @@ function applyGraphHashToUI(){
   // review-4: a trail-only shared link (no sel=) keeps its crumbs — the bar
   // renders and clicking a crumb selects it; the old else-clause silently
   // dropped them (state.trail = [] whenever selected was null)
-  if(_hashHops && state.selected != null){        // restore the 1–2-hop mode from the link
+  if(_hashHops && state.selected != null && nodeById[state.selected]){   // restore the 1–2-hop mode from the link
     hoodHops = _hashHops;
     state.hoodHl = computeHoodHL(state.selected, hoodHops);
     const hb = document.getElementById('detHops');
