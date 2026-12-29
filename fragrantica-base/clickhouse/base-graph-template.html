@@ -2915,6 +2915,8 @@ function selectPerfume(id){
   if(!p || (byId[id] && byId[id].stub)){
     /* (Claude review P2 #10 moved the cloud handling above — in cloud view an
        id reaching here is one the cloud does not know) */
+    document.getElementById('detBrand').textContent = '';   // no stale brand under a Loading header
+    document.getElementById('detBadges').innerHTML = '';
     document.getElementById('detName').textContent = 'Loading…';   // U18: show a loading state immediately
     document.getElementById('detBody').innerHTML = '<p style="color:var(--muted);font-size:13px">Loading…</p>';
     document.getElementById('details').classList.add('open');

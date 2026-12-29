@@ -2741,6 +2741,7 @@ function openTaste(tab){
     '<div id="tasteBody"><div style="color:var(--muted)">loading…</div></div>';
   $('tasteBox').querySelectorAll('[data-taste-tab]').forEach(b => b.addEventListener('click', () => openTaste(b.dataset.tasteTab)));
   $('tasteBox').querySelector('.wClose').addEventListener('click', closeTaste);
+  focusEl($('tasteBox').querySelector('.wClose'));
   if(tab === 'insights') tasteInsightsBody(); else tasteListBody(tab);
 }
 function closeTaste(){ const ov = $('tasteOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
@@ -2759,6 +2760,7 @@ function tasteListBody(kind){
     }).join('') + '<button id="tasteClear" style="margin-top:10px">Clear ' + kind + ' list</button>';
     $('tasteBody').querySelectorAll('.wRow').forEach(row => {
       row.addEventListener('click', e => { if(e.target.closest('[data-remove]')) return; closeTaste(); openDetail(+row.dataset.id); });
+      row.addEventListener('keydown', e => { if((e.key === 'Enter' || e.key === ' ') && !e.target.closest('[data-remove]')){ e.preventDefault(); closeTaste(); openDetail(+row.dataset.id); } });
     });
     $('tasteBody').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { tasteToggle(kind, +b.dataset.remove); tasteListBody(kind); }));
     const cl = $('tasteClear'); if(cl) cl.onclick = () => { const tt = tasteGet(); tt[kind] = []; tasteSave(tt); tasteListBody(kind); };
@@ -2839,7 +2841,7 @@ function openDupe(){
         if(mySug !== sugGen) return;
         const rows = (d && d.rows) || [];
         $('dupeBody').innerHTML = rows.length ? rows.map(r => '<div class="wRow" data-id="' + r.id + '" tabindex="0" role="button"><div class="wInfo"><div class="cbrand">' + esc(r.brand) + '</div><div class="cname">' + esc(r.name) + (r.year ? ' · ' + r.year : '') + '</div></div><div class="wMeta">★ ' + (r.rating != null ? (+r.rating).toFixed(2) : '—') + '</div></div>').join('') : '<div style="color:var(--muted)">No matches.</div>';
-        $('dupeBody').querySelectorAll('.wRow').forEach(row => row.addEventListener('click', () => dupeShow(+row.dataset.id)));
+        $('dupeBody').querySelectorAll('.wRow').forEach(row => { row.addEventListener('click', () => dupeShow(+row.dataset.id)); row.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); dupeShow(+row.dataset.id); } }); });
       }).catch(() => {});
     }, 300);
   });
@@ -2966,14 +2968,17 @@ function wearBindRows(){
    heading and its picks rendered) */
 var _wearReq = 0, _wearCtl = null, _wearTemp = null, _wearOwnedOnly = false;
 function wearWeatherPick(){
+  const myReq = ++_wearReq;   // a weather result must not overwrite a tab switch
+  const fail = () => { if(myReq === _wearReq) wearTodayBody(); };
   const go = (lat, lon) => {
     fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,weather_code').then(r => r.ok ? r.json() : null).then(d => {
+      if(myReq !== _wearReq) return;
       const t = d && d.current && d.current.temperature_2m;
-      if(t == null){ $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Weather lookup failed — use the temp slider instead.</div>'; return; }
+      if(t == null){ fail(); return; }
       _wearTemp = Math.round(t);
       _wearOwnedOnly = (tasteGet().owned || []).length > 0;
       wearTodayBody();
-    }).catch(() => { $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Weather lookup failed — use the temp slider instead.</div>'; });
+    }).catch(fail);
   };
   if(navigator.geolocation){
     navigator.geolocation.getCurrentPosition(pos => go(pos.coords.latitude, pos.coords.longitude), () => {

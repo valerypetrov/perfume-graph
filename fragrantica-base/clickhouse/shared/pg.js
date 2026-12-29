@@ -458,7 +458,13 @@ function pgProfileImport(obj){
     var c = pgProfileCollect();
     var counts = PG_PROFILE_KEYS.map(function(k){
       var v = c.data[k];
-      return Array.isArray(v) && v.length ? k.replace(/^pg/, '') + ': ' + v.length : null;
+      if(Array.isArray(v) && v.length) return k.replace(/^pg/, '') + ': ' + v.length;
+      if(k === 'pgTaste' && v && typeof v === 'object'){
+        var n = (v.like || []).length + (v.dislike || []).length + (v.owned || []).length;
+        if(n) return 'Taste: ' + n;
+      }
+      if(k === 'pgNoteGame' && v && typeof v === 'object' && (v.best || v.streak)) return 'NoteGame: best ' + (v.best || 0);
+      return null;
     }).filter(Boolean).join(' · ') || 'nothing saved in this browser yet';
     ov.innerHTML = '<div class="pgprof-card">' +
       '<div class="pgh"><b>Profile</b> <span class="pgmut">— stored in this browser only</span></div>' +
