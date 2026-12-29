@@ -1572,7 +1572,10 @@ function pickCloud(mx, my){
 // Click a cluster blob -> ease the camera so its whole member cloud fills the view.
 function focusCluster(ci){
   const c = CLUSTERS && CLUSTERS[ci]; if(!c) return;
-  if(state.noteMask && c.fcount && c.fcount < c.count){ fitMaskedMembers(c); return; }
+  // fit the VISIBLE members whenever any filter hides part of the cluster
+  // (note mask, gender, direction…) — the decorative radius can frame
+  // empty space for the unclassified bucket
+  if(c.fcount && c.fcount < c.count){ fitMaskedMembers(c); return; }
   // review-3 ff10: floor the zoom at the expand threshold (like
   // fitMaskedMembers) — big clusters used to fit below C_EXPAND_K and never
   // reconstructed into nodes, so the click looked dead

@@ -2019,15 +2019,17 @@ def _did_you_mean(q):
 
 
 def _hidden_count(p, w, gated):
-    """How many matching rows the troll gate hides — disclosed in the UI.
-    Count rows that match the other filters but FAIL the gate (not the
-    whole population — that counts the visible rows as hidden too)."""
+    """How many matching rows the quality gates hide — disclosed in the UI.
+    Count rows matching the other filters but FAILING the troll gate (or
+    the spam-flag gate on rating sort), not the whole population."""
     if not gated:
         return 0
-    w2 = [x for x in w if x != _TROLL_GATE]
+    gates = [g for g in (_TROLL_GATE, _NOT_FLAGGED) if g in w]
+    w2 = [x for x in w if x not in gates]
     try:
-        where = (' WHERE ' + ' AND '.join(w2) + ' AND NOT (' + _TROLL_GATE + ')') if w2 else \
-                (' WHERE NOT (' + _TROLL_GATE + ')')
+        fail = ' OR '.join('NOT (' + g + ')' for g in gates)
+        where = (' WHERE ' + ' AND '.join(w2) + ' AND (' + fail + ')') if w2 else \
+                (' WHERE (' + fail + ')')
         return int(ch(f"SELECT count() AS c FROM fragrances{where}")[0]['c'])
     except Exception:
         return 0
@@ -3433,7 +3435,7 @@ def build_csv(p):
             .replace('ifNull(sillage_avg,0) sil', 'sillage_avg AS sil')
             .replace('ifNull(price_value_avg,0) val', 'price_value_avg AS val'))
     rows = ch(f"SELECT {cols} FROM fragrances{join}{where}"
-              f" ORDER BY {order} LIMIT 10000")
+              f" ORDER BY {order} LIMIT 10001")
     DIR_EN_CSV = {'восточный': 'Oriental', 'цветочный': 'Floral', 'фужерный': 'Fougère',
                   'древесный': 'Woody', 'гурманский': 'Gourmand', 'кожаный': 'Leather',
                   'шипр': 'Chypre', 'свежий': 'Fresh', 'другое': 'Other'}
@@ -5866,6 +5868,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ok = _dig(a) and _dig(b)
                 if not ok:
                     self._send(400, json.dumps({'error': 'bad ids'}))
+                elif (qs.get('kinds') or [''])[0] and not set(k for k in (qs.get('kinds') or [''])[0].split(',') if k) <= {'reminds', 'also_liked'}:
+                    self._send(400, json.dumps({'error': 'bad kinds'}))
                 else:
                     ia, ib = int(a), int(b)
                     if not (0 < ia < 10**7 and 0 < ib < 10**7):
@@ -5907,7 +5911,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad ids'}))
                 else:
                     ia, ib = int(a), int(b)
-                    if not (0 < ia < 10**7 and 0 < ib < 10**7):
+                    if ia == ib:
+                        self._send(400, json.dumps({'error': 'a and b must differ'}))
+                    elif not (0 < ia < 10**7 and 0 < ib < 10**7):
                         self._send(404, json.dumps({'error': 'not found'}))
                     else:
                         # canonical (min,max) key — a↔b requests share the entry;
@@ -5922,7 +5928,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # feature #12: snapshot-history sparklines (search detail, watchlist)
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 raw = (qs.get('ids') or qs.get('id') or [''])[0]
-                ids = sorted({int(v) for v in re.findall(r'\d+', raw)})[:50]
+                ids = sorted({int(v) for v in raw.split(',') if _dig(v.strip())})[:50]
                 if not ids:
                     self._send(400, json.dumps({'error': 'ids required'}))
                 else:
@@ -6059,8 +6065,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # POSTs; shed them past the cap like GETs
         if not _SEM.acquire(timeout=2):
             _metric('503')
+            # close the connection: the unread request body must not be
+            # parsed as the next request on a kept-alive socket
+            self.close_connection = True
             self._send(503, json.dumps({'error': 'server busy, retry shortly'}),
-                       headers={'Retry-After': '2'})
+                       headers={'Retry-After': '2', 'Connection': 'close'})
             return
         try:
             self._route_POST()

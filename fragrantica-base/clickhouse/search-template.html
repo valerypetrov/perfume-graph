@@ -706,12 +706,12 @@ function readSearch(){
 function renderActiveFilters(){
   const box = $('activeFilters'); if(!box) return;
   const entries = [];
-  const arr = (key, label) => F[key].forEach(v => entries.push({label: label + ': ' + v, key, val: v}));
+  const arr = (key, label) => F[key].forEach(v => entries.push({label: label + ': ' + (key === 'dirs' ? (DIR_EN[v] || v) : key === 'genders' ? (GENDER_EN[v] || v) : v), key, val: v}));
   arr('genders', 'Gender'); arr('dirs', 'Direction'); arr('notes', 'Note'); arr('accords', 'Accord');
   arr('brands', 'Brand'); arr('perfumers', 'Perfumer'); arr('xnotes', 'No note'); arr('xaccords', 'No accord');
   arr('xbrand', 'No brand'); arr('xperfumer', 'No perfumer');
   if(F.season) entries.push({label: 'Season: ' + F.season, key: 'season'});
-  if(F.daypart) entries.push({label: 'Daypart: ' + F.daypart, key: 'daypart'});
+  if(F.daypart) entries.push({label: 'Daypart: ' + (F.daypart === 'day' ? 'daytime' : 'night'), key: 'daypart'});
   if(F.conc) entries.push({label: 'Concentration: ' + F.conc, key: 'conc'});
   /* audit7: strip the raw pros:/cons: prefix the state stores — the label is for
      humans; data-af keeps the raw value for removal */
@@ -1334,6 +1334,7 @@ $('q').addEventListener('input', () => {
   F.q = $('q').value.trim();
   searchSeq++;   // editing invalidates the previous generation at once — its
                  // pagination/stats must not land under the new query (030)
+  const _mb = $('moreBtn'); if(_mb) _mb.disabled = true;   // no "Show more" until the new query lands
   /* no explicit sort chosen: relevance ranking while a query is set */
   if(!F.sortUser) F.sort = F.q ? 'best' : 'rating';
   $('sort').value = F.sort;
@@ -2628,7 +2629,7 @@ function loadStats(){
     const rpairs = []; for(let b = 0; b <= 10; b++) rpairs.push([b, rmap[b] || 0]); /* bin 10 = exactly 5.0 */
     _hstData = { total: d.total, ypairs, rpairs };
     hstPaint();
-  }).catch(() => {});
+  }).catch(() => { if(seq === searchSeq){ _hstData = null; hstPaint(); } });   // stale charts must not survive a failed stats load
 }
 
 /* ---------- random + keyboard shortcuts ---------- */
