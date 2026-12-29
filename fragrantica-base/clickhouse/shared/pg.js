@@ -344,7 +344,8 @@ function pgPairToggle(el, a, b){
   var inBar = !!el.closest('#pathBar');
   var prev = inBar ? document.querySelector('.pgpair.pgfloat')
                    : host.parentNode.querySelector(':scope > .pgpair[data-for="' + a + ',' + b + '"]');
-  if(prev){ prev.remove(); return; }
+  if(prev && prev.getAttribute('data-for') === a + ',' + b){ prev.remove(); return; }
+  if(prev) prev.remove();   // a different pair: swap the box, don't just close it
   var box = document.createElement('div');
   box.className = 'pgpair' + (inBar ? ' pgfloat' : '');
   box.setAttribute('data-for', a + ',' + b);

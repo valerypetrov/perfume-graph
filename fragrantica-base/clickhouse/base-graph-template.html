@@ -1710,7 +1710,7 @@ function fitCloud(){
     if(CY[i] < minY) minY = CY[i];
     if(CY[i] > maxY) maxY = CY[i];
   }
-  const k = Math.min(2.5, Math.max(0.02, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible
+  const k = Math.min(2.5, Math.max(0.08, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible; 0.08 matches the zoom floor so zoom-out never zooms in
   // review-4 #graph: set transform AND target — raw transform writes left the
   // camera target stale, so the next drift/animation snapped the view back
   /* audit6 m2: offset for the open details panel (as centerOn does) so the
@@ -3790,7 +3790,7 @@ function flashPlaceholder(inp, msg){
 async function luckyPerfume(){
   const btn = document.getElementById('luckyBtn');
   if(btn.disabled) return;
-  btn.disabled = true; const old = btn.textContent; btn.textContent = '⋯';
+  btn.disabled = true; const oldHtml = btn.innerHTML; btn.innerHTML = '⋯';
   try{
     const d = await jget('/api/random');
     if(d && d.node){
@@ -3802,8 +3802,10 @@ async function luckyPerfume(){
         'outside the current filters — shown as a satellite node');
     }
     else flashPlaceholder(document.getElementById('q'), 'no random perfume found');
-  }catch(err){ /* keep quiet */ }
-  btn.disabled = false; btn.textContent = old;
+  }catch(err){
+    flashPlaceholder(document.getElementById('q'), 'random failed — try again');
+  }
+  btn.disabled = false; btn.innerHTML = oldHtml;
 }
 document.getElementById('luckyBtn').addEventListener('click', luckyPerfume);
 document.getElementById('bridgeBtn').addEventListener('click', () => {
