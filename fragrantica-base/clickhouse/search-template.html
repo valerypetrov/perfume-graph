@@ -2883,14 +2883,18 @@ function openNoteGame(){
   $('gameBox').querySelector('.wClose').addEventListener('click', closeNoteGame);
   noteGameRound();
 }
-function closeNoteGame(){ const ov = $('gameOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
+let _gameRound = 0;
+function closeNoteGame(){ _gameRound++; const ov = $('gameOv'); if(ov) ov.style.display = 'none'; restoreFocus(); }
 function noteGameRound(attempts){
+  const myRound = ++_gameRound;
   $('gameBody').innerHTML = '<div style="color:var(--muted)">picking a perfume…</div>';
   fetch('/api/random').then(r => r.ok ? r.json() : null).then(d => {
+    if(myRound !== _gameRound) return null;
     const id = d && d.node && d.node[0];
     if(!id){ $('gameBody').innerHTML = '<div style="color:var(--muted)">Could not pick a perfume.</div>'; return null; }
     return fetch('/api/perfume?id=' + id).then(r => r.ok ? r.json() : null);
   }).then(d => {
+    if(myRound !== _gameRound) return;
     if(!d || !d.p){ $('gameBody').innerHTML = '<div style="color:var(--muted)">Could not load.</div>'; return; }
     const split = s => Array.isArray(s) ? s.map(x => String(x).trim()).filter(Boolean) : (s || '').split(',').map(x => x.trim()).filter(Boolean);
     const notes = split(d.p.top_notes).concat(split(d.p.middle_notes), split(d.p.base_notes), split(d.p.flat_notes));
@@ -2905,9 +2909,10 @@ function noteGameRound(attempts){
       }).catch(() => []);
     }).catch(() => []);
     Promise.all([pickDistractors(), pickDistractors()]).then(lists => {
+      if(myRound !== _gameRound) return;
       const opts = [correct]; const seen = new Set([correct.toLowerCase()]);
       lists.flat().forEach(n => { if(opts.length < 4 && !seen.has(n.toLowerCase())){ seen.add(n.toLowerCase()); opts.push(n); } });
-      while(opts.length < 4) opts.push('—');
+      if(opts.length < 4){ $('gameBody').innerHTML = '<div style="color:var(--muted)">Not enough distinct notes for a round — next round.</div><button id="gameNext" style="margin-top:10px">Next</button>'; $('gameNext').onclick = () => noteGameRound(); return; }
       opts.sort(() => Math.random() - 0.5);
       let score = {streak: 0, best: 0}; try{ score = JSON.parse(localStorage.getItem('pgNoteGame') || '{"streak":0,"best":0}'); }catch(e){}
       $('gameScore').textContent = 'streak ' + score.streak + ' · best ' + score.best;
@@ -2919,6 +2924,7 @@ function noteGameRound(attempts){
         if(ok) score.streak++; else score.streak = 0;
         score.best = Math.max(score.best, score.streak);
         try{ localStorage.setItem('pgNoteGame', JSON.stringify(score)); }catch(e){}
+        $('gameScore').textContent = 'streak ' + score.streak + ' · best ' + score.best;
         $('gameMsg').innerHTML = (ok ? '✓ Correct — ' + esc(correct) + ' is in it. ' : '✗ It was <b>' + esc(correct) + '</b>. ') + '<button id="gameNext">Next round</button>';
         $('gameBox').querySelectorAll('[data-note]').forEach(x => x.disabled = true);
         $('gameNext').onclick = () => noteGameRound();

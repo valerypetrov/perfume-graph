@@ -1694,7 +1694,7 @@ function selectCloudPoint(i){
   drawCloud();
 }
 function fitCloud(){
-  if(!CLOUD) return;
+  if(!CLOUD || cloudStatus !== 'ready' || CX == null || CY == null) return;   // no positions yet during layout
   let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
   for(let i = 0; i < CLOUD.n; i++){
     if(CX[i] < minX) minX = CX[i];
@@ -4445,6 +4445,7 @@ function graphHashString(){
      links don't split a name into two halves */
   state.noteSel.forEach(n => p.append('ns', n));
   if(state.familyQ) p.set('fam', state.familyQ);
+  if(state.view === 'cloud' && cloudLayoutMode !== 'dg') p.set('cl', cloudLayoutMode);   // shareable Cloud layout
   const s = p.toString();
   return s ? '#/?' + s : '#/?';
 }
@@ -4453,7 +4454,7 @@ function stateSig(){
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
     state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
     state.space, hoodHops, state.familyQ, lensOn ? 1 : 0, state.trail.join('|'),
-    state.sortKey, state.sortDir]);   // review-8: sort rides the sig so the URL updates on header click
+    state.sortKey, state.sortDir, cloudLayoutMode]);   // review-8: sort rides the sig so the URL updates on header click
 }
 let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0, _hashLens = 0;
 function syncHash(){
@@ -4537,6 +4538,7 @@ function readGraphHash(){
       const cm = document.getElementById('colorMode'); if(cm) cm.value = state.colorMode;
     }
     if(p.has('view') && ['graph','cloud','table'].indexOf(get('view')) >= 0) state.view = get('view');
+    if(p.has('cl') && ['dg','comp'].indexOf(get('cl')) >= 0){ cloudLayoutMode = get('cl'); const _cls = document.getElementById('cloudLayoutSel'); if(_cls) _cls.value = cloudLayoutMode; }
     if(p.has('sel')){ const s = parseInt(get('sel'), 10); if(s > 0) state.selected = s; }
     if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
     if(p.has('sp') && SPACES.some(x => x[0] === get('sp'))) state.space = get('sp');
