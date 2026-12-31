@@ -2,6 +2,8 @@
 /*
 !/.gitignore
 !/README.md
+!/LICENSE
+!/DATA.md
 !/fragrantica-base/
 # collected comment data (grows large) - local only, not tracked
 /fragrantica-base/comments/comments.jsonl
@@ -12,5 +14,4 @@
 /fragrantica-base/comments/scrape_state.w*.json
 /fragrantica-base/comments/scrape_workers.json
 /fragrantica-base/comments/scrape_watchdog_state.json
-/fragrantica-base/comments/scrape*.log!/LICENSE
-!/DATA.md
+/fragrantica-base/comments/scrape*.log
