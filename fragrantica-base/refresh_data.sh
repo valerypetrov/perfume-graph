@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# refresh_data.sh — scheduled dataset refresh (feature #6, Claude review).
+# refresh_data.sh: scheduled dataset refresh (feature #6).
 #
 # The catalogue comes from a static Kaggle mirror (download_dataset.sh); the
 # only snapshot was 2026-09-19 and nothing re-checked the source. This script

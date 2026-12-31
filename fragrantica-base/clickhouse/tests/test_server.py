@@ -1,4 +1,4 @@
-"""Server regression and contract tests (feature #1, Claude review).
+"""Server regression and contract tests (feature #1).
 
 Five fix cycles landed without a single automated check. These pin the
 invariants those cycles keep re-breaking: the cache/refresh generation
@@ -87,7 +87,7 @@ def test_wilson_monotonic():
 
 def test_cached_generation_guard():
     """A refresh landing mid-build must not publish the stale value
-    (review-9 P2-1) — the value still reaches the caller."""
+    () — the value still reaches the caller."""
     started, release = threading.Event(), threading.Event()
     box = {}
 
@@ -251,7 +251,7 @@ def test_trending_floor_and_ratio():
 def test_sibling_builders_share_where():
     """search / result_stats / relax must build their WHERE through the
     shared gate chain (_search_where, or _search_count which wraps it —
-    review-9 P1-3) — a hand-rolled copy is exactly the drift the count
+    ) — a hand-rolled copy is exactly the drift the count
     gate (search total = result_stats = CSV rows) exists to catch."""
     for name in ('build_search', 'build_result_stats', 'build_relax'):
         body = inspect.getsource(getattr(gs, name))
@@ -279,7 +279,7 @@ def test_csv_formula_guard():
 
 def test_force_edge_rule_unified():
     """_force_payload keeps, per pair, the row winning (up, -down, -id) —
-    Claude review P2 #5: the same key as EDGE_ALL_SQL's argMax and
+    the same key as EDGE_ALL_SQL's argMax and
     build_base_graph.py, so cloud and force agree on the surviving direction."""
     fake = FakeCH([
         ('FROM fragrances WHERE', [_node(1), _node(2), _node(3), _node(4)]),
@@ -323,7 +323,7 @@ def test_similar_batch_and_winner_row_sql():
 
 
 def test_fingerprint_hashes_nulls():
-    """Claude review P2 #6: cityHash64(tuple(...)) — the bare multi-arg form
+    """cityHash64(tuple(...)) — the bare multi-arg form
     returns NULL on any NULL column and sum() skips those rows silently."""
     src = open(os.path.join(os.path.dirname(HERE), 'write_pack.py'),
                encoding='utf-8').read()
@@ -331,7 +331,7 @@ def test_fingerprint_hashes_nulls():
 
 
 def test_cloud_gz_reproducible():
-    """Claude review P2 #7: write_pack persists get_cloud_gz bytes verbatim —
+    """write_pack persists get_cloud_gz bytes verbatim —
     a timestamped gzip header (CLT 3.9) renames the blob on every rerun."""
     assert 'mtime=0' in inspect.getsource(gs.get_cloud_gz)
 

@@ -5,13 +5,13 @@ var DIR_ORDER = ['восточный','цветочный','фужерный','�
 // Direction values are stored in Russian in ClickHouse; DIR_EN maps them to
 // English labels at the display layer (data stays canonical).
 var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
-// Review-2 C3: the palette is defined ONCE as CSS vars in shared/pg.css (dark +
+// C3: the palette is defined ONCE as CSS vars in shared/pg.css (dark +
 // light themes). The values below are only fallbacks for reads before the DOM
 // exists; syncPalette() replaces them with the CSS var values on DOMContentLoaded
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
 var DIR_COLOR = {восточный:'#e0b252', цветочный:'#e07a9b', фужерный:'#6fae6f', древесный:'#9a8f7e', гурманский:'#e08d6d', кожаный:'#c9704f', шипр:'#5aa3a6', свежий:'#56b7d6', другое:'#8b95a5'};
 function dirColor(d){ return DIR_COLOR[d] || '#646d7d'; }
-/* review-5 :66 — the standalone artifact opens from disk: live-only features
+/* 66 — the standalone artifact opens from disk: live-only features
    (status, cloud, dossiers, refresh) get labelled instead of firing doomed
    file:///api/ fetches */
 var PG_OFFLINE = location.protocol === 'file:';
@@ -38,7 +38,7 @@ function pgIcon(name, size){
   size = size || 16;
   return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PG_ICONS[name] || '') + '</svg>';
 }
-/* review-7 #4: --nav-h must clear the data-age banner too — it is a sibling
+/* --nav-h must clear the data-age banner too — it is a sibling
    ABOVE the sticky nav, and offsetHeight (the nav alone) put fixed drawers
    and the graph ☰ underneath banner+nav (✕ Close filters unreachable,
    elementFromPoint → topnav). The rect bottom at rest IS banner+nav. */
@@ -49,13 +49,13 @@ function pgSyncNavH(){
   document.documentElement.style.setProperty('--nav-h',
     Math.round(pgNavEl.getBoundingClientRect().bottom) + 'px');
 }
-/* review-3 feature 2: pipeline-status banner — an empty core table (the
+/* Feature 2: pipeline-status banner — an empty core table (the
    fix-first-1 failure mode) or an offline pipeline shows site-wide instead
    of being discovered through mysteriously empty pages */
 function checkStatus(d){
   if(!d) return;
   var msg = '';
-  /* review-7 #10: the pipeline writes pack/DERIVED_INCOMPLETE on any failed
+  /* The pipeline writes pack/DERIVED_INCOMPLETE on any failed
      step — surface the marker instead of guessing from row counts */
   if(d.incomplete){
     msg = 'Pipeline incomplete — ' + d.incomplete + ' — re-run import.sh.';
@@ -69,7 +69,7 @@ function checkStatus(d){
     if(bad.length) msg = 'Empty data table' + (bad.length > 1 ? 's' : '') + ': ' +
       bad.join(', ') + ' — run the pipeline (import.sh).';
   }
-  /* review-5 :68 — data age is part of trust: a calm note with the scrape
+  /* 68 — data age is part of trust: a calm note with the scrape
      date, age in days, pack date and partiality, not just pipeline liveness */
   var ageTxt = '';
   var ageD = d.last_scrape || d.snapshot;
@@ -77,7 +77,7 @@ function checkStatus(d){
     var t = Date.parse(ageD.length === 10 ? ageD + 'T00:00:00Z' : String(ageD).replace(' ', 'T') + 'Z');
     if(isFinite(t)){
       var days = Math.floor((Date.now() - t) / 86400000);
-      /* review-8: a stale pack warns even with a recent scrape — the old
+      /* A stale pack warns even with a recent scrape — the old
          30-day gate hid the warning */
       if(days >= 30 || (d.pack && d.pack.stale)){
         // UX Step 2: short plain text; dismissal persists per scrape date
@@ -97,14 +97,14 @@ function checkStatus(d){
         'padding:8px 16px;font:13px/1.4 -apple-system,sans-serif;text-align:center'
       : 'background:var(--panel2);color:var(--muted);border-bottom:1px solid var(--border);' +
         'padding:6px 16px;font:12.5px/1.4 -apple-system,sans-serif;text-align:center';
-    /* review-8: flex row — the ✕ keeps its own area instead of covering the
+    /* Flex row — the ✕ keeps its own area instead of covering the
        last word on narrow screens */
     b.style.cssText += ';display:flex;align-items:center;gap:8px';
     var tx = document.createElement('span');
     tx.style.cssText = 'flex:1 1 auto;min-width:0';
     tx.textContent = (msg ? '⚠ ' : 'ℹ ') + (msg || ageTxt);
     b.appendChild(tx);
-    /* review-7 #4: the banner is dismissible (it covers real estate on phones) */
+    /* The banner is dismissible (it covers real estate on phones) */
     var xb = document.createElement('button');
     xb.type = 'button'; xb.textContent = '✕';
     xb.title = 'Dismiss'; xb.setAttribute('aria-label', 'Dismiss notice');
@@ -119,11 +119,11 @@ function checkStatus(d){
     pgSyncNavH();   // banner changed the layout — re-publish the clearance
   }
 }
-/* review-5 :20 — clipboard blocked over plain HTTP: show the URL in a
+/* 20 — clipboard blocked over plain HTTP: show the URL in a
    selectable, focused field instead of a bare "Copy failed" */
 function showUrlField(url){
   var ov = document.createElement('div');
-  ov.id = 'pgShareOv';   // review-7: the graph's Escape handler checks for it
+  ov.id = 'pgShareOv';   // The graph's Escape handler checks for it
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.setAttribute('aria-label', 'Copy this link');
   ov.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);' +
@@ -141,7 +141,7 @@ function showUrlField(url){
     'font:12px/1.4 ui-monospace,monospace';
   var row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
-  /* review-8: return focus to the element that opened the dialog — the
+  /* Return focus to the element that opened the dialog — the
      hardcoded #shareBtn is not the opener on Search (#dShare) or Graph */
   var opener = document.activeElement;
   function mkBtn(label, fn){
@@ -173,7 +173,7 @@ var GENDER_EN = {female:'Female', male:'Male', unisex:'Unisex'};
 var GENDER_COLOR = {female:'#e07a9b', male:'#5b8dd9', unisex:'#9b7fd4'};
 var _DIR_VAR = {'--dir-oriental':'восточный','--dir-floral':'цветочный','--dir-fougere':'фужерный','--dir-woody':'древесный','--dir-gourmand':'гурманский','--dir-leather':'кожаный','--dir-chypre':'шипр','--dir-fresh':'свежий','--dir-other':'другое'};
 var _GEN_VAR = {'--fem':'female','--male':'male','--unisex':'unisex'};
-// review-4 #8: DOM contexts must emit var(--dir-*) so the browser re-resolves
+// DOM contexts must emit var(--dir-*) so the browser re-resolves
 // the colour on theme change — a resolved hex baked into an inline style is
 // what left the old palette behind for three reviews running.
 var DIR_CSS = {};
@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', function(){
   syncPalette();
   // Theme toggles differ per page: playground/graph set data-theme on <html>,
   // timeline/analytics toggle body.light — watch both so the maps stay in sync.
-  // review-3: the ☀/☾ button also gets an accessible name + pressed state.
+  // The ☀/☾ button also gets an accessible name + pressed state.
   var tb = document.getElementById('themeBtn');
   function syncThemeAria(){
     if(!tb) return;
@@ -210,9 +210,9 @@ document.addEventListener('DOMContentLoaded', function(){
     if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});
   }catch(e){}
   syncThemeAria();
-  // Review-2 FIX10: publish the nav's real height so pages can place fixed
+  // FIX10: publish the nav's real height so pages can place fixed
   // elements (graph ☰, mobile drawer) below it instead of guessing 51/58px.
-  // review-7 #4: pgSyncNavH measures the rect bottom (banner + nav), and the
+  // PgSyncNavH measures the rect bottom (banner + nav), and the
   // status banner re-syncs after it is inserted.
   pgSyncNavH();
   window.addEventListener('resize', pgSyncNavH);
@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function(){
       try{ return !!ref && new URL(ref).host === location.host && history.length > 1; }catch(e){ return false; }
     }
     if(!cameFromApp()){
-      /* review-7: a fresh tab has nothing to go back to — the ⌂ button
+      /* A fresh tab has nothing to go back to — the ⌂ button
          dropped the current hash for no reason; the nav strip already
          carries a Graph link */
       nb.style.display = 'none';
@@ -235,10 +235,10 @@ document.addEventListener('DOMContentLoaded', function(){
       else location.href = '/';
     };
   }
-  // review-3 phone nav: only .tn-links scrolls now — reveal the active link
+  // Phone nav: only .tn-links scrolls now — reveal the active link
   var onLink = document.querySelector('.tn-link.on');
   if(onLink && onLink.scrollIntoView) try{ onLink.scrollIntoView({inline:'center', block:'nearest'}); }catch(e){}
-  /* review-5 :20 — mark the active page for AT, and fade the link strip's
+  /* 20 — mark the active page for AT, and fade the link strip's
      edge while more tabs sit off-screen (the strip hides its scrollbar) */
   document.querySelectorAll('.tn-link.on').forEach(function(a){ a.setAttribute('aria-current', 'page'); });
   var tl = document.querySelector('.tn-links');
@@ -248,9 +248,9 @@ document.addEventListener('DOMContentLoaded', function(){
     tl.addEventListener('scroll', navCue, {passive: true});
     window.addEventListener('resize', navCue);
   }
-  /* review-5 :20 — one Share action on every page; when the clipboard is
+  /* 20 — one Share action on every page; when the clipboard is
      unavailable (plain HTTP) the URL shows in a selectable field */
-  /* review-7: the artifact's nav links resolve to file:///search — hide the
+  /* The artifact's nav links resolve to file:///search — hide the
      strip; the pages it points at do not exist offline */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
     var _ntl = document.querySelector('.tn-links'); if(_ntl) _ntl.style.display = 'none';
@@ -287,7 +287,7 @@ document.addEventListener('DOMContentLoaded', function(){
       else fallback();
     };
   }
-  // review-3 feature 2: /api/status check, cached 10 min per tab session
+  // Feature 2: /api/status check, cached 10 min per tab session
   try{
     if(PG_OFFLINE){
       var ob = document.createElement('div');

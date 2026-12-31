@@ -141,7 +141,7 @@ def main():
                       r['votes'], r['descr']])
         urls[str(r['id'])] = r['url']
 
-    # dedupe undirected pairs with the UNIFIED direction rule (Claude review
+    # dedupe undirected pairs with the UNIFIED direction rule
     # P2 #5): (up, -down, -id) — must match graph_server._edge_rank and
     # EDGE_ALL_SQL, or the pack and the live server disagree on direction
     best = {}
@@ -183,7 +183,7 @@ def main():
         idlist = ','.join(str(r['id']) for r in rows)
         sizes = {r['family']: r['n'] for r in ch(
             f"SELECT sf.family, count() AS n FROM scent_families sf"
-            # review-9 count-consistency: INNER JOIN so an orphan perfume_id cannot
+            # Count-consistency: INNER JOIN so an orphan perfume_id cannot
             # inflate the badge count — mirrors the live build_force / /api/families join
             f" INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id"
             f" WHERE sf.family IN (SELECT family FROM scent_families WHERE perfume_id IN ({idlist}))"

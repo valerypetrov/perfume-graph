@@ -3,7 +3,7 @@
 
 The raw dump carries an ai_summary per perfume: standardized "what people say"
 phrases with up/down votes. ~35% of perfumes have them. Idempotent: rows are
-built into perfume_opinions_new and EXCHANGE'd in (review-4 pipeline: the old
+built into perfume_opinions_new and EXCHANGE'd in (pipeline: the old
 TRUNCATE+INSERT left the live table empty for the whole stream duration, and
 a crash mid-way lost all opinions — build_families uses the same pattern).
 
@@ -24,7 +24,7 @@ def main():
                          capture_output=True, text=True, timeout=60)
     fresh = has.stdout.strip() == '1'
     if fresh:
-        # review-4 pipeline: build into _new and EXCHANGE — the live table
+        # Pipeline: build into _new and EXCHANGE — the live table
         # keeps serving the old rows until the swap is atomic
         for q in ('CREATE TABLE IF NOT EXISTS perfume_opinions_new AS perfume_opinions',
                   'TRUNCATE TABLE IF EXISTS perfume_opinions_new'):
@@ -86,7 +86,7 @@ def main():
     if rc != 0:
         sys.exit(f'INSERT failed rc={rc}')
     if fresh:
-        # review-7: a truncated source used to EXCHANGE an empty opinions
+        # A truncated source used to EXCHANGE an empty opinions
         # table over the live one — sanity-check the new rows first
         new_n = _count('perfume_opinions_new')
         old_n = _count('perfume_opinions')
@@ -108,7 +108,7 @@ def main():
         capture_output=True, text=True, timeout=120)
     print(f'DONE in {time.time()-t0:.0f}s | perfumes with opinions: {n_perf} | bad lines: {n_skip}')
     print('verify (rows, perfumes, pros, cons):', v.stdout.strip())
-    # review-7: import.sh refreshes ONCE at the END of the full pipeline
+    # Import.sh refreshes ONCE at the END of the full pipeline
     # (after the pack publishes); refreshing here exposed partially-built
     # state (opinions in, families not yet) mid-pipeline
     if os.environ.get('PG_PIPELINE') != '1':
@@ -129,7 +129,7 @@ def _refresh_server():
     shows up without a manual /api/refresh (server not running -> no-op)."""
     try:
         import urllib.request
-        # review-4 #9: POST with the pipeline token (loopback passes without)
+        # POST with the pipeline token (loopback passes without)
         tok = ''
         try:
             with open(os.path.expanduser('~/.perfume-graph/refresh.token')) as f:

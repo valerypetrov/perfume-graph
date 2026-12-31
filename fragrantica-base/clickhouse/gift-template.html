@@ -246,7 +246,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     lastGiftHash = raw;
     var my = ++giftHashSeq;
     // reset from the hash each time — a hash with fewer filters must not keep
-    // the previous run's selections (review-12 M28)
+    // The previous run's selections (M28)
     $('giftGender').value = q.get('gender') || '';
     $('giftBudget').value = q.get('budget') || '';
     var ids = (q.get('ids') || '').split(',').map(Number).filter(function(x){ return x > 0; }).slice(0, 5);

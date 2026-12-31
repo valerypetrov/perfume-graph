@@ -65,7 +65,7 @@ h1{font-size:16px}
 #meta{color:var(--muted);font-size:12px;min-height:16px;scroll-margin-top:96px}
 #chart{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;
   display:flex;flex-direction:column;gap:4px}
-/* review-3: display:flex above overrode the hidden attribute — the empty chart
+/* Display:flex above overrode the hidden attribute — the empty chart
    bar stayed visible and old charts survived errors */
 #chart[hidden]{display:none}
 .bar-row{display:flex;align-items:center;gap:8px;font-size:12px}
@@ -154,11 +154,11 @@ td.num{text-align:right}
       metaEl = $('meta'), wrapEl = $('tableWrap'), tableEl = $('res'), hintEl = $('hint'),
       csvBtn = $('csvBtn');
   var lastRes = null;
-  /* review-3: the ⌘ hint means nothing on touch devices */
+  /* The ⌘ hint means nothing on touch devices */
   try{ if (matchMedia('(pointer: coarse)').matches) statusEl.textContent = 'Tap ▶ Run to execute'; }catch(e){}
 
-  // Review-2: ?q= deep link prefills the editor (the highlight module paints it).
-  // review-5 :58 — ?params= restores the {name:Type} values so a shared link
+  // ?q= deep link prefills the editor (the highlight module paints it).
+  // 58 — ?params= restores the {name:Type} values so a shared link
   // reproduces the run; a fresh editor starts with a runnable query, not a
   // placeholder that looks filled but answers "Query is empty."
   try{
@@ -167,14 +167,14 @@ td.num{text-align:right}
     if(_q) sqlEl.value = _q;
     else if (!sqlEl.value.trim()) sqlEl.value = PRESETS[0].sql;
   }catch(e){}
-  detectParams();  // review-3 feature 9: ?q= may carry {name:Type} placeholders
+  detectParams();  // Feature 9: ?q= may carry {name:Type} placeholders
   try{
     var _pv = JSON.parse(new URLSearchParams(location.search).get('params') || '{}');
     document.querySelectorAll('.pg-param').forEach(function(inp){
       if (_pv[inp.dataset.name] != null) inp.value = _pv[inp.dataset.name];
     });
   }catch(e){}
-  /* review-7: a shared link prefilled the editor but never ran — run it,
+  /* A shared link prefilled the editor but never ran — run it,
      the URL was produced by a real execution. Deferred: run() touches
      buttons assigned further down the script. */
   try{
@@ -196,29 +196,29 @@ td.num{text-align:right}
       }
     }
   }catch(e){}
-  // Review-2: the subtitle counts come from the server, not a hardcoded number.
+  // The subtitle counts come from the server, not a hardcoded number.
   fetch('/api/snapshot').then(function(r){ return r.json(); }).then(function(s){
     if(s && s.built) $('pgSub').textContent =
       'SELECT queries over the Fragrantica snapshot (' + s.built + ', ' +
       (s.rows || 0).toLocaleString('en-US') + ' perfumes).';
   }).catch(function(){});
 
-  // Review-2 feature: CSV download of the current result (BOM so Excel opens
+  // Feature: CSV download of the current result (BOM so Excel opens
   // Cyrillic/emoji text correctly).
   csvBtn.onclick = function(){
     if(!lastRes) return;
     function cell(v){
       if(v === null || v === undefined) return '';
-      /* review-5 :59 — numeric types survive the export: a numeric -7 hit
+      /* 59 — numeric types survive the export: a numeric -7 hit
          the formula guard below and was written as the string '-7 */
       if(typeof v === 'number') return String(v);
-      /* Claude review P2 #20: Map columns serialize as JSON, not
+      /* Map columns serialize as JSON, not
          "[object Object]" — the quoting below handles the embedded quotes */
       var s;
       if(typeof v === 'object'){
         try{ s = JSON.stringify(v); }catch(e){ s = String(v); }
       } else s = String(v);
-      // review-3: formula-leading cells (=, +, -, @) were written raw — prefix
+      // Formula-leading cells (=, +, -, @) were written raw — prefix
       // ' like /api/export.csv so spreadsheets treat them as text
       if('=+-@\t\r'.indexOf(s[0]) >= 0) s = "'" + s;   // U53: tab/CR-leading cells too
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -241,11 +241,11 @@ td.num{text-align:right}
     pc.appendChild(b);
   });
 
-  // review-3 feature 9: {name:Type} placeholders get input boxes; the values
+  // Feature 9: {name:Type} placeholders get input boxes; the values
   // ride along as `params` and ClickHouse substitutes them via param_<name>
   function detectParams(){
     var box = $('paramBox'); if(!box) return;
-    /* review-5 :58 — values survive SQL edits: capture by name+type and
+    /* 58 — values survive SQL edits: capture by name+type and
        restore after the rebuild (the old code wiped the inputs on every
        keystroke, so a typed -7 vanished when the SQL changed) */
     var keep = {};
@@ -271,9 +271,9 @@ td.num{text-align:right}
   }
   sqlEl.addEventListener('input', detectParams);
 
-  // review-3 feature 9: query history — last 20 runs, this browser only
+  // Feature 9: query history — last 20 runs, this browser only
   var HIST_KEY = 'pgQueryHistory';
-  /* Claude review P2 #24: valid JSON that is not an array — treat as empty */
+  /* Valid JSON that is not an array — treat as empty */
   function histLoad(){ try{ var v = JSON.parse(localStorage.getItem(HIST_KEY)); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
   function histPush(sql, ms, rows){
     var h = histLoad().filter(function(x){ return x && x.sql !== sql; });
@@ -331,7 +331,7 @@ td.num{text-align:right}
         var td = document.createElement('td');
         if (v === null || v === undefined){ td.textContent = 'NULL'; td.style.color = 'var(--muted)'; }
         else {
-          /* Claude review P2 #20: Map columns (seasons, *_hist) arrive as
+          /* Map columns (seasons, *_hist) arrive as
              objects — String(v) rendered "[object Object]" */
           if (typeof v === 'object'){
             try{ td.textContent = JSON.stringify(v); }catch(e){ td.textContent = String(v); }
@@ -344,7 +344,7 @@ td.num{text-align:right}
     });
     var bits;
     if (res.explain){
-      /* review-5 :59 — EXPLAIN output is a plan, not data: its lines are not
+      /* 59 — EXPLAIN output is a plan, not data: its lines are not
          "rows read" and get their own label */
       bits = ['EXPLAIN — ' + rows.length + ' plan line' + (rows.length === 1 ? '' : 's'),
               (res.ms || 0) + ' ms'];
@@ -353,7 +353,7 @@ td.num{text-align:right}
       if (rows.length > MAX_ROWS_UI) bits.push('showing first ' + MAX_ROWS_UI);
       if (res.capped) bits.push('LIMIT capped at the server\'s 2,000-row limit');
       if (res.truncated) bits.push('result hit the server\'s 2,000-row cap — the full set is larger; aggregate or narrow the query');
-      // review-3 feature 9: run stats from the X-ClickHouse-Summary header
+      // Feature 9: run stats from the X-ClickHouse-Summary header
       if (res.summary){
         try{
           var sm = JSON.parse(res.summary);
@@ -364,7 +364,7 @@ td.num{text-align:right}
       }
     }
     metaEl.textContent = bits.join(' · ');
-    /* review-7: wide results scroll sideways with no cue on phones */
+    /* Wide results scroll sideways with no cue on phones */
     requestAnimationFrame(function(){
       if (wrapEl && !wrapEl.hidden && wrapEl.scrollWidth > wrapEl.clientWidth + 4){
         var cue = document.createElement('span');
@@ -373,7 +373,7 @@ td.num{text-align:right}
         metaEl.appendChild(cue);
       }
     });
-    // review-3 feature 9: "show these in the graph" when the result has ids —
+    // Feature 9: "show these in the graph" when the result has ids —
     // one id centers the graph, up to four open the compare view
     var idCol = (res.columns || []).indexOf('id');
     if (idCol >= 0 && rows.length){
@@ -393,7 +393,7 @@ td.num{text-align:right}
       }
     }
     lastRes = res; csvBtn.hidden = !rows.length;
-    // Review-2 feature: two-column numeric results get an instant bar chart —
+    // Feature: two-column numeric results get an instant bar chart —
     // rank comparison a table of numbers can't give.
     var chartEl = $('chart');
     chartEl.innerHTML = ''; chartEl.hidden = true;
@@ -412,7 +412,7 @@ td.num{text-align:right}
       }
     }
     wrapEl.hidden = false; hintEl.hidden = true;
-    /* review-3: on phones the results started ~700 px down with no scroll
+    /* On phones the results started ~700 px down with no scroll
        after Run — bring them into view */
     if (window.innerWidth <= 900 && metaEl.scrollIntoView)
       try{ metaEl.scrollIntoView({block:'start'}); }catch(e){}
@@ -427,7 +427,7 @@ td.num{text-align:right}
   var cancelBtn = $('cancelBtn');
   var explainBtn = $('explainBtn');
   var draftBtn = $('draftBtn');
-  /* review-8 P1: the address bar mirrors the LAST SUCCESSFUL run (sql, params
+  /* P1: the address bar mirrors the LAST SUCCESSFUL run (sql, params
      and mode) together with the displayed result; edits are drafts with an
      explicit share action, and Cancel restores the result's own link */
   var _lastGood = null;   // {url, sql, params, explain} — stored on success
@@ -440,20 +440,20 @@ td.num{text-align:right}
   cancelBtn.onclick = function(){ if(runCtrl) runCtrl.abort(); };
 
   function run(explain){
-    if (runCtrl) return;  // review-5 :59 — one active run owns button, id and results; Ctrl+Enter mid-run is a no-op
-    if (_urlT){ clearTimeout(_urlT); _urlT = null; }   // review-7: a pending debounce
+    if (runCtrl) return;  // 59 — one active run owns button, id and results; Ctrl+Enter mid-run is a no-op
+    if (_urlT){ clearTimeout(_urlT); _urlT = null; }   // A pending debounce
                                                        // would rewrite the URL after a
                                                        // cancel restores the old one
     var sql = sqlEl.value.trim();
     clearErr();
     if (!sql){ showErr('Query is empty.'); return; }
-    // review-3: the shareable URL updates when the query runs, not only on
+    // The shareable URL updates when the query runs, not only on
     // success — a failed query left the previous one in the address bar
-    // review-5 :58 — {name:Type} values ride along in the URL too, so the
+    // 58 — {name:Type} values ride along in the URL too, so the
     // shared link reproduces the run instead of the SQL without its values
     var params = {};
     var pIn = document.querySelectorAll('.pg-param');
-    /* review-7: empty String params were dropped, so CH answered
+    /* Empty String params were dropped, so CH answered
        "Substitution `house` is not set" — an empty value is a valid
        substitution; only empty NON-string params stay omitted */
     for (var pi = 0; pi < pIn.length; pi++){
@@ -464,7 +464,7 @@ td.num{text-align:right}
     var _prevUrl = location.pathname + location.search;
     var _runUrl = pgUrl(sql, params, explain);
     _lastRun = {sql: sql, params: params, explain: !!explain};
-    updateDraft();   // review-8: the editor now matches the running query
+    updateDraft();   // The editor now matches the running query
     try{ history.replaceState(null, '', _runUrl); }catch(e){}
     runBtn.disabled = true; explainBtn.disabled = true;
     statusEl.textContent = explain ? 'explaining…' : 'running…';
@@ -476,7 +476,7 @@ td.num{text-align:right}
       body: JSON.stringify({sql: sql, explain: !!explain, params: params}),
       signal: runCtrl.signal
     }).then(function(resp){
-      // Review-2: a server error without an `error` field rendered as
+      // A server error without an `error` field rendered as
       // "HTTP [object Object]", and a non-JSON 5xx died in resp.json() with a
       // bare SyntaxError — parse the text first, fall back to the status code.
       return resp.text().then(function(t){
@@ -489,7 +489,7 @@ td.num{text-align:right}
       if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
-      /* review-8 P1: store the successful run with its result — the link,
+      /* P1: store the successful run with its result — the link,
          sql, params and mode that reproduce exactly what is on screen */
       _lastGood = {url: _runUrl, sql: sql, params: params, explain: !!explain};
       if (!explain) histPush(sql, r.j.ms || 0, (r.j.rows || []).length);
@@ -497,9 +497,9 @@ td.num{text-align:right}
       runBtn.disabled = false; explainBtn.disabled = false;
       cancelBtn.hidden = true; runCtrl = null;
       statusEl.textContent = '';
-      // review-3: Cancel — an aborted fetch must not wipe the previous result
+      // Cancel — an aborted fetch must not wipe the previous result
       if (e && e.name === 'AbortError'){
-        /* review-7/8: the URL followed the cancelled SQL while the old results
+        /* /8: the URL followed the cancelled SQL while the old results
            stayed on screen — restore the LAST SUCCESSFUL run's link (the
            result still displayed), falling back to the pre-run URL; the
            cancelled sql was never run, so it becomes a shareable draft */
@@ -515,7 +515,7 @@ td.num{text-align:right}
 
   runBtn.onclick = function(){ run(false); };
   explainBtn.onclick = function(){ run(true); };
-  /* review-8 P1: replaces review-7's debounce URL-sync — editor edits no
+  /* P1: replaces 's debounce URL-sync — editor edits no
      longer rewrite the address bar (it mirrors the last successful run);
      edited-but-unrun sql is marked as a draft (debounced 300 ms, both sides
      of the debounce covered) with an explicit share action */
@@ -629,7 +629,7 @@ var SCHEMA = null;
 var AC_KW = ('SELECT FROM WHERE GROUP ORDER LIMIT JOIN ON USING AS AND OR NOT IN LIKE HAVING DISTINCT ' +
   'UNION ALL EXISTS CASE WHEN THEN ELSE END ASC DESC NULL WITH PREWHERE ARRAY FINAL ' +
   'SAMPLE ANY SEMI ANTI GLOBAL LEFT INNER FULL OUTER CROSS NATURAL BETWEEN IS NULLS FIRST LAST ' +
-  'ESCAPE SIMILAR TO ONLY').split(' ');   // review-3: SETTINGS/FORMAT were suggested but are banned by the validator
+  'ESCAPE SIMILAR TO ONLY').split(' ');   // SETTINGS/FORMAT were suggested but are banned by the validator
 var AC_FN = ('count sum avg min max round floor ceil abs sqrt pow log exp length lower upper substring ' +
   'replace trim ltrim rtrim concat reverse position positionCaseInsensitive arrayJoin arrayCount ' +
   'arrayMap arrayFilter arraySort groupArray arrayStringConcat has hasAll hasAny uniq uniqExact ' +
@@ -649,7 +649,7 @@ function acCandidates(prefix){
   function add(name, kind, rank){
     var k = kind + name.toLowerCase();
     if (seen[k] || name.toLowerCase().indexOf(p) !== 0) return;
-    /* review-3: an exactly-typed keyword needs no popup ("pops up for
+    /* An exactly-typed keyword needs no popup ("pops up for
        finished keywords") */
     if (name.toLowerCase() === p) return;
     seen[k] = 1; out.push({ n: name, k: kind, r: rank });
@@ -719,7 +719,7 @@ function acComplete(i){
   sqlEl.focus();
 }
 sqlEl.addEventListener('keydown', function(e){
-  /* review-3: the box stayed open after ⌘↵ ran the query */
+  /* The box stayed open after ⌘↵ ran the query */
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ acClose(); return; }
   if (acBox.hidden || (e.metaKey || e.ctrlKey)) return;
   if (e.key === 'ArrowDown'){ e.preventDefault(); acIdx = (acIdx + 1) % acItems.length; acRender(); }
@@ -751,7 +751,7 @@ fetch('/api/playground/schema').then(function(r){ return r.json(); }).then(funct
   box.hidden = false;
 }).catch(function(){});
 
-/* review-7: at 390px the schema panel sat between the editor and the
+/* At 390px the schema panel sat between the editor and the
    results — below the breakpoint it moves under the results */
 function placeSchema(){
   var sb = document.getElementById('schemaBox');

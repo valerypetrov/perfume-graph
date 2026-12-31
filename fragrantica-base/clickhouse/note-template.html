@@ -24,7 +24,7 @@ main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
 .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:110px}
 .stat .v{font-size:16px;font-weight:700}
 .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
-/* review-7: 1fr columns kept their content min-width — the page overflowed
+/* 1fr columns kept their content min-width — the page overflowed
    320px phones (379px wide); minmax(0,1fr) lets cards shrink */
 #grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:820px){#grid{grid-template-columns:minmax(0,1fr)}}
@@ -36,7 +36,7 @@ border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-dec
 a.chip:hover{border-color:var(--accent)}
 .pyrRow{display:flex;align-items:center;gap:10px;margin-top:8px}
 .pyrRow .lbl{flex:0 0 56px;font-size:12.5px;color:var(--muted)}
-/* review-7: the position rows link to a filtered Search */
+/* The position rows link to a filtered Search */
 a.pyrLbl{color:var(--muted);text-decoration:none;border-bottom:1px dotted var(--muted)}
 a.pyrLbl:hover{color:var(--accent);border-color:var(--accent)}
 .pyrRow .track{flex:1;height:10px;border-radius:5px;background:var(--panel2);overflow:hidden}
@@ -131,9 +131,9 @@ svg text{fill:var(--muted);font-size:11px}
   }
   applyTheme(document.body.classList.contains('light') ? 'light' : 'dark');
   $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-  /* review-5 :49 — decode the WHOLE suffix as one name: /note/Beer/Ale used
+  /* 49 — decode the WHOLE suffix as one name: /note/Beer/Ale used
      to reach the page but the client asked for just 'Ale' */
-  /* review-7: a truncated %E0%A4 sequence threw URIError and hung the page */
+  /* A truncated %E0%A4 sequence threw URIError and hung the page */
   var noteName = '';
   try { noteName = decodeURIComponent(location.pathname.replace(/^\/note\//, '') || ''); }
   catch(e){ noteName = location.pathname.replace(/^\/note\//, ''); }
@@ -141,10 +141,10 @@ svg text{fill:var(--muted);font-size:11px}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fail(msg){ $('loading').style.display = 'none'; $('err').style.display = 'block';
     $('err').textContent = msg;
-    /* review-3: on an unknown note the header stayed "…" and "loading…" */
+    /* On an unknown note the header stayed "…" and "loading…" */
     $('nTitle').textContent = 'Note';
     $('nSub').textContent = '—';
-    /* review-7: an unknown note with no suggestion was a dead end — always
+    /* An unknown note with no suggestion was a dead end — always
        offer the catalogue search and the note trends */
     function fallbackBox(){
       if(!$('err') || $('err').style.display === 'none') return;
@@ -156,7 +156,7 @@ svg text{fill:var(--muted);font-size:11px}
         '<a href="/timeline">Note trends on the Timeline</a>';
       $('err').appendChild(box);
     }
-    /* review-5 :49 — an unknown note offers close matches from the note
+    /* 49 — an unknown note offers close matches from the note
        vocabulary instead of a dead end */
     var q = noteName.split(/[\/\s]+/).filter(Boolean)[0] || '';
     if(q.length >= 3){
@@ -176,18 +176,18 @@ svg text{fill:var(--muted);font-size:11px}
         }).catch(fallbackBox);
     } else fallbackBox(); }
 
-  /* review-7: note data kept for the resize re-render */
+  /* Note data kept for the resize re-render */
   var _nd = null;
   function renderDec(){
     var d = _nd;
     if(!d) return;
-    /* review-7: fixed W=460 shrank to 5.8px labels on phones — size from the
+    /* Fixed W=460 shrank to 5.8px labels on phones — size from the
        container (the Timeline pattern) */
     var W = Math.max(300, ($('decChart').clientWidth || 460)), H = 170, pad = 30,
         ds = d.decades.filter(function(x){ return x.tot > 0; });
     if(ds.length){
       var maxP = Math.max.apply(null, ds.map(function(x){ return x.pct; })) || 1;
-      /* review-3: y-axis with clean % steps (there was none), 4-digit decade
+      /* Y-axis with clean % steps (there was none), 4-digit decade
          labels (2-digit "00 10 … 90 00 10 20" read ambiguously across eras)
          and thousands separators in the tooltips */
       var rawStep = maxP / 4;
@@ -220,7 +220,7 @@ svg text{fill:var(--muted);font-size:11px}
       $('decChart').innerHTML = svg;
     } else $('decChart').innerHTML = '<div class="hint">not enough dated launches</div>';
   }
-  /* review-7: re-render the decade chart on resize/rotate */
+  /* Re-render the decade chart on resize/rotate */
   var _nRt;
   window.addEventListener('resize', function(){
     clearTimeout(_nRt);
@@ -243,7 +243,7 @@ svg text{fill:var(--muted);font-size:11px}
     $('statsRow').style.display = 'flex';
     $('grid').style.display = 'grid';
     // stats
-    /* review-7: "Peak decade" needs a real sample — plum's 1970s (0.13%, a
+    /* "Peak decade" needs a real sample — plum's 1970s (0.13%, a
        handful of launches) used to win over the decades that matter */
     var peak = d.decades.reduce(function(a, b){ return (b.n >= 30 && b.pct > (a ? a.pct : -1)) ? b : a; }, null);
     var stats = [['Perfumes', d.total.toLocaleString()]];
@@ -262,7 +262,7 @@ svg text{fill:var(--muted);font-size:11px}
              '<span class="cnt">' + p.c + '</span>' +
              (p.lift >= 1.15 ? '<span class="lift">×' + p.lift + '</span>' : '') + '</a>';
     }).join('') || '<span class="hint">no companions found</span>';
-    // top perfumes table — review-3: deep links (/search#/p/<id>) instead of
+    // Top perfumes table — deep links (/search#/p/<id>) instead of
     // text search ("La Vie Est Belle" gave 33 hits); brand is a link now
     $('topTable').querySelector('tbody').innerHTML = d.top.map(function(p){
       return '<tr><td><span class="pname"><a href="/search#/p/' + p.id + '">' +
@@ -286,7 +286,7 @@ svg text{fill:var(--muted);font-size:11px}
     var pyr = d.pyramid;
     if(pyr && (pyr.top || pyr.mid || pyr.base || pyr.flat)){
       $('pyrCard').style.display = 'block';
-      /* review-7: each row links to Search filtered by note + position */
+      /* Each row links to Search filtered by note + position */
       var rows = [['Top', pyr.top, 'top', (d.pyrElig || {}).top],
                   ['Heart', pyr.mid, 'heart', (d.pyrElig || {}).mid],
                   ['Base', pyr.base, 'base', (d.pyrElig || {}).base],

@@ -9,7 +9,7 @@
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252;
 --good:#6fae6f;--bad:#c0564a;--grid:#3d4a61}
-/* direction + gender palette lives in shared/pg.css — single source, review-2 C3 */
+/* Direction + gender palette lives in shared/pg.css — single source, C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
 --muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714;
 --good:#3f7d3f;--bad:#a03a30;--grid:#b9c2cf}
@@ -29,13 +29,13 @@ main{max-width:1080px;margin:0 auto;padding:6px 20px 60px}
 .card h2{font-size:15px;margin:0 0 3px}
 .card .hint{color:var(--muted);font-size:12px;margin-bottom:12px}
 svg text{fill:var(--muted);font-size:11px}
-/* review-5 :46 — chart labels rendered ~6px tall on a phone (the 580-unit
+/* 46 — chart labels rendered ~6px tall on a phone (the 580-unit
    viewBox scales down); grow the in-SVG fonts on narrow screens */
-/* review-7: .dlbl came after the media rule and won the cascade, so phone
+/* .dlbl came after the media rule and won the cascade, so phone
    labels rendered 5.3px, and the 17px axis text clipped ("25,000" → "5,000").
    The chart now sizes from clientWidth, so plain 11px text is legible */
 svg text{font-size:11px}
-/* review-8: decade bars are focusable — visible focus ring for keyboard users */
+/* Decade bars are focusable — visible focus ring for keyboard users */
 #trendChart g:focus{outline:none}
 #trendChart g:focus rect{stroke:var(--accent);stroke-width:1.5}
 .legend{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 10px}
@@ -52,7 +52,7 @@ a.row:hover{background:var(--panel2);border-color:var(--border)}
 .row .tr{flex:none;width:120px;height:8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;overflow:hidden}
 .row .fl{display:block;height:100%;background:var(--accent);border-radius:5px}
 .row .vl{flex:none;width:64px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-/* review-3 phone: fixed-width rank+bar+value squeezed .nm to 0px — below
+/* Phone: fixed-width rank+bar+value squeezed .nm to 0px — below
    600px wrap the row and drop the bars */
 @media(max-width:600px){
   .row{flex-wrap:wrap}
@@ -198,7 +198,7 @@ function renderDirs(){
 }
 
 function renderTrends(){
-  /* review-7: fixed W=580 shrank to unreadable labels on phones — size from
+  /* Fixed W=580 shrank to unreadable labels on phones — size from
      the container like Timeline does */
   /* audit7 F6: sibling charts show a "no entries" hint on empty data (U45) —
      trends rendered an empty plot instead */
@@ -228,7 +228,7 @@ function renderTrends(){
     let y = H - 26;
     const lab = `${d.d}s · ${fmt(d.n)} launches — female ${fmt(d.f)} · male ${fmt(d.m)} · unisex ${fmt(d.u)}`;
     const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${lab}</title></rect>`; };
-    /* review-8: bars are focusable/tappable — the counts used to live only
+    /* Bars are focusable/tappable — the counts used to live only
        in <title> (hover-only, invisible to keyboard and touch) */
     s += `<g tabindex="0" role="img" aria-label="${esc(lab)}">` +
          seg(hf, 'var(--fem)') + seg(hm, 'var(--male)') + seg(hu, 'var(--unisex)') + '</g>';
@@ -237,7 +237,7 @@ function renderTrends(){
   s += '</svg>';
   const box = $('trendChart');
   box.innerHTML = s;
-  /* review-8: tick stride from MEASURED label width — the every-20-years rule
+  /* Tick stride from MEASURED label width — the every-20-years rule
      still overlapped 8px at 320px (six adjacent pairs) */
   const svg = box.querySelector('svg');
   const probe = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -247,7 +247,7 @@ function renderTrends(){
   svg.removeChild(probe);
   const stride = [1, 2, 3, 5, 10].find(st => st * bw >= lw + 8) || 10;
   box.querySelectorAll('text.dlbl').forEach((t, i) => { if(i % stride !== 0) t.style.display = 'none'; });
-  /* review-8: keyboard + tap access to the gender counts */
+  /* Keyboard + tap access to the gender counts */
   const cap = $('trendDetail');
   const show = e => {
     const g = e.target.closest ? e.target.closest('g[aria-label]') : null;
@@ -281,7 +281,7 @@ function renderWanted(){
   $('wantList').innerHTML = s;
 }
 
-// feature #2 (Claude review): the same ratio as sort=trending — recent
+// feature #2: the same ratio as sort=trending — recent
 // activity over overall size surfaces what's hot NOW, not the big catalog
 function renderTrendingNow(){
   const rows = DATA.trending_now;
@@ -363,7 +363,7 @@ function renderOpinions(){
     let s = '';
     rows.forEach(r => {
       const pct = (Math.abs(r.net) / max * 100).toFixed(1);
-      /* review-5 :46 — source counts beside the ranking, and records vs
+      /* 46 — source counts beside the ranking, and records vs
          votes kept distinct (c = opinion records mentioning the phrase,
          n = total votes on it, net = up − down) */
       s += `<div class="opRow"><span class="tx" title="${esc(r.text)} — near-equivalent phrases stay separate">${esc(r.text)}</span>` +
@@ -388,13 +388,13 @@ fetch('/api/analytics').then(r => {
   DATA = d;
   const total = d.directions.reduce((a, x) => a + x.n, 0);
   const opN = d.opinion_pros.reduce((a, x) => a + x.n, 0) + d.opinion_cons.reduce((a, x) => a + x.n, 0);
-  if(!opN) $('opinionCard').style.display = 'none'; /* review-3: no empty shells */
+  if(!opN) $('opinionCard').style.display = 'none'; /* No empty shells */
   $('sub').textContent = fmt(total) + ' fragrances · ' +
     (d.opinion_records ? fmt(d.opinion_records) + ' opinion records · ' : '') +
-    /* review-7: opN sums the LISTED clusters, not the whole catalogue */
+    /* OpN sums the LISTED clusters, not the whole catalogue */
     (opN ? fmt(opN) + ' votes on the listed phrases · ' : '') +
     'catalog snapshot' + (d.snapshot ? ' ' + d.snapshot : '');
-  /* review-7: the ranking is by net votes and near-equivalent wordings are
+  /* The ranking is by net votes and near-equivalent wordings are
      NOT merged — the old hint claimed both */
   $('opHint').textContent = 'the top opinion phrases by net votes (up − down) — near-equivalent wordings stay separate · ' +
     (d.opinion_records ? fmt(d.opinion_records) + ' opinion records (review texts) back the phrases; ' : '') +
@@ -429,7 +429,7 @@ fetch('/api/snapshot_diff').then(r => { if(!r.ok) throw new Error('HTTP ' + r.st
 
 $('themeBtn').onclick = () =>
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
-/* review-7: the trend chart sizes from clientWidth — re-render on resize */
+/* The trend chart sizes from clientWidth — re-render on resize */
 let _anRt;
 window.addEventListener('resize', () => {
   clearTimeout(_anRt);

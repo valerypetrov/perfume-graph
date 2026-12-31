@@ -24,12 +24,12 @@ main{max-width:1060px;margin:0 auto;padding:6px 20px 60px}
 .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:110px}
 .stat .v{font-size:16px;font-weight:700}
 .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
-/* review-7: 1fr columns kept their content min-width — the page overflowed
+/* 1fr columns kept their content min-width — the page overflowed
    320px phones (379px wide); minmax(0,1fr) lets cards shrink */
 #grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:820px){#grid{grid-template-columns:minmax(0,1fr)}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-/* review-7: a note chip and its "find in Search" chip wrap as one unit */
+/* A note chip and its "find in Search" chip wrap as one unit */
 .sigpair{display:inline-flex;align-items:center;gap:6px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--border);
 border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--text);text-decoration:none}
@@ -152,19 +152,19 @@ $('themeBtn').onclick = () => applyTheme(document.body.classList.contains('light
 const parts = location.pathname.split('/').filter(Boolean);
 const KIND = parts[0] === 'perfumer' ? 'perfumer' : 'brand';
 let NAME = '';
-/* review-7: a truncated %E0%A4 sequence threw URIError and hung the page
+/* A truncated %E0%A4 sequence threw URIError and hung the page
    before any fetch ran — fall back to the raw path segment */
 try { NAME = decodeURIComponent(parts.slice(1).join('/')) || ''; }
 catch(e){ NAME = parts.slice(1).join('/'); }
-// Review-2: signature/accord chips link into /search filtered by this house/perfumer.
-// review-3: &mv=0 — Search's default min-votes (100) hid perfumes and made the
+// Signature/accord chips link into /search filtered by this house/perfumer.
+// &mv=0 — Search's default min-votes (100) hid perfumes and made the
 // chip counts disagree with Search (×11 → 9)
 const FACET = KIND === 'brand' ? 'brands' : 'perfumers';
 const FACET_URL = '/search#/?' + FACET + '=' + encodeURIComponent(NAME) + '&mv=0';   // U51: hash form — the bare query-string reader is legacy only
 
 function renderTimeline(tl){
   if(!tl || !tl.length) return;
-  /* review-7: fixed W=460 shrank to 5.8px labels on phones — size from the
+  /* Fixed W=460 shrank to 5.8px labels on phones — size from the
      container (the Timeline pattern) */
   const el0 = $('tlChart');
   const W = Math.max(300, el0.clientWidth || 460), H = 190, PAD = 34, max = Math.max(...tl.map(d => d[1]));
@@ -191,7 +191,7 @@ function mixChart(el, rows, colorOf, nameOf){
 }
 function load(){
   if(!NAME){ fail('no name in URL'); return; }
-  /* review-8 feature: collection release history (brand pages, non-blocking) */
+  /* Feature: collection release history (brand pages, non-blocking) */
   if(KIND === 'brand'){
     fetch('/api/collection_history?brand=' + encodeURIComponent(NAME)).then(r => r.ok ? r.json() : null).then(d => {
       if(!d || !d.groups || !d.groups.length) return;
@@ -211,7 +211,7 @@ function load(){
   }
   fetch('/api/' + KIND + '?name=' + encodeURIComponent(NAME)).then(r =>
     r.json().catch(() => ({})).then(j => {
-      /* review-3: a 404 body carries {error} — show it, not "HTTP 404" */
+      /* A 404 body carries {error} — show it, not "HTTP 404" */
       if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
       return j;
     })
@@ -239,17 +239,17 @@ function load(){
       `<div class="stat"${x[2] ? ` title="${esc(x[2])}"` : ''}><div class="v">${x[1]}</div><div class="k">${x[0]}</div></div>`).join('');
     $('statsRow').style.display = '';
     $('grid').style.display = '';
-    /* review-3: the hint said "launches of this house" on perfumer pages too,
+    /* The hint said "launches of this house" on perfumer pages too,
        and the √ scale went unlabelled */
     $('tlHint').textContent = (KIND === 'brand' ? 'launches of this house'
       : 'works by this perfumer') + ' by decade (√ scale)';
     renderTimeline(d.timeline);
-    TL_DATA = d.timeline;   /* review-7: resize re-render needs the data */
+    TL_DATA = d.timeline;   /* Resize re-render needs the data */
     if(d.signature && d.signature.length){
       $('sigChips').innerHTML = d.signature.map(x =>
-        /* review-5 :47 — the note NAME is the dossier link, so wrapping can
+        /* 47 — the note NAME is the dossier link, so wrapping can
            never orphan it; the Search link gets a real label instead of a
-           detached arrow. review-7: the pair wraps as one unit — the "find in
+           detached arrow. the pair wraps as one unit — the "find in
            Search" chip used to wrap away from its note */
         `<span class="sigpair"><a class="chip" href="/note/${encodeURIComponent(x.n)}" title="${esc(x.n)}: ${x.c} occurrences, ${x.lift}× the catalogue rate — open the note dossier">` +
         `${esc(x.n)}<span class="cnt">×${fmt(x.c)}</span><span class="lift">${x.lift}×</span></a>` +
@@ -257,18 +257,18 @@ function load(){
       $('sigCard').style.display = '';
     }
     mixChart($('dirChart'), d.dirs, r => dirVar(r.d), r => DIR_EN[r.d] || r.d);
-    /* review-5 :48 — Houses section (perfumer pages): launch counts + years */
+    /* 48 — Houses section (perfumer pages): launch counts + years */
     if(KIND === 'perfumer' && d.houses && d.houses.length){
       $('housesTable').innerHTML =
         '<tr><th>House</th><th>Launches</th><th>Years</th></tr>' +
         d.houses.map(x => `<tr><td><a class="pname" href="/brand/${encodeURIComponent(x.brand)}" title="Open the ${esc(x.brand)} dossier">${esc(x.brand)}</a></td><td>${fmt(x.n)}</td><td>${x.y0 || '—'}${x.y1 && x.y1 !== x.y0 ? '–' + x.y1 : ''}</td></tr>`).join('');
-      /* review-7: the 20-row cut needs its denominator (Morillas: 20 of 558) */
+      /* The 20-row cut needs its denominator (Morillas: 20 of 558) */
       const _hh = $('housesCard').querySelector('.hint');
       if(_hh && d.houseTotal > d.houses.length)
         _hh.textContent += ' · showing the top ' + d.houses.length + ' of ' + fmt(d.houseTotal) + ' houses';
       $('housesCard').style.display = '';
     }
-    /* review-8 feature: collaborations — shared credits ranked, works linked */
+    /* Feature: collaborations — shared credits ranked, works linked */
     if(KIND === 'perfumer' && d.collabs && d.collabs.length){
       $('collabsTable').innerHTML =
         '<tr><th>Perfumer</th><th>Shared</th><th>Sample releases</th></tr>' +
@@ -291,7 +291,7 @@ function load(){
     if(d.perfumes && d.perfumes.length){
       $('perfTitle').textContent = KIND === 'brand' ? 'Most-voted releases' : 'Most-voted works';
       const showBrand = KIND === 'perfumer';
-      /* review-8: perfumer pages carry the full searchable credits list + solo legend */
+      /* Perfumer pages carry the full searchable credits list + solo legend */
       if(showBrand && d.stats && d.stats.n)
         $('perfHint').innerHTML = 'top 30 by rating votes · <a href="' + FACET_URL + '">all ' +
           fmt(d.stats.n) + ' works in Search</a> · <b>solo</b> = sole credit';
@@ -313,14 +313,14 @@ function load(){
   }).catch(fail);
 }
 function fail(e){
-  // Review-2: .catch(fail) passes an Error object — show its message, not the object itself.
+  // .catch(fail) passes an Error object — show its message, not the object itself.
   const msg = (e && e.message) || e;
   $('loading').style.display = 'none';
   const _bs = $('bSub'); if(_bs) _bs.textContent = '—';
   $('err').style.display = 'block';
   $('err').textContent = 'Could not load dossier: ' + msg;
   $('bTitle').textContent = KIND === 'perfumer' ? 'Perfumer' : 'House';
-  /* review-3: the tab title stayed "Brand Dossier" on perfumer pages and on
+  /* The tab title stayed "Brand Dossier" on perfumer pages and on
      errors; and an unknown name should offer the closest matches */
   document.title = (KIND === 'perfumer' ? 'Perfumer' : 'House') + ' not found — Fragrantica Graph';
   if(NAME) fetch('/api/suggest?type=' + (KIND === 'perfumer' ? 'perfumers' : 'brands') +
@@ -339,7 +339,7 @@ function fail(e){
   }).catch(() => {});
 }
 load();
-/* review-7: the timeline sizes from clientWidth — re-render on resize/rotate */
+/* The timeline sizes from clientWidth — re-render on resize/rotate */
 let TL_DATA = null, _brRt;
 window.addEventListener('resize', () => {
   clearTimeout(_brRt);

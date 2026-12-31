@@ -4,7 +4,7 @@
 -- Run ONCE after each scrape/load finishes. The captured date comes from the
 -- data's own scraped_at, computed once per run; a date that already has a
 -- snapshot is skipped, so reruns and replays of an older scrape are no-ops
--- and every unrelated date's partition survives untouched (review-8 P0: the
+-- and every unrelated date's partition survives untouched (P0: the
 -- old `DELETE WHERE snapshot_date = today()` erased whichever snapshot
 -- happened to be dated the capture day — replaying September over December
 -- destroyed December).
@@ -40,7 +40,7 @@ ENGINE = MergeTree
 PARTITION BY snapshot_date
 ORDER BY (id);
 
--- review-8 P0: staging table for INTENTIONAL replacements only — the
+-- P0: staging table for INTENTIONAL replacements only — the
 -- automatic path below never deletes or swaps anything. To re-capture a date
 -- that already has a snapshot (e.g. a same-day re-scrape with updated data),
 -- stage the new rows for that ONE date and swap just that partition:
@@ -58,13 +58,13 @@ ORDER BY (id);
 CREATE TABLE IF NOT EXISTS fragrantica.fragrance_snapshots_staging
 AS fragrantica.fragrance_snapshots;
 
--- review-4 pipeline: date by the data's own scrape date (the server's
+-- pipeline: date by the data's own scrape date (the server's
 -- _snap_tag uses toDate(max(scraped_at))); dating the same scrape by
 -- today() added an identical second snapshot the diff reported as
 -- "ready, 0 changes". Skip when that date is already captured — a re-run
 -- over the same scrape is then a no-op, and replaying an OLDER scrape can
--- no longer remove a newer snapshot (review-8 P0).
--- review-7 #1 [reg 1ac75be]: the aggregate must be a WITH scalar, not a
+-- no longer remove a newer snapshot (P0).
+-- [reg 1ac75be]: the aggregate must be a WITH scalar, not a
 -- SELECT expression beside plain columns — ClickHouse 26.11 throws Code 215
 -- NOT_AN_AGGREGATE for `SELECT toDate(max(scraped_at)), id, … ` without GROUP BY,
 -- which killed import.sh at "capture snapshot" (set -e) and never reached

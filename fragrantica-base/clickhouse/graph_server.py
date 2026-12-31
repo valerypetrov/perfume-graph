@@ -41,7 +41,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/metrics  Prometheus text counters (cache hit rates, status classes).
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
-  GET /api/refresh   (POST since review-7 #9) clears the in-memory cache.
+  GET /api/refresh   (POST since clears the in-memory cache.
   GET /api/playground/schema
                     the four SELECT-able tables: column structure + row counts.
   GET /static/<file>  immutable per-snapshot pack files (manifest.json is
@@ -103,7 +103,7 @@ NOTE_TPL = os.path.join(BASE, 'note-template.html')
 COMPARE_TPL = os.path.join(BASE, 'compare-template.html')
 GIFT_TPL = os.path.join(BASE, 'gift-template.html')
 TTL = 300  # seconds; ClickHouse data is a daily snapshot, so this is plenty
-# review-4 F1/F9: hard staleness cap — with the snapshot tag unchanged, a
+# F1/F9: hard staleness cap — with the snapshot tag unchanged, a
 # manual CH surgery must not keep aggregates/force-page stale forever;
 # /api/refresh still invalidates everything instantly
 AGG_MAX_AGE = 900
@@ -141,7 +141,7 @@ API_PASS_FILE = os.environ.get('PERFUME_API_PASS_FILE',
 
 
 def _api_headers():
-    """Review-3: run as the dedicated loopback-only 'api' ClickHouse user
+    """run as the dedicated loopback-only 'api' ClickHouse user
     instead of the password-less default; fall back to default when the pass
     file is absent so a fresh checkout still works."""
     try:
@@ -178,7 +178,7 @@ def ch(sql):
                 raise RuntimeError('CH error: ' + out[:1500])
             return [json.loads(l) for l in out.splitlines() if l.strip()]
         except socket.timeout:
-            # review-9 P2-23: a query that outlived the socket timeout is slow,
+            # a query that outlived the socket timeout is slow,
             # not a stale connection — retrying would just hold the thread again
             try:
                 conn.close()
@@ -241,7 +241,7 @@ def ch_comments(sql):
 # Password: ~/.perfume-graph/playground.pass (0600, outside the repo).
 PG_PASS_FILE = os.environ.get('PLAYGROUND_PASS_FILE',
                               os.path.expanduser('~/.perfume-graph/playground.pass'))
-# review-7 #2: the audit log path must exist on Linux too — ~/Library/Logs is
+# The audit log path must exist on Linux too — ~/Library/Logs is
 # macOS-only, and on a VPS the service home is /opt/perfume-graph
 if sys.platform == 'darwin':
     PG_LOG = os.path.expanduser('~/Library/Logs/perfume-graph-playground.log')
@@ -256,7 +256,7 @@ PG_MAX_SQL = 4096
 PG_MAX_BODY = 8192
 PG_BURST = 10            # token bucket: burst + steady refill per client IP
 PG_REFILL = 1.0 / 3.0    # tokens/sec (~20/min)
-# review-7 #9: cap the bucket map (spoofed XFF entries cannot grow it forever)
+# Cap the bucket map (spoofed XFF entries cannot grow it forever)
 # and give each IP an hourly budget below the shared 300/h playground quota,
 # so one user cannot exhaust it for everyone
 PG_MAX_BUCKETS = 4096
@@ -291,18 +291,18 @@ _PG_FORMAT = re.compile(
     r'Compact|Block|One|Vertical|Equal|Linear|Pass|Hive|SQLite|ODBC|JDBC|MongoDB|'
     r'Space|JSONCompact|JSONColumns|JSONEachRow|JSONStrings|JSONStream|SingleRow)\b',
     re.IGNORECASE)
-# review-3: ClickHouse errors that leaked internals (version, host) or confused
+# ClickHouse errors that leaked internals (version, host) or confused
 # users — mapped to plain text before they reach the browser (audit keeps raw).
 _PG_ERR_MAP = {
     '396': 'result exceeds the server\'s 2,000-row cap — a LIMIT above 2000 will not fit; aggregate or narrow the rows',
     '159': 'query exceeded the 15 s limit — narrow the scan or aggregate',
     '158': 'server limit reached — narrow the query (WHERE, LIMIT, aggregate)',
     '241': 'query aborted by server limits — narrow the query',
-    # review-7: a bad/missing {name} parameter showed the raw "Code: 457"
+    # A bad/missing {name} parameter showed the raw "Code: 457"
     '457': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
     # this CH build answers UNKNOWN_QUERY_PARAMETER with 456
     '456': 'query parameter problem — a {placeholder} was not set or had the wrong type; check the params panel',
-    # Claude review P2 #8: ACCESS_DENIED — a table the playground user has no
+    # ACCESS_DENIED — a table the playground user has no
     # grant for; without a mapping the raw text (incl. the CH user name) leaks
     '497': 'table not allowed — the playground user may only read the catalogue tables',
 }
@@ -344,7 +344,7 @@ def validate_playground_sql(q):
         return 'FORMAT clause is not allowed'
     ok = PG_TABLES | {'fragrantica.' + t for t in PG_TABLES}
     aliases = {m.group(1).lower() for m in re.finditer(r'\b([A-Za-z_]\w*)\s+AS\s*\(', q2)}
-    # Claude review P2 #8: each FROM/JOIN gets its OWN 120-char window — the
+    # Each FROM/JOIN gets its OWN 120-char window — the
     # old pattern consumed the window, so a JOIN or subquery inside it was
     # never scanned ("FROM fragrances f JOIN numbers_mt(1e9) n ON 1" passed)
     for m in re.finditer(r'\b(?:FROM|JOIN)\b', q2, re.IGNORECASE | re.DOTALL):
@@ -357,7 +357,7 @@ def validate_playground_sql(q):
         _cs = _PG_CLAUSE_STOP.search(window)
         if _cs:
             window = window[:_cs.start()]
-        # review-3: comma joins ("FROM a, b") used to check only the first
+        # Comma joins ("FROM a, b") used to check only the first
         # identifier — every top-level part of the join list is validated now
         # (depth tracking keeps commas inside arrayExists(f(x, y), col) whole;
         # grants remain the real wall for quoted names)
@@ -388,7 +388,7 @@ def validate_playground_sql(q):
 
 
 def _pg_allow(ip):
-    """None = allowed, else the friendly deny reason (review-7 #9: burst
+    """None = allowed, else the friendly deny reason (burst
     bucket + per-IP hourly budget + a capped map)."""
     now = time.time()
     with _pg_buckets_lock:
@@ -437,9 +437,9 @@ def ch_playground(sql, pwd, params=None, qid=None):
     headers: the native CLI's password handshake rejects every non-empty
     password on this CH 26.11 pair while HTTP accepts the same creds
     (verified 2026-12), so the CLI subprocess cannot be used here.
-    review-3 feature 9: `params` fills {name:Type} query placeholders via
+    feature 9: `params` fills {name:Type} query placeholders via
     param_<name> URL args; the X-ClickHouse-Summary header is returned for
-    run stats. review-7: `qid` tags the query so a client abort can
+    run stats. `qid` tags the query so a client abort can
     KILL QUERY it (see _pg_kill)."""
     qd = {'database': 'fragrantica', 'default_format': 'JSONCompact',
           'wait_end_of_query': '1'}
@@ -459,7 +459,7 @@ def ch_playground(sql, pwd, params=None, qid=None):
     except urllib.error.HTTPError as e:
         raise RuntimeError(' '.join(e.read().decode('utf-8', 'replace').split())[:500])
     except urllib.error.URLError as e:
-        # review-3: TimeoutError is NOT wrapped — it propagates so the handler
+        # TimeoutError is NOT wrapped — it propagates so the handler
         # can answer 408 (the old subprocess.TimeoutExpired branch was dead)
         raise RuntimeError('CH transport error: %s' % getattr(e, 'reason', e))
     if not out.strip():
@@ -475,7 +475,7 @@ def ch_playground(sql, pwd, params=None, qid=None):
 
 
 def _pg_kill(qid):
-    """review-7: cancel stopped the browser but the query kept running on CH
+    """cancel stopped the browser but the query kept running on CH
     and held 1 of the 2 slots — KILL QUERY frees it at once. Best-effort:
     the 15 s profile cap is the backstop. Runs as the loopback default user
     (the api/playground accounts are readonly and cannot kill)."""
@@ -496,16 +496,16 @@ _pg_schema_cache = {'v': None}
 
 
 def pg_schema():
-    v = _pg_schema_cache['v']    # cycle-4: single read — _do_refresh clears the
+    v = _pg_schema_cache['v']    # single read — _do_refresh clears the
     if v is None:                # global between check and return (TOCTOU→None)
-        gen = _cache_gen          # cycle-2 P2-2: capture before the build
+        gen = _cache_gen          # Capture before the build
         out = []
         for t in sorted(PG_TABLES):
             cols = [{'name': r['name'], 'type': r['type']}
                     for r in ch('DESCRIBE TABLE ' + t)]
             n = ch('SELECT count() AS n FROM ' + t)[0]['n']
             out.append({'name': t, 'rows': n, 'columns': cols})
-        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build clears the
+        # + a refresh landing mid-build clears the
         # cache; republishing the pre-refresh `out` would resurrect stale schema
         # under a same-day tag — check AND publish under the refresh's lock
         with _cache_lock:
@@ -644,13 +644,13 @@ _FIVE = ("round(ifNull(rating_hist['5'],0) / nullIf(rating_hist['1']"
          "+rating_hist['5'], 0), 3) AS five")
 
 # The same flag as a SQL predicate: leaderboards drop thin 5-star-spam entries
-# in the query instead of only badge-ing them (review-3 ff8).
+# In the query instead of only badge-ing them (ff8).
 _NOT_FLAGGED = ("(ifNull(rating_votes,0) >= 1000 OR ifNull(rating_hist['5'],0) <= 0.8 * ("
                 "ifNull(rating_hist['1'],0)+ifNull(rating_hist['2'],0)+ifNull(rating_hist['3'],0)"
                 "+ifNull(rating_hist['4'],0)+ifNull(rating_hist['5'],0)))")
 
 
-# review-4 #4: ClickHouse lower()/positionCaseInsensitive() are ASCII-only —
+# ClickHouse lower()/positionCaseInsensitive() are ASCII-only —
 # "hermes" missed "Hermès", lower(brand) left "Ésika" unfolded. Fold
 # precomposed Latin accents (NFKD-derived; ligatures/ß skipped) so SQL
 # translate() and the Python token fold agree character-for-character.
@@ -691,10 +691,10 @@ _fold_cols = None
 
 
 def _fold_cols_ready():
-    """review-5 :65 — true once the import-normalized fold columns are
+    """True once the import-normalized fold columns are
     populated (backfill_folds.py): search/lookup/suggest then match the
     precomputed keys instead of the per-row replaceRegexpAll chain.
-    review-7: keyed per snapshot with a 60 s TTL on False — a False
+    keyed per snapshot with a 60 s TTL on False — a False
     remembered forever pinned the slow path even after the backfill ran."""
     global _fold_cols
     try:
@@ -702,10 +702,10 @@ def _fold_cols_ready():
     except Exception:
         return False
     now = time.time()
-    fc = _fold_cols              # cycle-4: single read — _do_refresh sets the
+    fc = _fold_cols              # single read — _do_refresh sets the
     if (fc is None or fc[0] != snap        # global to None between the check and
             or (not fc[1] and now - fc[2] > 60)):  # the return (TOCTOU→TypeError)
-        gen = _cache_gen          # cycle-2 P2-2: capture before the build
+        gen = _cache_gen          # Capture before the build
         try:
             ok = bool(ch(
                 "SELECT countIf(name != '' AND name_fold = '') = 0"
@@ -713,7 +713,7 @@ def _fold_cols_ready():
                 " FROM fragrances")[0]['ok'])
         except Exception:
             ok = False
-        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build resets
+        # + a refresh landing mid-build resets
         # _fold_cols to None; republishing (snap, ok) under the unchanged
         # same-day tag would pin the pre-refresh readiness — answer this request
         # from `ok`, cache only if held, under the refresh's lock
@@ -826,7 +826,7 @@ ORDER BY id
 
 # undirected "smells like" edges across the full 140k base (votes >= 2),
 # deduplicated per pair with the UNIFIED direction rule — powers LOD edge
-# drawing. Claude review P2 #5: the key (up, -down, -id) mirrors
+# Drawing. the key (up, -down, -id) mirrors
 # _edge_rank() and build_base_graph.py so cloud and force agree on which
 # direction of a both-ways pair survives (was: max(up) here vs (up+down, up)
 # in Python — 1,100 live pairs disagreed, 129 drew dashed-vs-solid)
@@ -903,7 +903,7 @@ def note_match_notes(sel):
 
 
 def _edge_rank(up, down, eid):
-    """Unified edge-direction rule (Claude review P2 #5): of a pair's both-ways
+    """Unified edge-direction rule (of a pair's both-ways
     rows the winner has most up-votes; ties go to fewer down-votes, then the
     smaller source id. Mirrored by EDGE_ALL_SQL's argMax key and by
     build_base_graph.py — keep all three in sync."""
@@ -921,7 +921,7 @@ def _force_payload(ids, total):
                       r['family'], r['perfumers'], r['top'], r['mid'], r['base'], r['flat'],
                       r['acc'], r['rating'], r['rvotes'], r['have'], r['had'], r['want'],
                       r['votes']])
-    # review-9 P1-5: index by the COMPLETED nodes order — the old map came from
+    # index by the COMPLETED nodes order — the old map came from
     # the vote-ranked `ids` list, but the unordered IN(...) query can return rows
     # in a different order, silently misattaching every edge to the wrong perfume
     pos = {row[0]: k for k, row in enumerate(nodes)}
@@ -956,7 +956,7 @@ def build_note_perfumes(q, sel=None):
 def build_family_perfumes(name):
     """Force payload for one scent family's members; None when the family is unknown."""
     fam = _hl(name)
-    # review-9 count-consistency: count against LIVE fragrances like the members
+    # Count-consistency: count against LIVE fragrances like the members
     # query below — raw scent_families rows include orphans and inflated the total
     total = ch(f"SELECT count() AS c FROM scent_families sf"
                f" INNER JOIN (SELECT id FROM fragrances) fr ON sf.perfume_id = fr.id"
@@ -1020,7 +1020,7 @@ def get_neighbors(pid):
     if not items:
         return {'nodes': [], 'edges': [], 'total': 0}
     idlist = ','.join(str(i) for i, _ in items)
-    # review-9 P1-7: nodes must come back in the same Wilson-ranked order as
+    # nodes must come back in the same Wilson-ranked order as
     # edges — the IN() query is unordered, so index the rows and walk items
     byid = {r['id']: r for r in ch(f"SELECT {TOP_COLS} FROM fragrances WHERE id IN ({idlist})")}
     nodes = []
@@ -1071,7 +1071,7 @@ def get_similar_batch(ids):
         a, b = e['id'], e['similar_id']
         if a == b:
             continue
-        # unified rule (Claude review P2 #5): (up, -down, -id) — the id rides
+        # Unified rule ((up, -down, -id) — the id rides
         # along so the tie-break stays deterministic whatever order rows arrive in
         rank = _edge_rank(e['up'], e['down'], e['id'])
         pair = (e['up'], e['down'], e['id'])
@@ -1096,7 +1096,7 @@ def get_similar_batch(ids):
     return out
 
 def get_perfume_batch(ids):
-    """Feature #3 (Claude review): one PK lookup for many ids — the watchlist
+    """Feature #3: one PK lookup for many ids — the watchlist
     used to fire a full /api/perfume dossier (~8 queries incl. layering) per
     item, so 500 items meant 500 requests. Returns the TOP_COLS fields the
     watchlist reads (refreshRatings: rating/year; catalog check: brand/name/
@@ -1118,15 +1118,15 @@ def lookup_perfume(q):
     then prefix, then containment, then community votes."""
     if not q:
         return {'nodes': []}
-    # review-7 #6: FOLD FIRST, then tokenise on Unicode \W+ — the old class
+    # FOLD FIRST, then tokenise on Unicode \W+ — the old class
     # treated 'É' as a separator and dropped it ('Ésika' -> 'sika', no Ésika
     # back), and 'chanel n°5' lost its 'n'/'5' tokens to the len>=2 filter
     toks = [t for t in re.split(r'\W+', _fold(q.lower())) if t][:6]
     if not toks:
         toks = [_fold(q.lower())[:40]]
-    # review-4 #4: accent-folded UTF-8 matching; exact brand match ranks
+    # Accent-folded UTF-8 matching; exact brand match ranks
     # above token counts ("hermes" now finds Terre d'Hermès)
-    # review-5 :65 — the precomputed fold columns replace the regex chain
+    # 65 — the precomputed fold columns replace the regex chain
     # once populated (lookup shares the search keys)
     if _fold_cols_ready():
         lk = "concat(brand_fold, ' ', name_fold)"
@@ -1147,7 +1147,7 @@ def lookup_perfume(q):
               " ifNull(have,0)+ifNull(had,0)+ifNull(want,0) DESC LIMIT 5")
     nodes = [_node_row(r) for r in rows]
     out = {'nodes': nodes}
-    # review-7 #6: zero matches still get a hint ('sauvge' -> Sauvage) —
+    # Zero matches still get a hint ('sauvge' -> Sauvage) —
     # the graph search fallback and the shelf picker render didYouMean
     if not nodes:
         dym = _did_you_mean(q)
@@ -1297,7 +1297,7 @@ def build_cloud():
         if ai is None or bi is None or ai == bi:
             continue
         ea.append(ai); eb.append(bi); ev.append(e['v']); ed.append(e['down'])
-    # cycle-3 P2-6: ship the accord dictionary WITH the cloud — the client colors
+    # Ship the accord dictionary WITH the cloud — the client colors
     # cloud indices from this payload's own list, so a stale page's ACCORD_ORDER
     # can never mislabel a newer cloud's colors/legend
     cx, cy = _cloud_coords(ids)   # feature #15: composition-embedding columns
@@ -1405,14 +1405,14 @@ _RSTD = ("if(ifNull(rating_votes,0) >= 50, ifNull(sqrt(greatest(0, "
 SEARCH_COLS += ", " + _RSTD + " AS rstd"
 
 # 'rating' uses Bayesian shrinkage toward the base mean (prior 150 votes,
-# review-3 ff8: the old prior 500 buried genuine mid-volume ratings) so
+# Ff8: the old prior 500 buried genuine mid-volume ratings) so
 # obscure 5.0-with-3-votes entries don't top the list — same idea as decant.
 _SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 150 * "
            "(SELECT avg(rating_avg) FROM fragrances)) / (ifNull(rating_votes,0) + 150))")
 
 
 def _shrunk_col(col, hist):
-    """Shrinkage twin of _SHRUNK for the quality columns (review-3 ff8):
+    """Shrinkage twin of _SHRUNK for the quality columns (ff8):
     same prior, base mean taken from the column's own catalogue average."""
     v = f"arraySum(mapValues({hist}))"
     return (f"(({v} * ifNull({col},0) + 150 * (SELECT avg({col}) FROM fragrances))"
@@ -1421,19 +1421,19 @@ SORT_SQL = {
     'rating': _SHRUNK + " DESC, votes DESC, id ASC",
     'votes': 'votes DESC, id ASC',
     'popularity': 'popularity DESC, id ASC',
-    # feature #2 (Claude review): what's hot NOW — recent community activity
+    # feature #2: what's hot NOW — recent community activity
     # over overall size (corr(recent, popularity) = 0.86, so the ratio
     # separates risers from incumbents); ≥100-vote floor, below-floor rows
     # score -1 and sink
     'trending': ("if(rating_votes >= 100, recent_magnitude / (popularity + 1000), -1)"
                  " DESC, id ASC"),
     'year': 'ifNull(year,0) DESC, id ASC',
-    'name': 'trimBoth(name) ASC, id ASC',  # review-3: leading-space names sorted first
+    'name': 'trimBoth(name) ASC, id ASC',  # Leading-space names sorted first
     'longevity': _shrunk_col('longevity_avg', 'longevity_hist') + " DESC, id ASC",
     'sillage': _shrunk_col('sillage_avg', 'sillage_hist') + " DESC, id ASC",
     'price': _shrunk_col('price_value_avg', 'price_value_hist') + " DESC, id ASC",
     'controversial': 'if(ifNull(rating_votes,0) >= 300, rstd, -1) DESC, votes DESC, id ASC',
-    # review-4 #5: a vote floor — 78-vote rstd outliers (SpongeBob for
+    # A vote floor — 78-vote rstd outliers (SpongeBob for
     # Girls) topped the sort before
 }
 
@@ -1455,7 +1455,7 @@ _LIST_PARAMS = ('genders', 'dirs', 'notes', 'accords', 'brands',
 
 
 def _raw_list_params(qs, raw):
-    """review-3: re-split list params on RAW commas before percent-decoding
+    """re-split list params on RAW commas before percent-decoding
     (mirrors the client's paramsFromRaw): an encoded %2C inside one name
     ("H%C3%B6v%C3%A9+Parfumeur%2C+Ltd.") stays a single value, while a plain
     "Dior,Chanel" still yields two. Repeated params accumulate."""
@@ -1472,7 +1472,7 @@ def _raw_list_params(qs, raw):
         qs[k] = vals
 
 
-# review-5: reviewed note-alias vocabulary for the nvar=1 "include variants"
+# Reviewed note-alias vocabulary for the nvar=1 "include variants"
 # expansion. Keys are lowercased filter values; values are the case-
 # insensitive stems allowed to widen the match (corpus variants like
 # "Madagascar Vanilla" under "vanilla"). The blind 5-char stem matched
@@ -1549,10 +1549,10 @@ def search_clauses(p):
             # query instead of dropping the filter (q=香水 used to return all)
             toks = [q.lower()]
         for t in toks:
-            # review-4 #4: accent-folded UTF-8 matching on all three fields
+            # Accent-folded UTF-8 matching on all three fields
             h = _hl(_fold(t))
             if _fold_cols_ready():
-                # review-5 :65 — precomputed import-time keys: no per-row
+                # 65 — precomputed import-time keys: no per-row
                 # replaceRegexpAll chain (cold search was 1.0-2.5 s)
                 w.append(f"(positionCaseInsensitiveUTF8(brand_fold, {h}) > 0"
                          f" OR positionCaseInsensitiveUTF8(name_fold, {h}) > 0"
@@ -1565,7 +1565,7 @@ def search_clauses(p):
                if g in ('female', 'male', 'unisex')]
     if genders:
         w.append("gender IN (" + ','.join("'%s'" % g for g in genders) + ")")
-    # review-7: the note dossier's Top/Heart/Base rows link here — filter by
+    # The note dossier's Top/Heart/Base rows link here — filter by
     # the pyramid position field the selected notes must appear in
     _PYR_COL = {'top': 'top_notes', 'heart': 'middle_notes', 'mid': 'middle_notes',
                 'base': 'base_notes', 'other': 'flat_notes', 'flat': 'flat_notes'}
@@ -1593,26 +1593,26 @@ def search_clauses(p):
     # perfumers stays table-qualified: the SEARCH_COLS output alias of the same name shadows the Array column in WHERE (CH Code 43).
     # values arrive pre-split (_raw_list_params / repeated params) — one
     # decoded comma inside a value is part of the name, not a separator
-    # review-3 feature 3: nvar=1 adds "include variants" matching for notes
+    # Feature 3: nvar=1 adds "include variants" matching for notes
     nvar = (p.get('nvar') or ['0'])[0] == '1'
     for key, arr in (('notes', _NOTE_ARR), ('accords', 'accords'), ('perfumers', 'fragrances.perfumers')):
         vals = [v.strip()[:120] for v in p.get(key, []) if v.strip()][:40]
         if vals:
             clauses = ["hasAny(" + arr + ", [" + ','.join(_hl(v) for v in vals) + "])"]
             if nvar and key == 'notes':
-                # review-5: the blind 5-char stem ("Black Pepper" -> "Black")
+                # The blind 5-char stem ("Black Pepper" -> "Black")
                 # pulled Black Currant and "Orang" pulled Mandarin Orange into
                 # Orange Blossom. Expansion now uses the reviewed NOTE_VARIANTS
                 # vocabulary; notes outside the table match exactly.
                 for v in vals:
                     for st in NOTE_VARIANTS.get(v.lower(), ()):
-                        # review-7 #6: leading word boundary, not substring —
+                        # Leading word boundary, not substring —
                         # 'oud' no longer drags in Cloudberry, 'apple' no
                         # longer Pineapple; pre-modified spellings
                         # ('Ethiopian Black Pepper') still match
                         clauses.append("arrayExists(n -> match(lower(n), '\\\\b"
                                        + st + "'), " + arr + ")")
-                    # review-7 #8: alias-table siblings are exact spellings
+                    # Alias-table siblings are exact spellings
                     for alt in _note_alias_siblings(v.lower()):
                         clauses.append("arrayExists(n -> lower(n) = " + _hl(alt.lower())
                                        + ", " + arr + ")")
@@ -1672,7 +1672,7 @@ def search_clauses(p):
     for key, arr in (('xnotes', _NOTE_ARR), ('xaccords', 'accords')):
         vals = [v.strip()[:120] for v in p.get(key, []) if v.strip()][:40]
         if vals:
-            # review-7: exclusion takes the note's known variants too —
+            # Exclusion takes the note's known variants too —
             # excluding "Agarwood (Oud)" used to leave plain "Oud" rows;
             # stored notes keep their spelling, so compare case-insensitively
             if key == 'xnotes':
@@ -1708,8 +1708,8 @@ def search_clauses(p):
     for key, col in (('mr', 'rating_avg'), ('ml', 'longevity_avg'),
                      ('ms', 'sillage_avg'), ('mpv', 'price_value_avg')):
         raw_v = (p.get(key) or [''])[0]
-        # review-7: float() takes full-width digits — keep ASCII-only;
-        # review-8: clamp into the shared _NUM_RANGES bound (ms caps at 4)
+        # Float() takes full-width digits — keep ASCII-only;
+        # Clamp into the shared _NUM_RANGES bound (ms caps at 4)
         if not re.fullmatch(r'[0-9]+(\.[0-9]+)?', raw_v or ''):
             continue
         hi = _NUM_RANGES[key][1]
@@ -1719,19 +1719,19 @@ def search_clauses(p):
     return w
 
 
-# review-8: same bounds as the client NUM_RANGE; DB score caps are 5/5/4/5
+# Same bounds as the client NUM_RANGE; DB score caps are 5/5/4/5
 # (rating/longevity/sillage/price-value); mv cap a guard (max 105693).
 _NUM_RANGES = {'ymin': (1800, 2100), 'ymax': (1800, 2100), 'mv': (0, 10000000),
                'mr': (0, 5), 'ml': (0, 5), 'ms': (0, 4), 'mpv': (0, 5)}
-# review-9 P1-4: years and vote counts are integers — a decimal like ymin=2020.5
+# years and vote counts are integers — a decimal like ymin=2020.5
 # passed validation but _dig() then dropped the condition, so the filter silently
 # vanished; only the score fields accept decimals
 _NUM_INT_FIELDS = ('ymin', 'ymax', 'mv')
 
 
 def _num_param_errors(qs):
-    """review-7: malformed numeric params were silently dropped; review-8:
-    out-of-range values also 400, naming the field and its bounds; review-9:
+    """malformed numeric params were silently dropped; 
+    out-of-range values also 400, naming the field and its bounds; 
     integer fields reject decimals so validation matches what _dig() keeps."""
     bad = []
     for k in ('ymin', 'ymax', 'mv', 'mr', 'ml', 'ms', 'mpv'):
@@ -1742,7 +1742,7 @@ def _num_param_errors(qs):
         if not re.fullmatch(pat, v):
             bad.append(k + '=' + v[:16])
             continue
-        # review-9 P2-5: _dig() caps integers at 10 digits — reject the same
+        # _dig() caps integers at 10 digits — reject the same
         # length here so an over-long value 400s instead of passing validation
         # and being silently dropped by _search_where
         if k in _NUM_INT_FIELDS and len(v) > 10:
@@ -1754,7 +1754,7 @@ def _num_param_errors(qs):
     return bad
 
 
-# review-8 feature: empty-result recovery — for each active filter, how many
+# Feature: empty-result recovery — for each active filter, how many
 # matches come back with that one filter removed (client shows the top 3)
 _RELAX_LABELS = [
     ('q', 'query text'), ('genders', 'gender'), ('dirs', 'direction'),
@@ -1773,7 +1773,7 @@ _RELAX_LABELS = [
 def _search_count(p):
     """The count /api/search would return for p — the same WHERE plus the
     sort-specific loved join, so relaxation previews never promise rows the
-    search cannot actually return (review-9 P1-3)."""
+    search cannot actually return."""
     w, sort_key, gated = _search_where(p)
     base = (' WHERE ' + ' AND '.join(w)) if w else ''
     join = _LOVED_JOIN if sort_key == 'loved' else ''
@@ -1826,12 +1826,12 @@ def _search_where(p):
         sort_key = 'rating'  # unknown sort (e.g. sort=bogus) must not skip the gate
     gated = False
     if sort_key != 'loved':
-        # one rule everywhere (review-3 ff8): the troll gate is a SQL condition,
+        # One rule everywhere (ff8): the troll gate is a SQL condition,
         # never just a UI badge — loved carries its own >=3-opinion floor
         w.append(_TROLL_GATE)
         gated = True
     if sort_key == 'rating':
-        # review-7 #5: the top-rated landing led with 5-star-spam entries the
+        # The top-rated landing led with 5-star-spam entries the
         # app's own flag already caught (6 of the first 24: Nusuk Ateeq 809
         # votes 85% five-star, Spiderman 275 votes 91%) — filtering in SQL
         # keeps search, result stats and the CSV describing the same set
@@ -1867,13 +1867,13 @@ def build_result_stats(p):
 
 
 def _best_rel(q):
-    """ORDER BY expression for relevance ranking (review-3 ff4): exact name,
+    """ORDER BY expression for relevance ranking (ff4): exact name,
     then prefix, then contains, then how many query tokens the name carries,
     then brand contains, then votes. Shared by /api/search and export.csv.
-    review-5: normalized full-name match (accents/punctuation stripped on
+    normalized full-name match (accents/punctuation stripped on
     both sides) ranks first so the original Terre d'Hermès beats its flankers;
     house+name full match covers 'le labo santal 33'; notes are a secondary
-    signal below the name tiers. review-7 #6: every tier runs on the FOLDED
+    signal below the name tiers. every tier runs on the FOLDED
     text (unfolded tiers 3-5 let an accented original lose to its own
     flankers), an exact-brand tier ordered by votes lands house queries on
     the house ('le labo' -> Le Labo before substring luck), and the token
@@ -1881,13 +1881,13 @@ def _best_rel(q):
     'Vanille'/'Lemon', folded brand+name carries house tokens)."""
     q = (q or '').strip()[:60]
     qh = _hl(q.lower())
-    # review-7 #6: fold BEFORE tokenising, on Unicode \W+ — the old class
+    # Fold BEFORE tokenising, on Unicode \W+ — the old class
     # treated 'É' as a separator and dropped it ('Ésika' -> 'sika')
     toks = [t for t in re.split(r'\W+', _fold(q.lower())) if t][:6]
     if not toks:
         # CJK and other scripts survive only as one raw token; escape regex
         # metacharacters so a punctuation-heavy query cannot break match()
-        # review-9 P2-23
+        # 
         toks = [re.sub(r'([.$*+?()|\[\]{}\\^-])', r'\\\1', q.lower())]
     # precomputed fold columns when populated, regex chain otherwise —
     # both wrapped in the punctuation-strip so every tier compares against
@@ -1909,12 +1909,12 @@ def _best_rel(q):
         qnh = _hl(qn)
         parts.append(f'({nn} = {qnh}) DESC')
         parts.append(f'({bnn} = {qnh}) DESC')
-        # review-7 #6: exact-brand tier — votes decide inside the house
+        # Exact-brand tier — votes decide inside the house
         parts.append(f'({bn} = {qnh}) DESC')
         # when the query IS a house, its lineup orders by votes: the
         # name-prefix tier below otherwise lets a flanker subline ('hermes'
         # -> 20 Hermessence rows) bury the house's icons
-        # review-9 P1-9: bounded LRU, not the snapshot-keyed aggregate cache —
+        # bounded LRU, not the snapshot-keyed aggregate cache —
         # every distinct query text used to add a permanent brandq: entry plus
         # a _rebuild_locks entry that were never evicted
         if _bounded('brandq:' + qn, TTL, lambda: bool(ch(
@@ -1939,7 +1939,7 @@ def _best_rel(q):
     return ', '.join(parts)
 
 
-# review-7 #8: ONE reviewed alias table — spelling variants of the same note,
+# ONE reviewed alias table — spelling variants of the same note,
 # keyed by the canonical (most frequent) corpus spelling. Used by note_trend
 # merging, the note dossier's "same note, other spelling" list and the nvar
 # expansion, so a renamed note counts as one note everywhere. Distinct notes
@@ -1967,7 +1967,7 @@ def _note_canon(low):
 
 
 def _note_canon_case(col):
-    """review-8 P1: SQL mirror of _note_canon over the reviewed alias table —
+    """SQL mirror of _note_canon over the reviewed alias table —
     grouping by this expression lets uniqExact(id) count a perfume once even
     when two of its layers carry different spellings of the same note."""
     parts = []
@@ -1991,7 +1991,7 @@ def _note_alias_siblings(low):
 
 
 def _shrunk_lift(c, n, p, k=_LIFT_K):
-    """review-7 #8: one shrunk lift for every page — (c+k·p)/(n+k) over the
+    """one shrunk lift for every page — (c+k·p)/(n+k) over the
     base rate p, so tiny samples (Beer/Ale ×1001.63 on 1 perfume) collapse
     toward 1 instead of topping the list."""
     if not p or n + k <= 0:
@@ -2000,7 +2000,7 @@ def _shrunk_lift(c, n, p, k=_LIFT_K):
 
 
 def _note_variant_expansion(vals):
-    """review-5: which distinct corpus note names the nvar stems actually
+    """which distinct corpus note names the nvar stems actually
     pull in — the UI shows this next to the Include-variants checkbox so the
     expansion is never a black box."""
     stems = []
@@ -2020,7 +2020,7 @@ def _note_variant_expansion(vals):
 
 
 def _did_you_mean(q):
-    """review-7 #6: 'sauvge' gave 0 results and no hint — ngramDistance over
+    """'sauvge' gave 0 results and no hint — ngramDistance over
     the folded names offers the nearest ones when the result set is empty.
     ~0.3 s over the full table, and only the zero-result path pays for it."""
     qf = re.sub(r'[^0-9a-zа-яё]+', '', _fold((q or '').lower()))
@@ -2131,7 +2131,7 @@ SUG_TPL = {
     'brands': "SELECT brand AS n, count() AS c FROM fragrances"
               " WHERE positionCaseInsensitiveUTF8(" + _fold_sql('brand') + ", {h}) > 0"
               " GROUP BY brand ORDER BY c DESC LIMIT 8",
-    # review-5 P1: {{h}} in a plain (non-f) concat segment survived .format()
+    # P1: {{h}} in a plain (non-f) concat segment survived .format()
     # as the literal CH placeholder {h} -> syntax error; single braces here
     'notes': f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
              f" ARRAY JOIN ns AS note WHERE positionCaseInsensitiveUTF8(" + _fold_sql('note') + ", {h}) > 0"
@@ -2142,10 +2142,10 @@ SUG_TPL = {
     'perfumers': "SELECT x AS n, uniqExact(id) AS c FROM (SELECT id, perfumers FROM fragrances)"
                  f" ARRAY JOIN perfumers AS x WHERE positionCaseInsensitiveUTF8(" + _fold_sql('x') + ", {h}) > 0"
                  f" GROUP BY x ORDER BY c DESC LIMIT 8",
-    # review-3: the graph search box got a suggestion dropdown; it needs perfume names
-    # review-5 :22 — rank by lookup quality (exact folded name, then prefix /
+    # The graph search box got a suggestion dropdown; it needs perfume names
+    # 22 — rank by lookup quality (exact folded name, then prefix /
     # earliest position), not by duplicate-label counts that bury the exact
-    # perfume under its flankers. review-7 #6: the live template moved into
+    # Perfume under its flankers. the live template moved into
     # build_suggest (token-AND matching); this entry is the single-token shape
     'perfumes': "SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
                 " min(if(" + _fold_sql('name') + " = {h}, 0, 1)) AS exact,"
@@ -2158,13 +2158,13 @@ SUG_TPL = {
 SUG_TPL['xnotes'] = SUG_TPL['notes']
 SUG_TPL['xaccords'] = SUG_TPL['accords']
 
-# review-7: accords/perfumers suggestion vocabulary — folded once per
+# Accords/perfumers suggestion vocabulary — folded once per
 # snapshot, filtered in Python (ms) instead of a 0.66 s per-row regex fold
 # over ARRAY JOINs on every new prefix
 _SUG_VOCAB = {}
 
 
-# review-8 P1: explicit type→vocabulary map — the old startswith('accord')
+# P1: explicit type→vocabulary map — the old startswith('accord')
 # test routed 'xaccords' (Exclude accords) to perfumers, so that menu
 # offered perfumer names. Both accord types share one vocabulary.
 _SUG_COL = {'accords': 'accords', 'xaccords': 'accords', 'perfumers': 'perfumers'}
@@ -2178,27 +2178,27 @@ def _suggest_vocab(t, q):
         snap = 'x'
     e = _SUG_VOCAB.get(col)
     if not e or e[0] != snap:
-        gen = _cache_gen          # cycle-2 P2-2: capture before the build
+        gen = _cache_gen          # Capture before the build
         rows = ch("SELECT x AS n, count() AS c FROM (SELECT arrayJoin(%s) AS x"
                   " FROM fragrances) WHERE x != '' GROUP BY x" % col)
-        # review-8 P1: lowercase BEFORE folding (mirrors _fold_sql's
+        # P1: lowercase BEFORE folding (mirrors _fold_sql's
         # lowerUTF8-first order) — 'morillas' found nothing against the
         # folded-but-case-kept 'Alberto Morillas' entry
         e = (snap, [(_fold(r['n'].lower()), r['n'], int(r['c'])) for r in rows])
-        # cycle-2 P2-2 + cycle-3 P2-3: a refresh landing mid-build clears
+        # + a refresh landing mid-build clears
         # _SUG_VOCAB; republishing the pre-refresh vocab under the unchanged
         # same-day tag is exactly the stale-vocabulary survival — answer from
         # `e`, cache only if gen held, under the refresh's lock
         with _cache_lock:
             if _cache_gen == gen:
                 _SUG_VOCAB[col] = e
-    h = _fold(q[:40].lower())   # review-8 P1: same folding on entries and input
+    h = _fold(q[:40].lower())   # P1: same folding on entries and input
     hits = [(n, c) for fk, n, c in e[1] if (not h or h in fk)]
     hits.sort(key=lambda nc: -nc[1])
     return [{'n': n, 'c': c} for n, c in hits[:8]]
 
 
-# review-5 :22 — concentration token inside the name (Fragrantica carries
+# 22 — concentration token inside the name (Fragrantica carries
 # EDT/EDP/Parfum/... as a name suffix, not a column); longest alternatives
 # first so "Eau de Toilette" wins over "Eau"
 _CONC_RE = re.compile(
@@ -2226,9 +2226,9 @@ _IDS_LOCK = threading.Lock()
 
 
 def _id_exists(pid):
-    """review-7: neighbors/recommend answered 200 with an empty result for
+    """neighbors/recommend answered 200 with an empty result for
     ids that do not exist — the id set is built once per snapshot.
-    review-9 P1-8: snap and set publish together under a lock; a failed reload
+    snap and set publish together under a lock; a failed reload
     keeps the previous set instead of pinning a matching snap with a stale or
     absent one (which repeated 500s until the next refresh)."""
     try:
@@ -2236,7 +2236,7 @@ def _id_exists(pid):
     except Exception:
         return True          # CH down: do not 404 on a server problem
     with _IDS_LOCK:
-        gen0 = _cache_gen          # review-9 P1-3: capture the refresh generation
+        gen0 = _cache_gen          # capture the refresh generation
         if _IDS.get('snap') != snap:
             try:
                 new_set = {int(r['id']) for r in ch('SELECT id FROM fragrances')}
@@ -2245,10 +2245,10 @@ def _id_exists(pid):
                     return True              # never built: no 404 on server trouble
                 return pid in _IDS['set']    # keep serving the previous set
             if _cache_gen != gen0:
-                # review-9 P1-3: a refresh landed while the query ran — do not
+                # a refresh landed while the query ran — do not
                 # publish the pre-refresh set under the (unchanged) same-day
                 # snap tag, or it would be reused indefinitely (false 404s).
-                # cycle-2 P2-1: answer from new_set — _IDS['set'] is still empty
+                # Answer from new_set — _IDS['set'] is still empty
                 # on a first build, so serving from it 404'd every valid id
                 return pid in new_set
             _IDS['snap'] = snap
@@ -2257,19 +2257,19 @@ def _id_exists(pid):
 
 
 def build_suggest(t, q):
-    # review-4 #4: fold the query so accented/case variants stop caching []
-    h = _hl(_fold(q[:40].lower()))   # review-9 P2-6: _fold keeps case; columns are lowerUTF8'd
+    # Fold the query so accented/case variants stop caching []
+    h = _hl(_fold(q[:40].lower()))   # _fold keeps case; columns are lowerUTF8'd
     if t in ('accords', 'perfumers', 'xaccords'):
-        # review-7: per-snapshot vocabulary + Python substring filter
+        # Per-snapshot vocabulary + Python substring filter
         return _suggest_vocab(t, q)
     if t == 'perfumes':
-        # review-7 #6: token-AND matching — a contiguous substring missed
+        # Token-AND matching — a contiguous substring missed
         # 'lattafa khamrah' and 'terre d hermes' entirely; every folded
         # token must appear in the folded brand+name, exact match first
         toks = [x for x in re.split(r'\W+', _fold(q[:40])) if x][:6]
         if not toks:
             toks = [_fold(q[:40])]
-        qnh = _hl(re.sub(r'[^0-9a-zа-яё]+', '', _fold(q[:40].lower())))   # review-9 P2-6: exact target must be lowercase to match the folded column
+        qnh = _hl(re.sub(r'[^0-9a-zа-яё]+', '', _fold(q[:40].lower())))   # exact target must be lowercase to match the folded column
         if _fold_cols_ready():
             lk, nko = "concat(brand_fold, ' ', name_fold)", 'name_fold'
         else:
@@ -2278,7 +2278,7 @@ def build_suggest(t, q):
         rxn = "replaceRegexpAll(" + nko + ", '[^0-9a-zа-яё]+', '')"
         conds = ' AND '.join("positionCaseInsensitiveUTF8(%s, %s) > 0" % (lk, _hl(x))
                              for x in toks)
-        # Claude review P2 #13: carry the group's top-voted id — the client
+        # Carry the group's top-voted id — the client
         # focuses by id (the "Brand — Name" display string can re-match a
         # different release through /api/lookup)
         tpl = ("SELECT concat(brand, ' — ', name) AS n, any(name) AS nm, count() AS c,"
@@ -2291,7 +2291,7 @@ def build_suggest(t, q):
     else:
         tpl = SUG_TPL[t]
         if _fold_cols_ready():
-            # review-5 :65 — brands and notes match the precomputed fold columns
+            # 65 — brands and notes match the precomputed fold columns
             # (notes_fold is parallel to the note array; arrayZip keeps the
             # display name paired with its folded key)
             if t == 'brands':
@@ -2305,7 +2305,7 @@ def build_suggest(t, q):
                        " GROUP BY pair.1 ORDER BY c DESC LIMIT 8")
     rows = ch(tpl.format(h=h))
     if t == 'perfumes':
-        # review-5 :22 — show house AND concentration on every suggest row
+        # 22 — show house AND concentration on every suggest row
         for r in rows:
             r['conc'] = _concentration(r.get('nm', ''))
     return rows
@@ -2409,7 +2409,7 @@ def build_perfume(pid):
                   f" WHERE s.id = {pid} AND s.kind = '{kind}'"
                   f" ORDER BY s.up_votes + s.down_votes DESC, s.similar_id ASC LIMIT 40")
         rows = [r for r in rows if r['id'] is not None]
-        # review-3: also_liked edges carry no votes — rank those by the
+        # Also_liked edges carry no votes — rank those by the
         # neighbour's rating instead of leaving them in id order
         rows.sort(key=lambda r: (-_wilson(r['up'], r['down']), -(r['up'] + r['down']), -(r['rating'] or 0)))
         top = rows[:15]
@@ -2454,9 +2454,9 @@ def build_perfume(pid):
               AND (SELECT price_value_avg FROM fragrances WHERE id = {pid}) IS NOT NULL
               AND f.price_value_avg >= (SELECT price_value_avg FROM fragrances WHERE id = {pid}) + 0.3
             ORDER BY f.price_value_avg DESC, f.id ASC LIMIT 120""")
-        # review-4 #5: rank by Wilson confidence first, then price-value —
+        # Rank by Wilson confidence first, then price-value —
         # price-value-first let a ▲21/▼19 edge top a ▲7,739 dupe (Aventus)
-        # review-7 #5: Wilson × evidence — quality alone floated ▲30-168
+        # Wilson × evidence — quality alone floated ▲30-168
         # dupes over the real ▲3.9k neighbour; the log-evidence factor makes
         # volume matter without letting it drown agreement out. max() per pair
         # above de-doubles the votes (both edge directions were summed).
@@ -2500,19 +2500,19 @@ def build_perfume(pid):
                          if (c['u'] or 0) >= 3 and (c['u'] or 0) > (c['d'] or 0)][:2]}
     p['risk'] = risk
     rem = carousel('reminds')
-    # review-7 #5: no perfume in two lists at once — Smells like already shows
+    # No perfume in two lists at once — Smells like already shows
     # the strongest reminds edges; dupes repeating them read as filler
     rem_ids = {r['id'] for r in rem}
     _all_dupes = dupes()
     dup = [d for d in _all_dupes if d['id'] not in rem_ids][:24]
     # Review FIX4: layering must not repeat the smells-like/dupe lists.
     excl = {r['id'] for r in rem} | {d['id'] for d in dup}
-    # review-5 :38 — sample size beside the phrase bars: the number of
+    # 38 — sample size beside the phrase bars: the number of
     # opinion records behind them (records ≠ votes)
     _orow = ch(f"SELECT count() AS n FROM perfume_opinions WHERE perfume_id = {int(pid)}")
     oprec = _orow[0]['n'] if _orow else 0
     alk = carousel('also_liked')
-    # feature #5 (Claude review): with no "smells like" edges at all the
+    # feature #5: with no "smells like" edges at all the
     # panel's similarity section just disappears — fall back to composition
     # similarity. also_liked edges carry no votes, so they don't block it
     # (41,607 perfumes qualify; 11,990 of those also show also-liked)
@@ -2588,20 +2588,20 @@ def build_similar_ex(pid, fam, brand, note, limit):
         rows.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'],
                      'year': c['year'], 'rating': c['rating'],
                      'up': c['up'], 'down': c['down'], 'v': c['v']})
-    # review-7 #5: Wilson × evidence ranking + agreement % (same model as
+    # Wilson × evidence ranking + agreement % (same model as
     # dupes) — the raw neighbour order led with small-sample rows
     for r in rows:
         r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
     rows.sort(key=lambda r: (-_wilson(r['up'] or 0, r['down'] or 0)
                              * math.log1p((r['up'] or 0) + (r['down'] or 0)), r['id']))
-    # review-8: agreement floor — the Wilson lower bound of the up-share must
+    # Agreement floor — the Wilson lower bound of the up-share must
     # reach 0.50, so a "62% agreement" row backed by few voters cannot lead;
     # the count the floor removes rides back for the summary
     kept = [r for r in rows if _wilson(r['up'] or 0, r['down'] or 0) >= 0.50]
     dropped = len(rows) - len(kept)
     bt = sorted(bc.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     nt = sorted(nc.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
-    fc = {}   # review-7: family options came from the catalog top-30 — count
+    fc = {}   # Family options came from the catalog top-30 — count
     for c in cands:   # the candidates' own families instead
         if c['family']:
             fc[c['family']] = fc.get(c['family'], 0) + 1
@@ -2709,7 +2709,7 @@ def build_layer_ideas(pid, excl=None):
               WHERE id = {pid} AND kind = 'reminds' AND up_votes + down_votes >= 5
               ORDER BY v DESC, similar_id ASC LIMIT 25)
              UNION ALL
-             /* review-7: also-liked candidates need votes too and are ranked
+             /* Also-liked candidates need votes too and are ranked
                 behind the smells-like ones below — they used to fill 4 of the
                 top 5 layer ideas for Sauvage/Aventus */
              (SELECT similar_id AS sid, up_votes + down_votes AS v, 'also_liked' AS kind
@@ -2722,7 +2722,7 @@ def build_layer_ideas(pid, excl=None):
     baseX = set(x['base_notes']) | set(x.get('flat_notes') or [])
     heartX = set(x['top_notes']) | set(x['middle_notes']) | set(x.get('flat_notes') or [])
     out = []
-    seen = set()   # review-7: a perfume on both edge kinds counts once, as reminds
+    seen = set()   # A perfume on both edge kinds counts once, as reminds
     for c in cands:
         if c['id'] == pid or c['id'] in excl or c['id'] in seen:
             continue
@@ -2747,7 +2747,7 @@ def build_layer_ideas(pid, excl=None):
         out.append({'id': c['id'], 'brand': c['brand'], 'name': c['name'], 'rating': c['rating'],
                     'v': c['v'], 'hint': '; '.join(hint), 'score': blend * 2 + comp,
                     'kind': c['kind']})
-    # review-7: smells-like first — also-liked pairs only fill the gaps
+    # Smells-like first — also-liked pairs only fill the gaps
     out.sort(key=lambda r: (0 if r['kind'] == 'reminds' else 1, -r['score'], r['id']))
     return out[:5]
 
@@ -2764,9 +2764,9 @@ def _catalog_note_counts():
 def _signature(notes, cat, slice_tot=None):
     """Signature notes measured against the whole catalogue (review #10):
     lift = slice's share of note occurrences / catalogue's share — not raw
-    counts. Guard: >= 5 occurrences in the slice (review-7 #8) so tiny
+    counts. Guard: >= 5 occurrences in the slice (so tiny
     slices don't top it.
-    review-4 #5: slice_tot = the slice's WHOLE note occurrences — the old
+    slice_tot = the slice's WHOLE note occurrences — the old
     top-40-only denominator inflated lifts (Chanel ×1.34)."""
     tot = slice_tot or sum(x['c'] for x in notes) or 1
     cat_tot = sum(cat.values()) or 1
@@ -2782,7 +2782,7 @@ def _signature(notes, cat, slice_tot=None):
 
 
 def _fill_timeline(rows):
-    """review-3: empty decades were dropped, so 1950 sat next to 1970 —
+    """empty decades were dropped, so 1950 sat next to 1970 —
     fill the gaps with zeros to keep the axis linear."""
     if not rows:
         return []
@@ -2794,9 +2794,9 @@ def _fill_timeline(rows):
 def build_perfumer(name):
     """Perfumer profile: stats, signature notes, top-30 perfumes by rating votes."""
     h = _hl(name[:200])
-    # review-3: stats first — an unknown name should not run the other 8
+    # Stats first — an unknown name should not run the other 8
     # queries (2.6 s); stop as soon as n = 0
-    # review-5 :48 — vote-weighted average, the same aggregation Analytics'
+    # 48 — vote-weighted average, the same aggregation Analytics'
     # top_perfumers uses (the plain avg() disagreed with it)
     stats = ch(f"SELECT count() AS n,"
                f" round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
@@ -2811,7 +2811,7 @@ def build_perfumer(name):
               f""" length(perfumers) AS np"""
               f""" FROM fragrances WHERE has(perfumers, {h})"""
               f""" ORDER BY rating_votes DESC, id ASC LIMIT 30""")
-    # review-3: the perfumer page rendered only 2 cards because these mixes
+    # The perfumer page rendered only 2 cards because these mixes
     # were never returned — same shape as the brand dossier
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
               f" WHERE has(perfumers, {h}) GROUP BY d ORDER BY c DESC")
@@ -2820,8 +2820,8 @@ def build_perfumer(name):
     accords = ch(f"SELECT x AS n, count() AS c FROM (SELECT accords AS a FROM fragrances"
                  f" WHERE has(perfumers, {h})) ARRAY JOIN a AS x WHERE x != ''"
                  f" GROUP BY x ORDER BY c DESC LIMIT 12")
-    # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
-    # review-7: troll-gated + flag-filtered like the linked Search (build_brand)
+    # No SQL LIMIT — the full list feeds the lift denominator
+    # Troll-gated + flag-filtered like the linked Search (build_brand)
     # count(DISTINCT id): a note in two position arrays counted twice
     notes_all = ch(f"SELECT x AS n, count(DISTINCT id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances"
                    f" WHERE has(perfumers, {h}) AND {_TROLL_GATE} AND {_NOT_FLAGGED}) ARRAY JOIN ns AS x WHERE x != ''"
@@ -2832,20 +2832,20 @@ def build_perfumer(name):
                   f" WHERE has(perfumers, {h}) AND year IS NOT NULL AND year >= 1900"
                   " GROUP BY d ORDER BY d")
     cat = cached('cat_notes', _catalog_note_counts)
-    # review-5 :48 — Houses section: which houses this nose worked for, with
+    # 48 — Houses section: which houses this nose worked for, with
     # launch counts and active years (co-credited works count for each nose)
     houses = ch(f"SELECT brand, count() AS n, min(year) AS y0, max(year) AS y1"
                 f" FROM fragrances WHERE has(perfumers, {h}) AND brand != ''"
                 f" GROUP BY brand ORDER BY n DESC LIMIT 20")
-    # review-7: the 20-row cut needs its denominator — Morillas showed 20 of 558
+    # The 20-row cut needs its denominator — Morillas showed 20 of 558
     house_total = ch(f"SELECT count() AS n FROM (SELECT brand FROM fragrances"
                      f" WHERE has(perfumers, {h}) AND brand != '' GROUP BY brand)")[0]['n']
-    # review-8 feature: collaborations — other noses sharing credits, ranked
+    # Feature: collaborations — other noses sharing credits, ranked
     # by shared works; 4 sample (id, name) pairs let the client link the works
-    # review-9 P2-18: arrayDistinct dedupes a collaborator listed twice on one
+    # arrayDistinct dedupes a collaborator listed twice on one
     # perfume (perfumers is a free-form array), so count() no longer double-counts
     collabs = ch(f"SELECT other AS collab, count() AS n,"
-                 # review-9 P2-7: arraySort + slice keeps a DETERMINISTIC sample —
+                 # arraySort + slice keeps a DETERMINISTIC sample —
                  # groupArray(4) returned an arbitrary, rebuild-varying 4 works
                  f" arraySlice(arraySort(groupArray((id, concat(brand, ' · ', name)))), 1, 4) AS works"
                  f" FROM (SELECT id, brand, name, arrayJoin(arrayDistinct(arrayFilter(x -> x != {h}, perfumers))) AS other"
@@ -2858,7 +2858,7 @@ def build_perfumer(name):
             'houses': houses, 'houseTotal': house_total, 'collabs': collabs}
 
 
-# review-8 feature: collection release history — a house's releases grouped by
+# Feature: collection release history — a house's releases grouped by
 # collection; empty/'new'/'unknown'/'other' stay a separate unsorted group
 def build_collection_history(brand):
     h = _hl(brand[:200])
@@ -2879,7 +2879,7 @@ def build_collection_history(brand):
                              'conc': _concentration(r['name']),
                              'pf': pf[0] if pf else '',
                              'top': (r['top_notes'] or [])[:3]})
-    # review-9 P2-17: order each group's members by release year (unknown years
+    # order each group's members by release year (unknown years
     # last), then id — the unordered query made the UI's first-twelve change
     # between rebuilds and could hide a collection's earliest editions
     for g in groups.values():
@@ -2896,12 +2896,12 @@ def build_brand(name):
     Heavy ClickHouse aggregation (GROUP BY + ARRAY JOIN over the brand slice)."""
     h = _hl(name[:200])
     w = f"brand = {h}"
-    # review-3 ff7: the header counts every perfume of the house (the old
+    # Ff7: the header counts every perfume of the house (the old
     # rating_avg IS NOT NULL filter counted only rated ones — Dua Brand showed
     # 2,095 against its own charts' 3,347), and the quality averages skip
     # NULLs instead of counting them as 0 (Clash price-value 0.94 vs 3.75).
     stats = ch(f"SELECT count() AS n,"
-               # review-7: the tooltip said vote-weighted, the code was
+               # The tooltip said vote-weighted, the code was
                # avg(rating_avg) — Dua showed 3.79 against 4.01 weighted
                f" round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
                f" / nullIf(sum(ifNull(rating_votes,0)), 0), 2) AS avg_r,"
@@ -2911,7 +2911,7 @@ def build_brand(name):
                f" round(avg(sillage_avg),2) AS sil,"
                f" round(avg(price_value_avg),2) AS val"
                f" FROM fragrances WHERE {w}")[0]
-    # review-3: unknown names ran all 9 queries (2.6 s) — stop after stats
+    # Unknown names ran all 9 queries (2.6 s) — stop after stats
     if not stats['n']:
         return {'name': name, 'stats': stats}
     dirs = ch(f"SELECT toString(direction) AS d, count() AS c FROM fragrances"
@@ -2921,8 +2921,8 @@ def build_brand(name):
     perfumers = ch(f"SELECT x AS n, count() AS c FROM (SELECT perfumers AS ps FROM fragrances"
                    f" WHERE {w}) ARRAY JOIN ps AS x WHERE x != ''"
                    f" GROUP BY x ORDER BY c DESC LIMIT 8")
-    # review-4 #5: no SQL LIMIT — the full list feeds the lift denominator
-    # review-7: the troll gate + flag filter match the linked Search ("find in
+    # No SQL LIMIT — the full list feeds the lift denominator
+    # The troll gate + flag filter match the linked Search ("find in
     # Search" carries mv=0 but sort=rating applies _NOT_FLAGGED) — the chips
     # used to count perfumes Search then hides (Dua Caramel ×306 → 171)
     # count(DISTINCT id): a note in two position arrays counted twice
@@ -2947,9 +2947,9 @@ def build_brand(name):
             'timeline': _fill_timeline(timeline), 'perfumes': rows}
 
 
-# ---- review-2 builders: occasion picker, 3-favourite recommendations,
+# ---- builders: occasion picker, 3-favourite recommendations,
 # ---- per-note dossiers -----------------------------------------------------
-# review-4 #5: word-bounded — bare substrings put "transports" (sPORT) in
+# Word-bounded — bare substrings put "transports" (sPORT) in
 # Gym and "blend of dates" (DATE) in Date night
 OCC_ASPECTS = {
     'office': (r'\\b(office|workplace|business|professional|classroom|meeting)s?\\b|\\b(at|for) (the )?work\\b|\\bsubtle enough\\b',
@@ -2972,11 +2972,11 @@ OCC_ASPECTS = {
     'compliment': (r'\\b(compliment|complimented|people ask|signature scent)s?\\b',
                    r'\\b(compliment)s?\\b'),
 }
-# review-7 #5: gym's pro regex carried "shower" — "shower gel" scent notes
+# Gym's pro regex carried "shower" — "shower gel" scent notes
 # qualified 4 of the 10 rows without endorsing the occasion. Fruit-date
 # phrases ("dates and dried fruits") are flavour talk, not endorsements either.
 OCC_EXCL = {'date': r'\\bdates? (and|of)\\b'}
-# review-5: the displayed quote must ENDORSE the use — the broad regex matched
+# The displayed quote must ENDORSE the use — the broad regex matched
 # "compares this to sport scents" for Gym. Strict quotes need an endorsement
 # verb; both tiers drop comparison phrasing ("compar*", "like a", "too … for").
 OCC_QUOTE_RE = (r'\\b(perfect|great|good|best|ideal|amazing|excellent|love|loved|'
@@ -2993,7 +2993,7 @@ def build_occasion(name):
     about) one occasion. Net phrase score with an evidence floor, troll gate,
     <= 2 per brand. Regexes are fixed constants — never user input."""
     pro_re, con_re = OCC_ASPECTS[name]
-    # review-7 #5: comparison phrasing ("compares this to a sport scent")
+    # Comparison phrasing ("compares this to a sport scent")
     # inflated the PRO net and fruit "dates and/of" phrasing crept into the
     # date net — both drop at SQL level now; the tab scores net = pnet − cnet
     # so complaints subtract instead of adding evidence
@@ -3028,7 +3028,7 @@ def build_occasion(name):
         m = meta.get(r['id'])
         if not m:
             continue
-        # review-7 #5: "Dior Homme Sport 2021" qualified for Gym on the word
+        # "Dior Homme Sport 2021" qualified for Gym on the word
         # in its NAME — a model line is not an occasion endorsement — and the
         # quote must endorse the occasion (no unquoted fallback rows)
         if name == 'gym' and re.search(r'(?i)\bsport\b', m['name'] or ''):
@@ -3053,7 +3053,7 @@ def build_recommend(ids, neg=()):
     """Review feature: start from up to five favourites — the union of their
     'smells like' neighbourhoods, ranked by how many of the inputs share the
     edge, then Wilson confidence, then popularity.
-    Feature #4 (Claude review): `neg` seeds (Tried / low-star shelf items)
+    Feature #4: `neg` seeds (Tried / low-star shelf items)
     join the same neighbourhood query; a candidate anchored only to them is
     dropped, and every agreed dislike-edge demotes the pick."""
     ids = list(dict.fromkeys(int(x) for x in ids if x))[:5]
@@ -3076,7 +3076,7 @@ def build_recommend(ids, neg=()):
     for r in rows:
         a = agg.setdefault(r['oid'], [0, 0, {}])
         se = a[2].setdefault(r['src'], [0, 0])
-        # review-7 #5: the table stores both directions of an edge, so the
+        # The table stores both directions of an edge, so the
         # normalised (src, oid) pair sees the same votes twice — max per pair,
         # sum across DIFFERENT sources (the doubled counts inflated the floors)
         se[0] = max(se[0], r['up'] or 0)
@@ -3085,7 +3085,7 @@ def build_recommend(ids, neg=()):
         a[1] = sum(v[1] for v in a[2].values())
     if not agg:
         return []
-    # cycle-3 P2-4: the old code cut candidates to 500 by a meta-independent
+    # The old code cut candidates to 500 by a meta-independent
     # score BEFORE metadata eligibility/popularity/diversification — with seeds
     # 9828,33519,485,14982,3 that dropped candidate 26059 from the uncapped
     # top 20. Fetch metadata for ALL candidates in batches, then rank by the
@@ -3106,7 +3106,7 @@ def build_recommend(ids, neg=()):
         if not m:
             continue
         w = _wilson(up, down)
-        # review-4 #5: a source counts only when its own edge is agreed
+        # A source counts only when its own edge is agreed
         # (up > down, up >= 10); score sums those edges' Wilson scores
         qual = [(u, d) for s, (u, d) in srcmap.items() if s in pos_set and u > d and u >= 10]
         # feature #4: agreed edges from neg seeds demote the pick (~one good
@@ -3123,12 +3123,12 @@ def build_recommend(ids, neg=()):
             score -= 120 * len(qual_neg)
         out.append((score, oid, m, up, down, w, pos_srcs))
     out.sort(key=lambda t: (-t[0], t[1]))
-    # review-7: round-robin across seeds — a plain score sort let one seed's
+    # Round-robin across seeds — a plain score sort let one seed's
     # neighbourhood fill 7 of the top 10
     buckets = {}
     for t in out:
         smap = agg[t[1]][2]
-        # cycle-2 P2-3: deterministic seed tie-break — max() on a tie returned the
+        # Deterministic seed tie-break — max() on a tie returned the
         # first seed in query order, so reversed input reshuffled the round-robin
         primary = max(smap, key=lambda s: (smap[s][0], -s)) if smap else 0
         buckets.setdefault(primary, []).append(t)
@@ -3170,7 +3170,7 @@ def build_note_page(name):
         "SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
         " WHERE year >= 1900 AND year <= 2027 GROUP BY d"))
     totm = {r['d']: r['n'] for r in tot}
-    # review-3: empty decades were dropped (the axis jumped 1950 → 1970) —
+    # Empty decades were dropped (the axis jumped 1950 → 1970) —
     # fill the span with zero-share decades
     decm = {r['d']: r for r in dec}
     decades = []
@@ -3192,10 +3192,10 @@ def build_note_page(name):
     tot_p = cached('total_perfumes',
                      lambda: ch("SELECT count() AS n FROM fragrances")[0]['n']) or 1
     # lift = P(carries companion | carries note) / P(carries companion) — both
-    # per-perfume shares (review-3 ff7: the old base divided by per-occurrence
+    # Per-perfume shares (ff7: the old base divided by per-occurrence
     # shares across the four note tiers, inflating lift ~8x — Vanilla/Musk x9.44
     # against a real x1.14)
-    # review-7 #8: shrunk lift everywhere; under c<5 the chip hides (None)
+    # Shrunk lift everywhere; under c<5 the chip hides (None)
     pairs = [{'n': r['n'], 'c': r['c'],
               'lift': round(_shrunk_lift(r['c'], n, cat[r['n']] / tot_p), 2)
                       if (cat.get(r['n']) and r['c'] >= 5) else None}
@@ -3210,7 +3210,7 @@ def build_note_page(name):
     over = []
     for r in brands:
         bn = btotm.get(r['brand'], 0)
-        # review-7 #8: c>=5 replaces the brand-total>=3 floor — Beer/Ale
+        # C>=5 replaces the brand-total>=3 floor — Beer/Ale
         # showed Wren Atelier ×1001.63 on a single perfume
         if r['c'] < 5 or not share:
             continue
@@ -3224,7 +3224,7 @@ def build_note_page(name):
              f""" countIf(arrayExists(x -> x = {h}, base_notes)) AS b,"""
              f""" countIf(arrayExists(x -> x = {h}, flat_notes)) AS f"""
              f""" FROM fragrances""")[0]
-    # review-8: rating-eligible counts (troll gate + flag filter — the same
+    # Rating-eligible counts (troll gate + flag filter — the same
     # gates /api/search applies without q), so the page can show catalog AND eligible
     g = f"{_TROLL_GATE} AND {_NOT_FLAGGED}"
     pe = ch(f"""SELECT countIf(arrayExists(x -> x = {h}, top_notes) AND {g}) AS t,"""
@@ -3232,7 +3232,7 @@ def build_note_page(name):
             f""" countIf(arrayExists(x -> x = {h}, base_notes) AND {g}) AS b,"""
             f""" countIf(arrayExists(x -> x = {h}, flat_notes) AND {g}) AS f"""
             f""" FROM fragrances""")[0]
-    # review-7 #8: "same note, other spelling" = the reviewed alias table;
+    # "same note, other spelling" = the reviewed alias table;
     # the old stem/6-char-prefix heuristic listed unrelated notes (Vanilla ->
     # Vanilla Orchid) and missed the real ones (Mandarin -> Mandarin Orange)
     low = name.lower()
@@ -3386,7 +3386,7 @@ def build_path(a, b, depth=4, kinds=None):
     parent = {a: None}          # id -> (prev_id, edge_kind)
     frontier = [a]
     found = None
-    # review-5: opt-in edge kinds (default: everything); 'reminds' only skips
+    # Opt-in edge kinds (default: everything); 'reminds' only skips
     # the co-likes bridges the BFS sorts behind strong edges anyway
     kind_sql = ''
     if kinds:
@@ -3400,9 +3400,9 @@ def build_path(a, b, depth=4, kinds=None):
         rows = ch(f"SELECT id, similar_id, kind, up_votes, down_votes FROM fragrance_similar"
                   f" WHERE (id IN ({ids}) OR similar_id IN ({ids})){kind_sql}"
                   f" LIMIT {_PATH_EDGE_CAP}")
-        # review-3: BFS expanded every kind unweighted — a contested 1-vote
+        # BFS expanded every kind unweighted — a contested 1-vote
         # link could route the whole path. Expand strong reminds edges first.
-        # review-5 :64 — prefer "smells like" (reminds) edges over co-likes:
+        # 64 — prefer "smells like" (reminds) edges over co-likes:
         # contested reminds still outrank any also_liked bridge
         rows.sort(key=lambda r: (0 if (r['kind'] == 'reminds'
                     and (r['up_votes'] or 0) > (r['down_votes'] or 0))
@@ -3444,7 +3444,7 @@ def build_path(a, b, depth=4, kinds=None):
 # ---- CSV export (E-backlog) ----
 def build_csv(p):
     """Same clauses/sort as /api/search, as CSV text. BOM so Excel detects
-    UTF-8; the header row is written even when nothing matches. review-7:
+    UTF-8; the header row is written even when nothing matches. 
     direction in English like the UI, NULL quality columns stay empty (the
     API's ifNull(...,0) wrote 0 for "no data" in 878 of 10 000 rows), rstd
     rounded, descr cut on a word boundary, and the 10 000-row cap rides the
@@ -3503,14 +3503,14 @@ def build_csv(p):
 
 # ---- corpus timeline (E-backlog) ----
 def build_note_shifts():
-    """Review-3 feature 7: rank notes by the change in their share of launches
+    """feature 7: rank notes by the change in their share of launches
     per decade, automatically. Share is normalised per decade (notes of that
     decade's note-listing launches), so a growing catalogue cannot fake a
     decline; the last two decades with data are compared, volume-filtered."""
     try:
-        # review-4 #5: count PERFUMES per note-decade, not occurrences (a
+        # Count PERFUMES per note-decade, not occurrences (a
         # perfume listing a note in three layers used to count three times)
-        # review-8 P1: canonicalise in SQL before uniqExact(id) — a perfume
+        # P1: canonicalise in SQL before uniqExact(id) — a perfume
         # listing two alias spellings of one note used to land in both
         # spelling groups and the Python sum counted it twice (the Oud family
         # summed 6,535 against 6,237 distinct releases)
@@ -3532,7 +3532,7 @@ def build_note_shifts():
     d1, d0 = decs[-1], decs[-2]
     per = {}
     for r in counts:
-        # review-7 #8: one reviewed alias table — the old 4-key merge left
+        # One reviewed alias table — the old 4-key merge left
         # Mandarin (+3.9pp) and Mandarin Orange (−5.7pp) as opposing movers
         canon = _note_canon(r['note'].strip().lower()) or r['note']
         dd = per.setdefault(canon, {})
@@ -3553,7 +3553,7 @@ def build_note_shifts():
 
 
 def build_compare_houses(brands):
-    """Review-3 feature 8: house-vs-house compare. Per requested house:
+    """feature 8: house-vs-house compare. Per requested house:
     releases per decade, direction mix, signature notes (share lift vs the
     corpus), plus the most similar houses by note-vector cosine (share
     profiles, so house size cannot dominate; pool = brands with >= 30
@@ -3563,9 +3563,9 @@ def build_compare_houses(brands):
     if not want:
         return {'brands': [], 'missing': [], 'houses': [], 'similar': {}, 'pool': 0,
                 'resolved': []}
-    # review-4 #4: accent-folded UTF-8 matching — ASCII lower() left
+    # Accent-folded UTF-8 matching — ASCII lower() left
     # "Ésika" unfolded on both sides (É stays É), so Compare missed it
-    # review-7: a legacy comma-joined value (brands=Chanel,Dior) may hold
+    # A legacy comma-joined value (brands=Chanel,Dior) may hold
     # two houses — but "Hové Parfumeur, Ltd." is ONE house whose name
     # contains a comma. Resolve every candidate (whole + parts) at once,
     # then expand only when the whole is unknown and all parts are real.
@@ -3580,7 +3580,7 @@ def build_compare_houses(brands):
     for r in rows:
         canon.setdefault(_fold(r['brand'].strip().lower()), r['brand'])
     expanded, resolved = [], []
-    # review-8 P1: per-INPUT canonical mapping — the client rebuilds its
+    # P1: per-INPUT canonical mapping — the client rebuilds its
     # controls from this, so "Chanel,Dior" becomes two columns carrying the
     # canonical names instead of one input above two columns
     for b in want:
@@ -3600,7 +3600,7 @@ def build_compare_houses(brands):
     seen_f = set()
     for b in want:
         cb = canon.get(_fold(b.lower()))
-        # review-7: "Dior" and "dior" resolved to two identical columns
+        # "Dior" and "dior" resolved to two identical columns
         if cb and cb not in seen_f:
             seen_f.add(cb)
             found.append(cb)
@@ -3631,7 +3631,7 @@ def build_compare_houses(brands):
     launches = ch("SELECT brand, count() AS c FROM fragrances GROUP BY brand")
     launch_map = {r['brand']: r['c'] for r in launches}
     pool = {b for b, c in launch_map.items() if c >= 30}
-    # review-7: Clash (28 launches) got no signature notes or similar houses —
+    # Clash (28 launches) got no signature notes or similar houses —
     # requested houses always get a profile; the 30-launch floor stays for
     # the neighbour pool
     wanted = set(found)
@@ -3671,7 +3671,7 @@ def build_compare_houses(brands):
     similar = {}
     for b in found:
         sims = sorted(((cos(b, o), o) for o in vecs if o != b), reverse=True)
-        # review-4 #6: a ~0% cosine is noise (Clash → "Nankeji 0%") — hide
+        # A ~0% cosine is noise (Clash → "Nankeji 0%") — hide
         # anything under 5%; an empty list renders "no comparable houses"
         similar[b] = [{'brand': o, 'cos': round(c, 3)} for c, o in sims[:5] if c >= 0.05]
     dmap, dirmap = {}, {}
@@ -3685,7 +3685,7 @@ def build_compare_houses(brands):
         t = brand_totals.get(b) or sum(nb.values()) or 1
         sig = []
         for note, c in nb.items():
-            # review-4 #6: the flat c<25 floor gave mid-size houses (MFK,
+            # The flat c<25 floor gave mid-size houses (MFK,
             # Le Labo) zero signature notes — the >=1% share gate below is
             # the real noise filter and it scales with house size
             if c < 5:
@@ -3701,7 +3701,7 @@ def build_compare_houses(brands):
                         for x in dirmap.get(b, [])), key=lambda x: -x['c'])
         dcs = dmap.get(b, [])
         houses.append({'brand': b, 'launches': launch_map.get(b, 0),
-                       # review-7: label small samples — the neighbour pool
+                       # Label small samples — the neighbour pool
                        # floor (30) no longer hides small houses entirely
                        'small': launch_map.get(b, 0) < 30,
                        'firstDecade': min((x['d'] for x in dcs), default=None),
@@ -3711,7 +3711,7 @@ def build_compare_houses(brands):
 
 def build_timeline(y=None):
     """Launches per decade + direction mix + top accords + notable releases.
-    review-7: y=<year> answers the year drill-down — the card used to be
+    y=<year> answers the year drill-down — the card used to be
     titled "1995" over 1992–1999 launches (LIMIT 3 BY d) claiming nothing
     was recorded for that year."""
     dec = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
@@ -3766,9 +3766,9 @@ def build_timeline(y=None):
             'years': [[r['y'], r['n']] for r in years],
             'complexity': [[r['d'], round(r['c'], 2)] for r in cx],
             'note_vocab': [[r['note'], r['c']] for r in vocab],
-            # review-5 :45 — the partial decade is marked with the snapshot date
+            # 45 — the partial decade is marked with the snapshot date
             'snapshot': _snap_tag(),
-            # review-7: echo the drill-down year so the card can title itself
+            # Echo the drill-down year so the card can title itself
             'year': int(y) if y is not None else None}
 
 
@@ -3789,10 +3789,10 @@ def build_note_trend(notes):
     notes = notes[:8]
     if not notes:
         return {'notes': [], 'series': {}, 'display': {}}
-    # review-3 ff7: resolve near-miss spellings ("ylang" -> "Ylang-Ylang")
+    # Ff7: resolve near-miss spellings ("ylang" -> "Ylang-Ylang")
     # like the note page does, instead of drawing a flat 0% line
     canon = cached('note_canon', _note_canon_map)
-    # review-8 P1: the same alias table as build_note_shifts — one note
+    # P1: the same alias table as build_note_shifts — one note
     # family is one series, and a perfume carrying two of its spellings
     # contributes once (the trend used to count exact spellings only)
     alias_low = {}
@@ -3813,7 +3813,7 @@ def build_note_trend(notes):
             lowered.append(hit.lower())
     in_list = ','.join(_hl(n) for n in lowered)
     cc = _note_canon_case('note')
-    # review-8: rating-eligible subset per decade — the troll-gated count the
+    # Rating-eligible subset per decade — the troll-gated count the
     # rest of the app uses, so trend tooltips can say what is ratable
     gate = f"{_TROLL_GATE} AND {_NOT_FLAGGED}"
     rows = ch("SELECT intDiv(year,10)*10 AS d, lowerUTF8(" + cc + ") AS ln,"
@@ -3827,12 +3827,12 @@ def build_note_trend(notes):
         series.setdefault(r['ln'], []).append([r['d'], r['n']])
         elig.setdefault(r['ln'], []).append([r['d'], r['ne']])
         display[r['ln']] = r['orig']
-    # review-3 ff7: shares must divide by launches that LIST notes, not by all
+    # Ff7: shares must divide by launches that LIST notes, not by all
     # launches — old entries often carry no note data, which faked the 1920s dip
     tot = ch("SELECT intDiv(year,10)*10 AS d, count() AS n FROM fragrances"
              " WHERE year IS NOT NULL AND year >= 1900"
              f" AND notEmpty({_NOTE_ARR}) GROUP BY d ORDER BY d")
-    # review-9 P2-25: deterministic note order — the cache key sorts the raw
+    # deterministic note order — the cache key sorts the raw
     # notes, so the response must not depend on request order or ["a","b"]
     # and ["b","a"] would share an entry with mismatched output
     return {'notes': sorted(lowered), 'series': series, 'display': display,
@@ -3893,7 +3893,7 @@ def build_analytics():
                              "  AND " + _TROLL_GATE + "  AND " + _NOT_FLAGGED +
                              " ORDER BY recent_magnitude / (popularity + 1000) DESC, id ASC"
                              " LIMIT 40"))
-    # review-3 ff7/analytics: count EVERY work, weight the average by votes —
+    # Ff7/analytics: count EVERY work, weight the average by votes —
     # unweighted rated-only averages put 6-vote entries next to proven ones
     noses = ch("SELECT arrayJoin(perfumers) AS p, count() AS n,"
                " round(sum(ifNull(rating_avg,0) * ifNull(rating_votes,0))"
@@ -3905,7 +3905,7 @@ def build_analytics():
     # still split after _PNORM — merge by token containment in Python.
     pros = _merge_phrases('pros')
     cons = _merge_phrases('cons')
-    # review-5 :46 — opinion records (review texts) are not votes: report
+    # 46 — opinion records (review texts) are not votes: report
     # the record count so the UI can keep the two distinct
     oprec = ch("SELECT count() AS n FROM perfume_opinions")
     oprec = oprec[0]['n'] if oprec else 0
@@ -3917,7 +3917,7 @@ def build_analytics():
             'beast_modes': beasts, 'trending_now': trending, 'top_perfumers': noses,
             'opinion_pros': pros, 'opinion_cons': cons, 'launch_trends': trends,
             'opinion_records': oprec,
-            # review-3: header said "catalog snapshot" with no date
+            # Header said "catalog snapshot" with no date
             'snapshot': _snap_tag()}
 
 
@@ -3932,13 +3932,13 @@ _item_cache = OrderedDict()
 ITEM_CACHE_MAX = 1024
 _cache_lock = threading.Lock()
 
-# memoized gzip bytes (review-3 server: the 2.5MB graph page and 1.95MB
+# Memoized gzip bytes (server: the 2.5MB graph page and 1.95MB
 # chsql.js were re-gzipped on every request, 25-68 ms each)
 _gz_cache = OrderedDict()
 
 
 def _wants_gzip(ae):
-    """review-5 :67 — parse Accept-Encoding for gzip WITH its quality value:
+    """67 — parse Accept-Encoding for gzip WITH its quality value:
     'gzip;q=0' is an explicit refusal, not an acceptance."""
     if 'gzip' not in (ae or '').lower():
         return False
@@ -3994,7 +3994,7 @@ def _gzip_cached(body):
 
 # single-flight: concurrent misses on one key rebuild once, not once per thread
 _rebuild_locks = {}
-# review-9 P2-24: bumped by /api/refresh; a builder that started before the
+# bumped by /api/refresh; a builder that started before the
 # bump discards its result instead of writing stale aggregates back post-clear
 _cache_gen = 0
 
@@ -4010,7 +4010,7 @@ PACK_DIR = os.path.join(BASE, 'pack')
 _pack_cache = None   # (manifest mtime, manifest dict or None when stale)
 
 def _pack_manifest():
-    """Review-3 feature 10: the current snapshot's static pack, or None.
+    """feature 10: the current snapshot's static pack, or None.
     Cached on the manifest's mtime; a pack from an older snapshot is ignored
     and the server falls back to its live builders."""
     global _pack_cache
@@ -4020,14 +4020,14 @@ def _pack_manifest():
     except OSError:
         return None
     now = time.time()
-    # review-4 #1: re-check the snapshot tag when the entry is older than 60 s
+    # Re-check the snapshot tag when the entry is older than 60 s
     # too — a new snapshot without a rewritten manifest must not keep the old
     # pack serving
     if _pack_cache and _pack_cache[0] == mt and now - _pack_cache[2] < 60:
         return _pack_cache[1]
     try:
         m = json.load(open(p, encoding='utf-8'))
-        # review-7 #3: blobs are served by content-hash NAME whatever the live
+        # Blobs are served by content-hash NAME whatever the live
         # snapshot tag says — during an import the tag changes before
         # write_pack rewrites the manifest, and gating here 404'd the very
         # blobs open tabs still load (indefinitely after a failed pack step).
@@ -4043,7 +4043,7 @@ _pack_prev_cache = None   # (mtime, dict or None)
 
 
 def _pack_prev():
-    """review-6 P1-4: the manifest the latest publish replaced. /static/ keeps
+    """the manifest the latest publish replaced. /static/ keeps
     serving the blobs it names during the prune grace window, so tabs opened
     before the publish don't 404 their cloud file."""
     global _pack_prev_cache
@@ -4067,7 +4067,7 @@ _pack_sup_cache = None   # (mtime, dict or None)
 
 
 def _pack_superseded():
-    """review-8 P1: the superseded-file registry write_pack.py stamps when a
+    """P1: the superseded-file registry write_pack.py stamps when a
     blob leaves the manifest and prunes against. /static/ serves a replaced
     blob while its grace window is open — before, only the current and the
     previous manifest were recognized, so publishing a SECOND pack 404'd
@@ -4097,21 +4097,21 @@ def _do_refresh():
     _force_lock so a refresh landing mid-build cannot be overwritten by the
     building thread's stale write)."""
     global _force_cache, _fold_cols, _cache_gen
-    # cycle-3 P2-3: bump the generation AND clear the generation-guarded caches
+    # Bump the generation AND clear the generation-guarded caches
     # under the SAME lock the guards publish under, so a build cannot pass its
     # `gen == _cache_gen` check and then republish after the refresh cleared it
     with _cache_lock:
-        _cache_gen += 1      # review-9 P2-24: invalidate in-flight builds first
+        _cache_gen += 1      # invalidate in-flight builds first
         _agg_cache.clear()
         _item_cache.clear()
         _note_cache.clear()
         _gz_cache.clear()
         _pg_schema_cache['v'] = None
-        # review-7: snapshot-keyed caches must reset on refresh too — a False
+        # Snapshot-keyed caches must reset on refresh too — a False
         # fold check or a stale vocabulary was remembered forever
         _fold_cols = None
         _SUG_VOCAB.clear()
-    with _IDS_LOCK:      # review-9 P1-3: same lock as _id_exists' rebuild — the
+    with _IDS_LOCK:      # same lock as _id_exists' rebuild — the
         _IDS.clear()     # clear can no longer be overwritten by an in-flight publish
     with _force_lock:
         _force_cache = None
@@ -4119,7 +4119,7 @@ def _do_refresh():
 
 
 def _real_ip(h):
-    """review-7 #9: the trustworthy client IP behind a proxy — nginx's
+    """the trustworthy client IP behind a proxy — nginx's
     $proxy_add_x_forwarded_for APPENDS the real client to whatever the caller
     sent, so the LAST XFF entry wins (the first is caller-spoofable);
     X-Real-IP (nginx sets it to $remote_addr) is the fallback."""
@@ -4135,7 +4135,7 @@ def _real_ip(h):
 
 
 def _refresh_allowed(h):
-    """review-4 #9 / review-7 #9: refresh is pipeline-only. Behind tailscale
+    """/ refresh is pipeline-only. Behind tailscale
     serve / nginx every client arrives as loopback, so the real peer comes
     from the LAST XFF hop (_real_ip); proxied callers present the token from
     refresh.token (0600) in X-Refresh-Token — POST-only, no query-string
@@ -4153,7 +4153,8 @@ def _refresh_allowed(h):
 
 
 def _ensure_refresh_token():
-    """Create the pipeline token at startup if missing (review-4 #9)."""
+    """Create the pipeline token at startup if missing, so the
+    refresh endpoint always has a token to compare against."""
     try:
         os.makedirs(os.path.dirname(REFRESH_TOKEN_FILE), exist_ok=True)
         if not os.path.exists(REFRESH_TOKEN_FILE):
@@ -4168,7 +4169,7 @@ def cached(key, fn):
     """Aggregate cache: snapshot-keyed ('snap*' entries exempt), pruned when
     the snapshot advances; /api/refresh clears everything."""
     if key.startswith('snap'):
-        # review-4 #1: the snapshot tag was memoized forever, so a failed
+        # The snapshot tag was memoized forever, so a failed
         # post-import refresh pinned stale aggregates indefinitely; entries
         # older than 60 s re-read from ClickHouse
         with _cache_lock:
@@ -4177,7 +4178,7 @@ def cached(key, fn):
                 _metric('agg_hit')
                 return e[2]
         _metric('agg_miss')
-        gen = _cache_gen          # review-9 P2-1: capture before the build
+        gen = _cache_gen          # capture before the build
         val = fn()
         with _cache_lock:
             if _cache_gen != gen:
@@ -4200,7 +4201,7 @@ def cached(key, fn):
                 _metric('agg_hit')
                 return e[2]
         _metric('agg_miss')
-        gen = _cache_gen          # review-9 P2-24: capture before the build
+        gen = _cache_gen          # capture before the build
         val = fn()
         with _cache_lock:
             if _cache_gen != gen:
@@ -4214,16 +4215,16 @@ def cached(key, fn):
 _force_cache = None  # (etag, html, tpl_mtime, ts, snap)
 _force_lock = threading.Lock()  # serializes page builds; refresh resets under it
 
-# cycle-2 P1-6: pack blobs are content-hashed and immutable, so a truncated file
+# Pack blobs are content-hashed and immutable, so a truncated file
 # still reads fine — verify each blob's sha256 against the manifest instead of
-# trusting a clean read. cycle-3 P1-7: key the cache by FILE IDENTITY too — a
+# Trusting a clean read. key the cache by FILE IDENTITY too — a
 # name-only cache kept serving a blob truncated AFTER it verified (and kept
 # rejecting a repaired one); an mtime+size change forces a re-verify
 _blob_hash_ok = {}
 
 
 def _blob_hash_verified(name, body, want):
-    # Claude review (lower priority): `want` is part of the key and an empty
+    # `want` is part of the key and an empty
     # want is never cached — a miss recorded under (name, mtime, size) with
     # want=None made /static/ keep 404ing a repaired blob until its mtime moved
     if not want:
@@ -4249,25 +4250,25 @@ def get_force_html():
     # refresh HTML after the reset (staleness, not corruption — GIL-safe)
     with _force_lock:
         mtime = os.path.getmtime(TPL)
-        # cycle-3 P2-2: _snap_tag() returns the 'nosnap' sentinel when ClickHouse
+        # _snap_tag() returns the 'nosnap' sentinel when ClickHouse
         # is down — comparing it as a real tag missed the warm page and rebuilt
         # into a 500; normalise it to None so the warm cache stays servable
         snap = _snap_tag()
         if snap == 'nosnap':
             snap = None
-        # review-3 feature 10: prefer the immutable per-snapshot pack — a disk
+        # Feature 10: prefer the immutable per-snapshot pack — a disk
         # read replaces the multi-second ClickHouse cold start after a restart
         m = _pack_manifest()
-        # cycle-3 P2-1: the warm key must carry the pack REVISION, not just the
+        # The warm key must carry the pack REVISION, not just the
         # snapshot DATE — a same-day republish kept the date and served the old
         # cloud for up to AGG_MAX_AGE. The content-hashed force blob name changes
         # whenever the force data does; live builds fall back to the tag
         fn = (m or {}).get('force') or ''
         pack_ok = bool(m) and fn in (m.get('files') or {}) and m.get('snapshot') == snap
         rev = fn if pack_ok else ('tag:%s' % snap if snap else None)
-        # review-4 F9: TTL the page too — a tpl-mtime-only key pinned stale
+        # F9: TTL the page too — a tpl-mtime-only key pinned stale
         # DATA forever after a manual CH surgery (refresh clears it instantly)
-        # cycle-3 P2-2: with CH down (snap None) a warm page is still servable —
+        # With CH down (snap None) a warm page is still servable —
         # skip the revision check rather than rebuild into a 500
         if (_force_cache and _force_cache[2] == mtime
                 and (snap is None or _force_cache[4] == rev)
@@ -4275,7 +4276,7 @@ def get_force_html():
             return _force_cache[0], _force_cache[1]
         tpl = open(TPL, encoding='utf-8').read()
         payload = None
-        # review-9 P1-4/P1-5 + cycle-3 P1-8: trust the pack ONLY when its snapshot
+        # /+ trust the pack ONLY when its snapshot
         # matches the live tag AND the blob sha256 matches the manifest — a stale,
         # truncated or tampered force blob must fall back to the live builders.
         # (EOFError/zlib.error caught too: a truncated gzip raises those.)
@@ -4307,7 +4308,7 @@ def get_cloud_gz():
         header, body = pack_cloud(build_cloud())
         # mtime=0: write_pack.py persists THESE exact bytes as the content-hashed
         # cloud blob — a timestamped gzip header (CLT 3.9) would rename the blob
-        # on every rerun and churn the manifest (Claude review P2 #7)
+        # On every rerun and churn the manifest (
         raw = gzip.compress(len(header).to_bytes(4, 'little') + header + body, 9, mtime=0)
         return '"' + hashlib.md5(raw).hexdigest()[:20] + '"', raw
     return cached('cloud_gz', _build)
@@ -4327,7 +4328,7 @@ def get_note_filter_gz(q, sel=None):
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
-    gen = _cache_gen          # review-9 P2-1: capture before the build
+    gen = _cache_gen          # capture before the build
     body = gzip.compress(json.dumps(build_note_filter(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
@@ -4346,7 +4347,7 @@ def get_note_perfumes_gz(q, sel=None):
         e = _note_cache.get(key)
         if e and now - e[0] < TTL:
             return e[1]
-    gen = _cache_gen          # review-9 P2-1: capture before the build
+    gen = _cache_gen          # capture before the build
     body = gzip.compress(json.dumps(build_note_perfumes(q, sel),
                                     separators=(',', ':')).encode('utf-8'), 6)
     with _cache_lock:
@@ -4370,7 +4371,7 @@ def _bounded(key, ttl, fn):
                 return e[2]
             del _item_cache[key]
     _metric('item_miss')
-    gen = _cache_gen          # review-9 P2-1: capture before the build
+    gen = _cache_gen          # capture before the build
     val = fn()
     with _cache_lock:
         if _cache_gen != gen:
@@ -4383,7 +4384,7 @@ def _bounded(key, ttl, fn):
 
 
 def get_suggest(t, q):
-    # review-9 P2-25: key off the folded query the builder actually matches on —
+    # key off the folded query the builder actually matches on —
     # q.lower() kept accent/case variants as separate cache entries
     return _bounded('s:%s:%s' % (t, _fold(q[:40].lower())), TTL, lambda: build_suggest(t, q))
 
@@ -5068,7 +5069,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     protocol_version = 'HTTP/1.1'
 
-    # review-3 server: keep-alive sockets never timed out (a handler thread
+    # Server: keep-alive sockets never timed out (a handler thread
     # stayed held 95 s on an idle socket); 30 s releases it
     timeout = 30
 
@@ -5077,7 +5078,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if isinstance(body, str):
             body = body.encode('utf-8')
         ae = self.headers.get('Accept-Encoding') or ''
-        # review-5 :67 — honour quality values ("gzip;q=0" is a refusal)
+        # 67 — honour quality values ("gzip;q=0" is a refusal)
         want_gz = _wants_gzip(ae)
         # pre-gzipped endpoints (cloud, note_filter, note_perfumes) must not
         # advertise gzip to clients that never asked for it
@@ -5092,7 +5093,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # the 3MB graph page drops to ~0.6MB on the wire; the compressed
         # bytes are memoized so the 2.5MB page is not re-gzipped per request
         if not gzipped and len(body) > 1024 and want_gz:
-            # review-7: memoize page/static/dossier bodies only — every
+            # Memoize page/static/dossier bodies only — every
             # per-query API body evicted the graph page's entry (LRU thrash:
             # / went 3-5 ms -> 96 ms after 30 perfume calls)
             _ppz = urllib.parse.urlparse(self.path).path
@@ -5110,7 +5111,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         headers.setdefault('Referrer-Policy', 'same-origin')
         headers.setdefault('Content-Security-Policy',
                            "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
-        # review-7: paths that set close_connection still sent keep-alive
+        # Paths that set close_connection still sent keep-alive
         # headers — the client pipelined onto a connection about to drop
         if self.close_connection:
             headers.setdefault('Connection', 'close')
@@ -5132,12 +5133,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # entirely, so a fixed page could look unchanged forever
                 cache = 'no-store'
         if etag and not etag.startswith('W/'):
-            # review-5 :67 — a strong validator must identify the encoding
+            # 67 — a strong validator must identify the encoding
             # too: identity and gzip are separate representations of one
             # resource (weak validators stay shared, per the review)
             etag = etag[:-1] + ('-gz' if gzipped else '-id') + '"'
         inm = (self.headers.get('If-None-Match') or '').strip()
-        # review-7: a list ("old, etag") or * must match too; the 304 needs
+        # A list ("old, etag") or * must match too; the 304 needs
         # its Cache-Control or clients cache the revalidation itself
         if etag and (inm == '*' or any(t.strip() == etag for t in inm.split(','))):
             self.send_response(304)
@@ -5150,7 +5151,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', cache)
-        # review-5 :67 — both representations vary by encoding, both say so
+        # 67 — both representations vary by encoding, both say so
         self.send_header('Vary', 'Accept-Encoding')
         if etag:
             self.send_header('ETag', etag)
@@ -5163,9 +5164,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _drain_body(self):
-        """review-7: a GET/HEAD/OPTIONS with a body left the bytes on the
+        """a GET/HEAD/OPTIONS with a body left the bytes on the
         socket — the next pipelined read parsed them as a request, so the
-        client got two responses. review-9 P2-27: a malformed or oversized
+        client got two responses. a malformed or oversized
         Content-Length cannot be consumed safely — close the socket instead of
         leaving unread bytes to desync the next request on the connection."""
         try:
@@ -5180,7 +5181,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.rfile.read(n)
 
     def _method_not_allowed(self):
-        # review-7: PUT/DELETE/PATCH fell through to the base 501; 405 with
+        # PUT/DELETE/PATCH fell through to the base 501; 405 with
         # Allow says the server understood the method but does not offer it
         self._drain_body()
         self._send(405, json.dumps({'error': 'method not allowed'}),
@@ -5192,15 +5193,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PATCH = _method_not_allowed
 
     def send_error(self, code, message=None, explain=None):
-        # review-7: protocol errors close the socket — say so, or keep-alive
+        # Protocol errors close the socket — say so, or keep-alive
         # clients pipeline onto a connection the server is dropping
         self.close_connection = True
         super().send_error(code, message, explain)
 
     def do_HEAD(self):
-        # review-3 server: HEAD used to fall through to a 501
+        # Server: HEAD used to fall through to a 501
         self._t0 = time.time()
-        # review-9 P2-27: do_GET() already drains the request body — draining
+        # do_GET() already drains the request body — draining
         # again here read Content-Length bytes a second time, consuming the next
         # pipelined request and desyncing the keep-alive connection
         self._head_only = True
@@ -5249,25 +5250,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self._send(404, json.dumps({'error': 'not found'}))
             elif path == '/api/cloud':
-                # review-4 #1: the bare URL revalidates (no-cache + ETag);
+                # The bare URL revalidates (no-cache + ETag);
                 # browsers cache the content-hashed /static/cloud-* file the
                 # force DATA points at (DATA.cloudUrl), never this URL
                 m = _pack_manifest()
                 cn = (m or {}).get('cloud') or ('cloud-%s.bin.gz' % m['snapshot'] if m else '')
                 body = None
-                # review-9 P1-4: only the pack cloud whose snapshot matches the
+                # only the pack cloud whose snapshot matches the
                 # live tag may shadow the live cloud for the ACTIVE endpoint
                 if m and cn in m.get('files', {}) and m.get('snapshot') == _snap_tag():
                     try:
                         with open(os.path.join(PACK_DIR, cn), 'rb') as f:
                             body = f.read()
-                        # cycle-2 P1-6: a truncated blob still reads fine — verify
+                        # A truncated blob still reads fine — verify
                         # its sha256 against the manifest before serving it as 200
                         if not _blob_hash_verified(cn, body, (m['files'][cn] or {}).get('sha256')):
                             print('pack: cloud blob hash mismatch (%s), live build' % cn, flush=True)
                             body = None
                     except OSError as e:
-                        # review-9 P1-5: a missing/unreadable pack blob must fall
+                        # a missing/unreadable pack blob must fall
                         # back to the live builder, not 500
                         print('pack: cloud blob unreadable (%s), live build' % e, flush=True)
                         body = None
@@ -5280,7 +5281,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, body, gzipped=True, ctype='application/octet-stream',
                                headers={'ETag': etag, 'Cache-Control': 'no-cache'})
             elif path.startswith('/static/'):
-                # review-3 feature 10: the pack's immutable files (manifest
+                # Feature 10: the pack's immutable files (manifest
                 # itself is no-cache — it names the current snapshot)
                 name = path[len('/static/'):]
                 m = _pack_manifest()
@@ -5294,20 +5295,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         'ETag': '"' + hashlib.sha256(body).hexdigest()[:20] + '"',
                         'Cache-Control': 'no-cache'})
                 else:
-                    # review-6 P1-4: current manifest first; during the prune
+                    # current manifest first; during the prune
                     # grace window the replaced manifest's names still serve
                     src = m if (m and name in m.get('files', {})) else None
                     mprev = None if src else _pack_prev()
                     if src is None and mprev and name in mprev.get('files', {}):
                         src = mprev
-                    # review-8 P1: superseded registry — blobs replaced one or
+                    # P1: superseded registry — blobs replaced one or
                     # more publishes ago keep serving until the same grace
                     # window the pruner uses expires (same registry, same clock)
                     sup = False
                     sup_dg = None
                     if src is None:
                         st = _pack_superseded().get(name)
-                        # cycle-3 P1-8: entries are {ts, sha256} now; the legacy
+                        # Entries are {ts, sha256} now; the legacy
                         # int form / unknown digest falls back to ts alone
                         st_ts = st.get('ts') if isinstance(st, dict) else \
                             (st if isinstance(st, (int, float)) else None)
@@ -5319,12 +5320,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             and all(c.isalnum() or c in '.-_' for c in name):
                         with open(fp, 'rb') as f:
                             body = f.read()
-                        # cycle-2 P1-6 + cycle-3 P1-8: verify against the expected
+                        # + verify against the expected
                         # digest — the current/prev manifest, or the superseded
                         # registry's copy — so a truncated blob never serves as 200;
                         # unknown expected digest (legacy) falls back to the body hash
                         want = ((src['files'].get(name) or {}).get('sha256') if src else sup_dg)
-                        # cycle-4: a current/prev-manifest blob always carries
+                        # a current/prev-manifest blob always carries
                         # sha256 (write_pack); a missing digest there is corruption
                         # — fail closed. Fail-open stays for legacy superseded
                         # entries (int form, no digest) inside the grace window.
@@ -5379,10 +5380,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not _dig(pid):
                     self._send(400, json.dumps({'error': 'bad id'}))
                 elif not (0 < int(pid) < 10**7):
-                    # review-5 :63 — well-formed but out of range: missing, not malformed
+                    # 63 — well-formed but out of range: missing, not malformed
                     self._send(404, json.dumps({'error': 'not found'}))
                 elif not _id_exists(int(pid)):
-                    # review-7: an unknown id answered 200 with an empty list
+                    # An unknown id answered 200 with an empty list
                     self._send(404, json.dumps({'error': 'unknown id'}))
                 else:
                     self._send(200, json.dumps(_bounded('nbr' + pid, TTL,
@@ -5413,7 +5414,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # searches share one cached answer (review 3 ff9)
                 valid = [x.strip() for x in ids if _dig(x.strip())]
                 if qs.get('ids') is not None and not valid:
-                    # review-7: ?ids=abc answered 200 {}
+                    # ?ids=abc answered 200 {}
                     self._send(400, json.dumps(
                         {'error': 'ids must be comma-separated perfume ids'}))
                     return
@@ -5446,7 +5447,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # strip(): "Clash " is its own brand row, not "Clash"
                 name = urllib.parse.unquote(rest)[:200]
                 if kind not in ('brand', 'perfumer', 'note') or not name.strip():
-                    # review-7: page routes answered a JSON-labelled 404
+                    # Page routes answered a JSON-labelled 404
                     self._send(404, 'not found', 'text/plain; charset=utf-8')
                 else:
                     self._send(200, open(NOTE_TPL if kind == 'note' else BRAND_TPL,
@@ -5525,7 +5526,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         _seen.add(x)
                         valid.append(x)
                 if qs.get('ids') is not None and not valid:
-                    # review-7 (same as similar_batch): ?ids=abc must not 200 {}
+                    # (same as similar_batch): ?ids=abc must not 200 {}
                     self._send(400, json.dumps(
                         {'error': 'ids must be comma-separated perfume ids'}))
                     return
@@ -5551,7 +5552,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad limit'}))
                     return
                 limit = max(1, min(30, limit))
-                # review-7: a JSON-list key — free text joined with ":" let
+                # A JSON-list key — free text joined with ":" let
                 # different filter combos collide ("a:b"+"c" == "a"+"b:c")
                 key = 'sx:' + json.dumps([pid, fam, brand, note, limit])
                 d = _bounded(key, TTL,
@@ -5588,7 +5589,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if 'ids' in qs and not _wt_ids:
                     self._send(400, json.dumps({'error': 'bad ids'}))
                     return
-                # review-9 P2-25: structured cache key — ':'-joined fields collided
+                # structured cache key — ':'-joined fields collided
                 # when genders/dirs themselves contained a colon
                 _wt_key = 'wt:' + json.dumps([season, daypart, genders, dirs, temp, _wt_ids])
                 self._send(200, json.dumps(
@@ -5651,7 +5652,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not name:
                     self._send(400, json.dumps({'error': 'bad name'}))
                     return
-                # review-4 #4: key by the EXACT name — 'Plum' (3,999) and
+                # Key by the EXACT name — 'Plum' (3,999) and
                 # 'plum' (69) are different notes and collided on .lower()
                 d = _bounded('np:' + name, TTL, lambda: build_note_page(name))
                 if d is None:
@@ -5660,7 +5661,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/recommend':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                # review-9 P2-30: the watchlist seeds up to five favourites and
+                # the watchlist seeds up to five favourites and
                 # build_recommend keeps five — the endpoint's [:3] silently dropped
                 # the 4th/5th seed, so agree on the same limit
                 ids = [int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
@@ -5668,12 +5669,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if qs.get('ids') is not None and not ids:
                     self._send(400, json.dumps({'error': 'ids must be comma-separated perfume ids'}))
                     return
-                # review-7: unknown ids answered 200 with an empty result
+                # Unknown ids answered 200 with an empty result
                 known = [i for i in ids if _id_exists(i)]
                 if ids and not known:
                     self._send(404, json.dumps({'error': 'unknown id'}))
                     return
-                # feature #4 (Claude review): neg = Tried / low-star shelf
+                # feature #4: neg = Tried / low-star shelf
                 # items — same validation shape, separate cache-key segment
                 neg = [int(x.strip()) for x in (qs.get('neg') or [''])[0].split(',')
                        if _dig(x.strip()) and 0 < int(x.strip()) < 10 ** 7][:10]
@@ -5822,18 +5823,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, open(TIMELINE_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')
             elif path == '/compare':
-                # review-3 feature 8: house-vs-house compare page
+                # Feature 8: house-vs-house compare page
                 self._send(200, open(COMPARE_TPL, encoding='utf-8').read(),
                            'text/html; charset=utf-8')
             elif path == '/api/compare_houses':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 bvals = qs.get('brands', [])
-                # review-7: values pass through verbatim — the legacy
+                # Values pass through verbatim — the legacy
                 # comma-joined split moved into build_compare_houses, where
                 # the corpus decides whether "Chanel,Dior" is two houses or
                 # "Hové Parfumeur, Ltd." is one name
                 brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
-                # review-8 P1: structured key — the comma-join lost value
+                # P1: structured key — the comma-join lost value
                 # boundaries ("Hové Parfumeur, Ltd." as ONE value hashed the
                 # same as the two parts it could expand to), and the response
                 # now carries a per-input mapping, so the key keeps the list
@@ -5848,7 +5849,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 yv = (qs.get('y') or [''])[0]
                 if _dig(yv, 4):
-                    # review-7: the year drill-down was ignored — ?y=1995
+                    # The year drill-down was ignored — ?y=1995
                     # answered the whole decade
                     y = int(yv)
                     self._send(200, json.dumps(
@@ -5858,7 +5859,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(cached('timeline', build_timeline),
                                                ensure_ascii=False))
             elif path == '/api/note_shifts':
-                # review-3 feature 7: automatic rising/fading note ranking
+                # Feature 7: automatic rising/fading note ranking
                 self._send(200, json.dumps(
                     cached('noteshifts', build_note_shifts), ensure_ascii=False))
             elif path == '/api/note_trend':
@@ -5871,7 +5872,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 notes = all_notes
                 if any(len(n) > 64 for n in notes):
-                    # review-7: the endpoint echoed note names of any length
+                    # The endpoint echoed note names of any length
                     self._send(400, json.dumps({'error': 'note name too long (max 64)'}))
                     return
                 if not notes:
@@ -5910,27 +5911,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     ia, ib = int(a), int(b)
                     if not (0 < ia < 10**7 and 0 < ib < 10**7):
-                        # review-5 :63 — well-formed ints outside the id space
+                        # 63 — well-formed ints outside the id space
                         # are missing resources, not malformed requests
                         self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
                     else:
-                        # review-5: check both ids exist up front — an unknown id
+                        # Check both ids exist up front — an unknown id
                         # used to sweep the whole frontier cap (82k nodes, ~1 s)
                         # before returning found:false
                         ex = ch(f"SELECT id FROM fragrances WHERE id IN ({ia}, {ib})")
-                        # review-7: compare against the UNIQUE ids — the same
+                        # Compare against the UNIQUE ids — the same
                         # perfume at both ends returned one row from IN (a, a)
                         # and answered 404 "unknown id"
                         if len(ex) < len({ia, ib}):
                             self._send(404, json.dumps({'found': False, 'error': 'unknown id'}))
                         else:
-                            # review-5: keep the REQUESTED direction (the old
+                            # Keep the REQUESTED direction (the old
                             # min/max sort always walked lo->hi); the cache key is
                             # directed so (a,b) and (b,a) never share a result
                             ks = [k for k in (qs.get('kinds') or [''])[0].split(',') if k]
                             res = _bounded('pth:%d:%d:%s' % (int(a), int(b), ','.join(sorted(ks))), TTL,
                                            lambda: build_path(int(a), int(b), kinds=ks or None))
-                            # review-7: 200 for a valid "no path found" — the
+                            # 200 for a valid "no path found" — the
                             # 404 made clients throw before renderPath could
                             # say it; unknown ids above keep their 404
                             self._send(200, json.dumps(res))
@@ -5974,7 +5975,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d))
             elif path == '/api/health':
                 t0 = time.time()
-                # review-4 #10: count each table separately — one missing table
+                # Count each table separately — one missing table
                 # must not fail the whole UNION ALL; 503 only when the core
                 # fragrances table itself is unreachable
                 tables, err, frag_err = {}, '', None
@@ -5995,9 +5996,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     'uptime_s': int(time.time() - START_TS),
                     'error': frag_err or err}))
             elif path == '/api/status':
-                # Review-3 feature 2: row counts per table + the last pipeline
-                # run; review-4 #10: per-table counts tolerate a missing table;
-                # review-4 #1: report pack freshness so a stale pack is visible
+                # Feature 2: row counts per table + the last pipeline
+                # Run; per-table counts tolerate a missing table;
+                # Report pack freshness so a stale pack is visible
                 t0 = time.time()
                 tables, err = {}, ''
                 for t in ('fragrances', 'fragrance_similar', 'perfume_opinions',
@@ -6024,14 +6025,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 os.path.join(PACK_DIR, 'manifest.json')))
                         except OSError:
                             age = None
-                        # review-7 #10: the pack is stale when it was built
+                        # The pack is stale when it was built
                         # from an older snapshot than the live one — and it
                         # is ALWAYS reported, never silently dropped
                         st['pack'] = {'snapshot': pm.get('snapshot'), 'age_s': age,
                                       'stale': pm.get('snapshot') != snap.get('d')}
                     else:
                         st['pack'] = {'snapshot': None, 'age_s': None, 'stale': True}
-                    # review-7 #10: pipeline failure markers — import.sh writes
+                    # Pipeline failure markers — import.sh writes
                     # pack/DERIVED_INCOMPLETE + pack/LAST_RUN.json; the banner
                     # says "incomplete" instead of guessing from row counts
                     try:
@@ -6049,7 +6050,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200 if st['ok'] else 503, json.dumps(st))
             elif path == '/api/snapshot':
                 sn = cached('snap', lambda: ch(SNAP_SQL)[0])
-                # review-7: max-age=3600 kept the pre-import snapshot alive
+                # Max-age=3600 kept the pre-import snapshot alive
                 # for an hour after the pipeline ran — revalidate instead
                 self._send(200, json.dumps({'built': sn['d'], 'rows': sn['n']}),
                            headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
@@ -6065,13 +6066,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # prefix from snapshot tagging, which would pin the diff
                     # until the next refresh (audit-2 F3)
             elif path == '/api/refresh':
-                # review-7 #9: POST-only — a GET carrying ?token= leaked the
+                # POST-only — a GET carrying ?token= leaked the
                 # pipeline token into access logs and proxy caches
                 self.close_connection = True
                 self._send(405, json.dumps({'error': 'method not allowed'}),
                            headers={'Allow': 'POST', 'Cache-Control': 'no-store'})
             elif path == '/api/playground':
-                # review-5: POST-only endpoint — a bare GET is a wrong method,
+                # POST-only endpoint — a bare GET is a wrong method,
                 # not a missing resource (mirror of do_POST's 405)
                 self.close_connection = True
                 self._send(405, json.dumps({'error': 'method not allowed'}),
@@ -6091,7 +6092,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # surface errors to the client instead of hanging
             traceback.print_exc()  # keep 500s visible in the server log
             try:
-                # review-4 #9: the generic handler must not leak ClickHouse
+                # The generic handler must not leak ClickHouse
                 # text or file paths; details stay in the server log above
                 self._send(500, json.dumps({'error': 'internal error'}))
             except Exception:
@@ -6117,9 +6118,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._t0 = time.time()
         path = urllib.parse.urlparse(self.path).path
         if path == '/api/refresh':
-            # review-4 #9: pipeline POSTs with X-Refresh-Token (proxied
+            # Pipeline POSTs with X-Refresh-Token (proxied
             # callers); loopback callers pass without one
-            # review-9 P2-27: consume any request body so leftover bytes cannot
+            # consume any request body so leftover bytes cannot
             # desync a reused keep-alive socket (refresh is normally bodyless)
             self._drain_body()
             if not _refresh_allowed(self):
@@ -6128,7 +6129,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, _do_refresh())
             return
         if path != '/api/playground':
-            # wrong method on a known API path -> 405, not 404 (review-3 server)
+            # Wrong method on a known API path -> 405, not 404 (server)
             if path.startswith('/api/'):
                 self.close_connection = True
                 self._send(405, json.dumps({'error': 'method not allowed'}),
@@ -6181,7 +6182,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(sql, str) or not sql.strip():
             self._send(400, json.dumps({'error': 'body must be {"sql": "<query>"}'}))
             return
-        # review-4 #9 / review-7 #9: proxied callers share loopback as peer —
+        # / proxied callers share loopback as peer —
         # key the token bucket by the real client (LAST XFF hop, not the
         # caller-spoofable first) so one abuser cannot exhaust everyone
         ip = _real_ip(self)
@@ -6207,7 +6208,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(429, json.dumps({'error': 'too many concurrent queries — try again'}),
                        headers={'Cache-Control': 'no-store'})
             return
-        # review-7: watch the client socket while the query runs — an aborted
+        # Watch the client socket while the query runs — an aborted
         # fetch (EOF) KILL QUERYs it instead of holding the slot until the
         # 15 s cap. select() on an idle socket cannot race the handler.
         qid = secrets.token_hex(8)
@@ -6226,7 +6227,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         _pg_th = threading.Thread(target=_pg_watch, daemon=True)
         t0 = time.time()
         try:
-            # review-3 feature 9: explain:true plans without running; params
+            # Feature 9: explain:true plans without running; params
             # fill {name:Type} placeholders via param_<name> URL args
             explain = bool(req.get('explain'))
             params = req.get('params') if isinstance(req.get('params'), dict) else {}
@@ -6237,20 +6238,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
                 return
             capped = False
-            # review-9 P2-2: initialise request state BEFORE the watcher start —
+            # initialise request state BEFORE the watcher start —
             # a thread-start failure lands in the except handler, which reads
             # explain/params (still unbound if assigned after start())
-            # review-9 P2-22: start() stays inside the try — a thread-start
+            # start() stays inside the try — a thread-start
             # failure can no longer leak the concurrency slot (finally frees it)
             _pg_th.start()
-            # review-3: bare queries get wrapped in LIMIT 2001 so an over-cap
+            # Bare queries get wrapped in LIMIT 2001 so an over-cap
             # result flags `truncated` instead of erroring with a raw
             # TOO_MANY_ROWS_OR_BYTES (which leaked the CH version); the
             # profile allows 2100 rows so the wrap itself never trips the cap
             if explain:
                 run_sql = 'EXPLAIN ' + sql
             else:
-                # review-7: never rewrite the user's LIMIT — the first match
+                # Never rewrite the user's LIMIT — the first match
                 # could sit inside a subquery or a string (count() over a
                 # LIMIT 5000 subquery answered 2000; LIMIT 1 BY brand and
                 # LIMIT 10, 5000 failed outright). Wrap instead: 2001 rows
@@ -6273,7 +6274,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ms = int((time.time() - t0) * 1000)
             raw = ' '.join(str(e).split())[:600]
             if not explain and re.search(r'\bCode:\s*62\b', raw):
-                # review-7: the wrapper shifts positions and quotes its own
+                # The wrapper shifts positions and quotes its own
                 # LIMIT — re-run the SQL as typed (a parse fails fast, no
                 # scan) so the message carries the user's coordinates
                 try:
@@ -6286,13 +6287,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if cm and cm.group(1) in _PG_ERR_MAP:
                 err = _PG_ERR_MAP[cm.group(1)]
             elif re.search(r'(?i)quota', raw):
-                # review-7 #9: the shared playground_q budget spent (CH code
+                # The shared playground_q budget spent (CH code
                 # 201 showed raw text) — say so instead of leaking CH prose
                 err = ('playground query quota exceeded — the shared 300/hour '
                        'budget is spent; try again later')
             else:
-                # review-3: version/build details stay server-side (audit keeps raw)
-                # review-7: the build suffix has NESTED parens — "(version X
+                # Version/build details stay server-side (audit keeps raw)
+                # The build suffix has NESTED parens — "(version X
                 # (official build))" — the old single-level regex left a stray ")"
                 err = re.sub(r'\s*\(version\b.*?\)\s*\)\s*$', '', raw)
                 err = re.sub(r'\s*\(version\b[^()]*\)\s*$', '', err).strip()[:300]
@@ -6306,22 +6307,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(400, json.dumps({'error': err}),
                            headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         except TimeoutError:
-            # review-3: this branch was dead (subprocess.TimeoutExpired never
+            # This branch was dead (subprocess.TimeoutExpired never
             # fires — ch_playground is urllib now); real timeouts land here
             _metric('pg_408')
             _pg_audit(ip, sql, 408, None, 25000)
             self._send(408, json.dumps({'error': 'query timed out (server-side cap 15 s)'}),
                        headers={'Cache-Control': 'no-store'})
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            # review-7: aborted client — the KILL QUERY answer has nowhere to go
+            # Aborted client — the KILL QUERY answer has nowhere to go
             pass
         finally:
             _pg_stop.set()
             _pg_sem.release()
 
     def log_message(self, format, *args):
-        # one access-log line per request (review-3 server: there was none)
-        # review-7: client IP + latency — the line had neither
+        # One access-log line per request (server: there was none)
+        # Client IP + latency — the line had neither
         try:
             lat = (time.time() - getattr(self, '_t0', time.time())) * 1000.0
             sys.stderr.write('%s %s %.1fms %s\n' % (
@@ -6379,7 +6380,7 @@ if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     # GRAPH_BIND lets a reverse proxy setup keep the app on localhost only
     bind = os.environ.get('GRAPH_BIND', '0.0.0.0')
-    # review-4 #9: pipeline token for proxied refresh callers
+    # Pipeline token for proxied refresh callers
     _ensure_refresh_token()
     # warm the caches in the background so the first page load is instant
     threading.Thread(target=prewarm, daemon=True).start()

@@ -78,10 +78,10 @@ cat > /etc/clickhouse-server/config.d/90-perfume.xml <<EOF
     <mark_cache_size>${MARK_CACHE}</mark_cache_size>
 </clickhouse>
 EOF
-# review-4 pipeline: the packaged 'default' user ships with
+# Pipeline: the packaged 'default' user ships with
 # access_management=1; nothing in the pipeline issues GRANTs, so drop it —
 # the loopback listen_host above stays the real wall.
-# review-7 #2: access_management is a USER property — under <profiles>
+# Access_management is a USER property — under <profiles>
 # ClickHouse refuses to start ("Unknown setting 'access_management' …
 # profile 'default'"), which killed every fresh deploy at step 3.
 cat > /etc/clickhouse-server/users.d/90-perfume.xml <<EOF
@@ -106,7 +106,7 @@ if ss -tln | awk '{print $4}' | grep -Eq '(^|\:)(9000|8123)$' && ss -tlnp | grep
 fi
 
 echo "==> [4/8] import dataset via import.sh (full derived pipeline)"
-# review-4 #10: the old manual block skipped family_norm, opinions, families,
+# The old manual block skipped family_norm, opinions, families,
 # snapshot, the year guard and the pack — /api/health then 503'd on the
 # missing tables. import.sh runs the whole pipeline; it reads the data files
 # next to itself, so symlink the --data-dir copies in (idempotent).
@@ -114,7 +114,7 @@ if [ -f "$SRC_DIR/import.sh" ]; then
   for f in fragrances.jsonl similar.jsonl; do
     [ -e "$SRC_DIR/$f" ] || ln -sf "$DATA_DIR/$f" "$SRC_DIR/$f"
   done
-  # review-7 #2: the opinions input is optional on a VPS — import.sh exits 2
+  # The opinions input is optional on a VPS — import.sh exits 2
   # (missing input) when ../download/perfumes.jsonl is absent, which used to
   # kill the deploy under set -e. Tolerate 2 with a loud note; fail on anything
   # else (3 = pack publish failed). --opinions FILE wires it in when present.
@@ -130,7 +130,7 @@ if [ -f "$SRC_DIR/import.sh" ]; then
   set -e
   case "$IRC" in
     0) ;;
-    2) # review-8 P1: exit 2 covers two different cases — a refused incomplete
+    2) # P1: exit 2 covers two different cases — a refused incomplete
        # base load is fatal; only the missing-optional-inputs case may warn
        if grep -q '^refusing:' "$SRC_DIR/pack/DERIVED_INCOMPLETE" 2>/dev/null; then
          echo "import.sh refused: incomplete base load — see pack/DERIVED_INCOMPLETE" >&2
@@ -171,7 +171,7 @@ install -m 0644 "$SRC_DIR/shared/pg.css" "$SRC_DIR/shared/pg.js" \
                 "$SRC_DIR/shared/chsql.js" /opt/perfume-graph/shared/
 chown -R perfume-graph:perfume-graph /opt/perfume-graph
 
-# review-7 #2: the app must be self-contained. The import ran in $SRC_DIR and
+# The app must be self-contained. The import ran in $SRC_DIR and
 # left pack/ there, but the service runs from /opt/perfume-graph — copy the
 # published pack and install the scripts that regenerate it.
 for f in write_pack.py import.sh capture_snapshot.sql schema.sql \
@@ -181,13 +181,13 @@ for f in write_pack.py import.sh capture_snapshot.sql schema.sql \
 done
 if [ -d "$SRC_DIR/pack" ]; then
   install -d -m 0755 /opt/perfume-graph/pack
-  # review-8 P1: a failed pack copy used to pass silently — the service then
+  # P1: a failed pack copy used to pass silently — the service then
   # started with no (or a stale) pack and /static/ would 404
   cp -a "$SRC_DIR/pack/." /opt/perfume-graph/pack/ \
     || { echo "pack copy to /opt/perfume-graph/pack failed" >&2; exit 1; }
 fi
 
-# review-7 #2: playground wall-2 was never set up on a VPS → /api/playground
+# Playground wall-2 was never set up on a VPS → /api/playground
 # 503'd. Secrets live in /etc/perfume-graph (readable by the service user);
 # the rendered user config goes to a users.d OVERLAY, not the packaged
 # users.xml, so 90-perfume.xml hardening survives re-renders.
@@ -241,7 +241,7 @@ systemctl restart perfume-graph
 sleep 2
 systemctl is-active --quiet perfume-graph || { echo "service failed — check: journalctl -u perfume-graph -n 50" >&2; exit 1; }
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/snapshot" || { echo "app not answering on 127.0.0.1:$PORT" >&2; exit 1; }
-# review-8 P1: the snapshot URL alone proved nothing about the pack — verify
+# P1: the snapshot URL alone proved nothing about the pack — verify
 # health, the advertised blobs actually serve, and a bounded Playground read
 curl -sf -o /dev/null --max-time 15 "http://127.0.0.1:$PORT/api/health" \
   || { echo "health check failed on 127.0.0.1:$PORT" >&2; exit 1; }

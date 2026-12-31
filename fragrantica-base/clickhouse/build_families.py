@@ -137,13 +137,13 @@ def main():
     ch("EXCHANGE TABLES fragrantica.scent_families AND fragrantica.scent_families_new")
     ch("DROP TABLE IF EXISTS fragrantica.scent_families_new")
     print('OK: scent_families populated,', len(rows), 'rows')
-    # spot checks used during review-2 feature work
+    # Spot checks used during feature work
     for pid in (62615, 75805, 100073):
         r = ch(f"SELECT family FROM scent_families WHERE perfume_id = {pid}")
         print(f'  id {pid} ({names.get(pid, ("", ""))[1]}): {r[0]["family"] if r else "-"}')
     try:
         import urllib.request
-        # review-7 #9: refresh is POST-only now
+        # Refresh is POST-only now
         urllib.request.urlopen(
             urllib.request.Request('http://127.0.0.1:8090/api/refresh',
                                    data=b'', method='POST'), timeout=5).read()

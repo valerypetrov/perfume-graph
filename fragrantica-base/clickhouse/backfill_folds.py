@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""review-5 :65 — import-time fold normalisation.
+"""65 — import-time fold normalisation.
 
 brand_fold / name_fold / notes_fold mirror the query-time accent folding
 (_fold_sql) so /api/search, /api/lookup and /api/suggest match precomputed
@@ -32,7 +32,7 @@ UPDATES = [
     % (_fold_sql('x'), _NOTE_ARR, _NOTE_ARR),
 ]
 
-# review-7: the empty-rows-only fill never redid rows when _fold_sql itself
+# The empty-rows-only fill never redid rows when _fold_sql itself
 # changed — stamp the expression set in fold_meta and rebuild every row on
 # mismatch, so a normalization change propagates to already-filled rows
 FOLD_VERSION = hashlib.sha1(

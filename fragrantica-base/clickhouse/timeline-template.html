@@ -8,7 +8,7 @@
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
-/* --dir-* palette lives in shared/pg.css — single source, review-2 C3 */
+/* --dir-* palette lives in shared/pg.css — single source, C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
 --muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714}
 *{box-sizing:border-box}
@@ -18,7 +18,7 @@ header h1{font-size:21px;margin:0}
 header .sub{color:var(--muted);font-size:13px}
 header nav{margin-left:auto;display:flex;gap:10px;align-items:center}
 header a{color:var(--accent);text-decoration:none;font-size:13px}
-/* review-7: body links (note dossiers, rising/fading rows) fell back to the
+/* Body links (note dossiers, rising/fading rows) fell back to the
    default blue — 1.84:1 on the dark panel */
 a{color:var(--accent)}
 header a:hover{text-decoration:underline}
@@ -35,10 +35,10 @@ svg text{fill:var(--muted);font-size:11px}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
 .legend span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
 .legend i{width:13px;height:13px;border-radius:3px;display:inline-block}
-/* review-3: 1fr tracks sized to min-content — the decade cards measured
+/* 1fr tracks sized to min-content — the decade cards measured
    470px in a 390px viewport; minmax(0,1fr) lets them shrink */
 #decadeGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
-/* review-5 :45 — accessible-table fallback for the chart (AT + no-graphics) */
+/* 45 — accessible-table fallback for the chart (AT + no-graphics) */
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media(max-width:760px){#decadeGrid{grid-template-columns:minmax(0,1fr)}}
 .accRow{display:flex;align-items:center;gap:8px;margin:5px 0}
@@ -89,7 +89,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <h2>Launches per decade</h2>
     <div class="hint">heights on a √ scale — click a bar to inspect that decade below</div>
     <div id="launchChart"></div>
-    <!-- review-6 P1-2: .vh ON the table does not clip it (auto layout ignores
+    <!-- .vh ON the table does not clip it (auto layout ignores
          width:1px) — the 1px wrapper does, so the document fits 320/390px -->
     <div class="vh"><table id="launchTable"></table></div>
   </div>
@@ -122,7 +122,7 @@ margin:6px 0;text-decoration:none;color:var(--text)}
     <div id="ntChart"></div>
     <div class="legend" id="ntLegend"></div>
   </div>
-  <!-- review-3 feature 7: rising & fading notes, ranked automatically -->
+  <!-- feature 7: rising & fading notes, ranked automatically -->
   <div class="card" id="shiftCard" style="display:none">
     <h2>Rising &amp; fading notes</h2>
     <div class="hint" id="shiftHint"></div>
@@ -156,7 +156,7 @@ function applyTheme(t, save){
 let DATA = null, SEL = null;
 
 function renderLaunches(){
-  /* review-3: a fixed 940-unit viewBox made phone labels ~5px tall — size
+  /* A fixed 940-unit viewBox made phone labels ~5px tall — size
      the chart from its rendered width so 1 unit = 1px */
   const W = Math.max(320, $('launchChart').clientWidth || 940), H = 240, PAD = 60, decs = DATA.decades;
   const max = Math.max(...decs.map(d => d.n));
@@ -178,10 +178,10 @@ function renderLaunches(){
     const y = H - 28 - h;
     // the in-progress decade must not read as a full one (review)
     const partial = i === decs.length - 1 && d.decade + 9 >= new Date().getFullYear();
-    /* review-5 :45 — the partial decade is marked with the snapshot date:
+    /* 45 — the partial decade is marked with the snapshot date:
        the data ends at that scrape, not at the decade's end */
     const partNote = partial ? ' — partial decade; data through ' + (DATA.snapshot || 'the snapshot date') : '';
-    /* review-5 :45 — 12 of 13 decade labels overlapped at 390 px: thin the
+    /* 45 — 12 of 13 decade labels overlapped at 390 px: thin the
        ticks to every 2nd/3rd, always keeping the selected decade */
     const tstep = bw < 24 ? 3 : bw < 34 ? 2 : 1;
     /* audit7 F1: the always-shown selected label collided with an adjacent
@@ -201,7 +201,7 @@ function renderLaunches(){
   });
   s += '</svg>';
   $('launchChart').innerHTML = s;
-  /* review-5 :45 — the bar tooltips carry the sample size; the accessible
+  /* 45 — the bar tooltips carry the sample size; the accessible
      table carries the same data for AT and no-graphics contexts */
   const lt = $('launchTable');
   if(lt) lt.innerHTML =
@@ -214,7 +214,7 @@ function renderLaunches(){
              `<td>${fmt(dd.n)}</td></tr>`;
     }).join('');
   const focusDecadeBar = dec => {
-    /* review-3: render() replaced the focused bar — focus dropped to <body> */
+    /* Render() replaced the focused bar — focus dropped to <body> */
     const nb = $('launchChart').querySelector('.bar[data-d="' + dec + '"]');
     if(nb) nb.focus({preventScroll:true});
     tlSyncHash();
@@ -223,7 +223,7 @@ function renderLaunches(){
   const pick = g => { const dec = g.dataset.d;
     const wasYear = TL_YEAR != null;
     SEL = +dec; TL_DEC = +dec; TL_YEAR = null;
-    /* review-8 P1: leaving year mode — the loaded DATA is year-scoped (the
+    /* P1: leaving year mode — the loaded DATA is year-scoped (the
        notable list is narrowed server-side), so the decade data must reload;
        reusing it left Notable blank or showed only the year's launches */
     if(wasYear) loadTimeline(() => focusDecadeBar(dec));
@@ -314,7 +314,7 @@ function renderComplexity(){
 // ---- F3: note trends (rise & fall of notes) ----
 const NT_NOTABLE = ['oakmoss','vanilla','cedar','ylang','musk','jasmine','rose','bergamot','sandalwood','amber','oud','incense'];
 const NT_COLORS = ['#e07a5f','#3d8bfd','#2eaa6e','#d4a017','#9b7fd4','#e07a9b','#4fb3bf','#b0713a'];
-/* review-3: 5 of the 8 dark-theme trend colours sit below 3:1 on white —
+/* 5 of the 8 dark-theme trend colours sit below 3:1 on white —
    darker set for the light theme */
 const NT_COLORS_L = ['#b84a2f','#1d6fd8','#1e7a4c','#9a7410','#6a4fb3','#b34a6f','#2a7f8a','#7d4e26'];
 function ntColors(){ return document.body.classList.contains('light') ? NT_COLORS_L : NT_COLORS; }
@@ -322,13 +322,13 @@ const NT_CACHE = {};
 let NT_SEQ = 0;
 let NT_SEL = NT_NOTABLE.slice(0, 4);
 let NT_MORE = false, NT_DATA = null;
-/* review-3: the selected decade and notes weren't shareable — keep them in
+/* The selected decade and notes weren't shareable — keep them in
    the hash; TL_* hold the pre-load values read from it */
 let TL_DEC = null, TL_NOTES = null;
-/* review-3 feature 7: year drill-down — /timeline?y=2024 focuses the decade
+/* Feature 7: year drill-down — /timeline?y=2024 focuses the decade
    and narrows the notable list to that year */
 let TL_YEAR = null;
-/* review-7: the year the loaded DATA was built for — a hash year change
+/* The year the loaded DATA was built for — a hash year change
    needs a refetch (the notable list is year-specific server-side) */
 let LOADED_YEAR = null;
 function tlSyncHash(){
@@ -343,7 +343,7 @@ function tlSyncHash(){
 }
 function tlReadHash(){
   try{
-    /* review-7: the query form (/timeline?y=1995) counts too — the comment
+    /* The query form (/timeline?y=1995) counts too — the comment
        promised it and only the hash was ever read; hash params win */
     const qs = new URLSearchParams(location.search || '');
     const m = location.hash.match(/^#\/\?(.*)$/);
@@ -386,12 +386,12 @@ function ntRenderChips(){
 }
 
 function ntLoad(){
-  /* review-8: keep the selection beside the chart — name the selected notes */
+  /* Keep the selection beside the chart — name the selected notes */
   const nh = $('ntHint');
   if(nh) nh.textContent = NT_SEL.length
     ? 'share of each decade\u2019s launches — selected: ' + NT_SEL.join(', ') + ' · pick up to 8'
     : 'share of each decade\u2019s launches for the selected notes — pick up to 8';
-  /* review-3: a slow response for an older selection could land after a newer
+  /* A slow response for an older selection could land after a newer
      one and draw stale lines (4 chips, 5 series) — sequence guard drops it */
   const seq = ++NT_SEQ;
   if(!NT_SEL.length){ $('ntChart').innerHTML = ''; $('ntLegend').innerHTML = ''; return; }
@@ -416,15 +416,15 @@ function ntRender(){
   // instead — the metric that actually answers "is this note still around?".
   const decN = {};
   DATA.decades.forEach(x => { decN[x.decade] = x.n || 0; });
-  /* review-3 ff7: divide by launches that LIST notes, not by all launches —
+  /* Ff7: divide by launches that LIST notes, not by all launches —
      old entries often carry no note data, which faked the 1920s dip */
   const noteTot = (d.totals && Object.keys(d.totals).length) ? d.totals : decN;
   const pct = (dec, v) => noteTot[dec] ? 100 * v / noteTot[dec] : 0;
   let ymax = 1;
   Object.keys(d.series).forEach(k => d.series[k].forEach(p => { const q = pct(p[0], p[1]); if(q > ymax) ymax = q; }));
-  /* review-3: ticks were arbitrary (35.8% / 26.9%) — snap the axis top to a
+  /* Ticks were arbitrary (35.8% / 26.9%) — snap the axis top to a
      round step so gridlines land on whole percentages
-     review-7: 7.5/12.5 added — a 40% peak used to snap to an 80% axis */
+     7.5/12.5 added — a 40% peak used to snap to an 80% axis */
   const rawStep = (ymax * 1.08) / 4;
   const tickStep = [1, 2, 2.5, 5, 7.5, 10, 12.5, 20, 25, 50].find(v => v >= rawStep) || 100;
   const top = tickStep * 4;
@@ -441,7 +441,7 @@ function ntRender(){
     const se = d.series[n] || [];
     const byD = {};
     se.forEach(p => byD[p[0]] = p[1]);
-    /* review-8: rating-eligible count per point — the troll-gated subset the
+    /* Rating-eligible count per point — the troll-gated subset the
        rest of the app counts, so tooltips say what is actually ratable */
     const eb = {};
     ((d.elig && d.elig[n]) || []).forEach(p => { eb[p[0]] = p[1]; });
@@ -465,7 +465,7 @@ function render(){
 }
 
 tlReadHash();
-/* review-8 P1: consume the query form once — ?y=1995 used to survive in the
+/* P1: consume the query form once — ?y=1995 used to survive in the
    URL forever, so reload snapped back to year mode and the hash never became
    canonical; from here the hash is the single source of state */
 try{
@@ -473,7 +473,7 @@ try{
 }catch(e){}
 var _tlReq = 0;
 function loadTimeline(after){
-  /* review-7: the year drill-down has to reach the API — ?y=1995 used to
+  /* The year drill-down has to reach the API — ?y=1995 used to
      title the card 1995 over LIMIT-3-BY-decade notables and claim nothing
      was recorded for that year */
   const myReq = ++_tlReq;
@@ -488,10 +488,10 @@ function loadTimeline(after){
   const dated = d.decades.reduce((a, x) => a + x.n, 0);
   $('sub').textContent = fmt(dated) + ' dated launches · ' +
     d.decades[0].decade + 's → ' + d.decades[d.decades.length - 1].decade + 's (snapshot)';
-  /* review-3: shareable URL state — hash decade/notes win when valid */
+  /* Shareable URL state — hash decade/notes win when valid */
   SEL = (TL_DEC != null && d.decades.some(x => x.decade === TL_DEC))
     ? TL_DEC : d.decades[d.decades.length - 1].decade;
-  /* review-5 :45 — the year state must actually drive the view: ?y=1995 used
+  /* 45 — the year state must actually drive the view: ?y=1995 used
      to show a 1995 heading over the default decade's data; now it selects
      the decade containing the year */
   if(reqYear != null){
@@ -500,7 +500,7 @@ function loadTimeline(after){
   }
   if(TL_NOTES != null){
     const vocab = (d.note_vocab || []).map(v => String(v[0]).toLowerCase());
-    /* review-7: prefix match — the hash keeps "ylang", the vocabulary stores
+    /* Prefix match — the hash keeps "ylang", the vocabulary stores
        the canonical "Ylang-Ylang", and the exact compare dropped the line
        on every reload */
     const kept = TL_NOTES.filter(n =>
@@ -523,7 +523,7 @@ function loadTimeline(after){
 }
 loadTimeline();
 
-/* review-5 :45 — an in-place hash edit used to leave the previous decade on
+/* 45 — an in-place hash edit used to leave the previous decade on
    screen until reload; re-derive the state and re-render instead */
 window.addEventListener('hashchange', () => {
   _tlReq++;   // retire any in-flight year request before re-deriving state
@@ -548,9 +548,9 @@ window.addEventListener('hashchange', () => {
     notesChanged = kept.join(',') !== NT_SEL.join(',');
     tNotes = kept;
   }
-  /* review-7: a year change needs the year-specific notable list — refetch */
+  /* A year change needs the year-specific notable list — refetch */
   if(TL_YEAR !== LOADED_YEAR){ loadTimeline(); return; }
-  /* review-7: compare against the LIVE view — the old code compared two
+  /* Compare against the LIVE view — the old code compared two
      reads of the hash cache, so a hash equal to the cached state was
      ignored even after a click had moved the view away from it */
   if(tDec === SEL && !notesChanged){ tlSyncHash(); return; }
@@ -560,7 +560,7 @@ window.addEventListener('hashchange', () => {
   tlSyncHash();
 });
 
-/* review-3 feature 7: rising & fading notes — automatic ranking by the change
+/* Feature 7: rising & fading notes — automatic ranking by the change
    in each note's share of launches per decade (server: /api/note_shifts) */
 function loadShifts(){
   fetch('/api/note_shifts').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
@@ -582,14 +582,14 @@ function loadShifts(){
 }
 loadShifts();
 
-/* review-3: trend colours are hardcoded hex — re-render on theme toggle so
+/* Trend colours are hardcoded hex — re-render on theme toggle so
    the light-theme palette applies (CSS-var charts update themselves) */
 $('themeBtn').onclick = () => {
   applyTheme(document.body.classList.contains('light') ? 'dark' : 'light', true);
   if(NT_DATA) ntRender();
 };
 
-/* review-3: charts size from clientWidth — re-render on resize/rotate */
+/* Charts size from clientWidth — re-render on resize/rotate */
 let _tlRt, _tlLastW = 0;
 window.addEventListener('resize', () => {
   clearTimeout(_tlRt);

@@ -8,7 +8,7 @@
 <style>
 :root{--bg:#0e1116;--panel:#161b23;--panel2:#1c232e;--border:#2a3342;--text:#dce3ec;
 --muted:#8b96a5;--accent:#5fb3b3;--on-accent:#0e1116;--star:#e0b252}
-/* --dir-* palette lives in shared/pg.css — single source, review-2 C3 */
+/* --dir-* palette lives in shared/pg.css — single source, C3 */
 body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text:#1c2430;
 --muted:#5a6572;--accent:#1f7a7a;--on-accent:#ffffff;--star:#8f6714}
 *{box-sizing:border-box}
@@ -68,13 +68,13 @@ color:var(--muted);margin:14px 0 6px}
 /* signature notes */
 .sigRow{display:flex;align-items:baseline;gap:8px;margin:4px 0;font-size:12.5px}
 .sigRow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* review-7: signature notes link to their dossiers */
+/* Signature notes link to their dossiers */
 .sigRow .nm a{color:var(--text);text-decoration:none;border-bottom:1px dotted var(--border)}
 .sigRow .nm a:hover{color:var(--accent);border-color:var(--accent)}
 .sigRow .sh{color:var(--muted);font-size:11.5px;white-space:nowrap}
 .sigRow .lf{background:var(--panel2);border:1px solid var(--border);border-radius:6px;
 padding:1px 6px;font-size:11px;color:var(--star);white-space:nowrap}
-/* review-7: --star gold is 3.04:1 on the light panel — the ×lift badge needs 4.5 */
+/* --star gold is 3.04:1 on the light panel — the ×lift badge needs 4.5 */
 body.light .sigRow .lf{color:#7d5a10}
 /* similar-house chips */
 .simRow{display:flex;flex-wrap:wrap;gap:6px}
@@ -149,7 +149,7 @@ function bhFold(s){
 }
 function attachHousePopup(inp, pop){
   var items = [], hi = -1, navUsed = false, suppress = false;
-  /* review-8: stable option ids + aria-activedescendant so the highlighted
+  /* Stable option ids + aria-activedescendant so the highlighted
      row is announced; the listbox gets a controls target */
   var uid = inp.id || ('bhpop' + (++bhPopN));
   inp.id = uid;
@@ -285,7 +285,7 @@ function readBrands(){
 }
 function syncURL(brands){
   try{
-    /* review-5 :50 — repeated brands= params: a brand name containing a
+    /* 50 — repeated brands= params: a brand name containing a
        comma survives the round trip (old comma-joined links still parse —
        the reader comma-splits every value too) */
     var q = brands.map(function(b){ return 'brands=' + encodeURIComponent(b); }).join('&');
@@ -297,7 +297,7 @@ function renderHouse(h, simList, gMax, gMin){
   var el = document.createElement('div');
   el.className = 'house';
   var bUrl = '/brand/' + encodeURIComponent(h.brand.trim());
-  // review-4 #6: one shared axis — every column scales by the GLOBAL max and
+  // One shared axis — every column scales by the GLOBAL max and
   // draws the full decade range, so empty decades stay visible and columns
   // of different houses can actually be compared
   var byD = {};
@@ -313,14 +313,14 @@ function renderHouse(h, simList, gMax, gMin){
     '<div class="dirRow"><span class="nm" title="' + esc(DIR_EN[x.d] || x.d) + '">' + esc(DIR_EN[x.d] || x.d) + '</span>' +
     '<span class="tr"><span class="fl" style="width:' + Math.min(100, Math.round(x.pct)) + '%;background:' + dirVar(x.d) + '"></span></span>' +
     '<span class="ct">' + x.pct + '% · ' + x.c + '</span></div>').join('');
-  /* review-5 :50 — sample size beside each signature note (the mention
+  /* 50 — sample size beside each signature note (the mention
      count behind the share), same muted-number language as the note chips */
   var sigHtml = h.sigNotes.map(x =>
     '<div class="sigRow"><span class="nm"><a href="/note/' + encodeURIComponent(x.note) +
     '" title="Open the ' + esc(x.note) + ' note dossier">' + esc(x.note) + '</a>' +
     ' <span style="opacity:.55;font-weight:400;font-size:11px" title="sample size: ' + x.c +
     ' mentions of this note in this house">' + (x.c >= 1000 ? (x.c/1000).toFixed(1) + 'k' : x.c) + '</span></span>' +
-    /* review-7: "3%" next to "3.1%" — one decimal everywhere */
+    /* "3%" next to "3.1%" — one decimal everywhere */
     '<span class="sh">' + (+x.share).toFixed(1) + '%</span>' +
     '<span class="lf" title="share vs the whole corpus">×' + x.lift + '</span></div>').join('') ||
     '<div class="hint">no note stands out enough</div>';
@@ -332,7 +332,7 @@ function renderHouse(h, simList, gMax, gMin){
     '<h2><a href="' + esc(bUrl) + '">' + esc(h.brand) + '</a></h2>' +
     '<div class="meta">' + h.launches.toLocaleString('en-US') + ' launches' +
     (h.firstDecade ? ' · first in the ' + decLabel(h.firstDecade) : '') +
-    /* review-7: the server flags < 30 launches — say the profile is thin */
+    /* The server flags < 30 launches — say the profile is thin */
     (h.small ? ' · <span class="missing">small sample — profile unreliable</span>' : '') + '</div>' +
     '<div class="secT">Releases per decade</div>' + decHtml +
     '<div class="secT">Direction mix</div>' + dirHtml +
@@ -342,13 +342,13 @@ function renderHouse(h, simList, gMax, gMin){
   el.querySelectorAll('.simChip').forEach(ch => {
     ch.onclick = () => {
       var bs = readBrands();
-      // review-4 #6: fold-compare — the typed column ("creed") and the
+      // Fold-compare — the typed column ("creed") and the
       // canonical response ("Creed") never matched, so chips appended
       // instead of swapping; dedupe the target too
-      // review-7: target already a column → SWAP the two, never duplicate
+      // Target already a column → SWAP the two, never duplicate
       var i = -1, j = -1;
       for(var k = 0; k < bs.length; k++){
-        // review-8 P1: bhFold — the typed column ("esika") and the canonical
+        // P1: bhFold — the typed column ("esika") and the canonical
         // response ("Ésika") never matched, so the chip APPENDED a third
         // column instead of swapping this one
         var bl = bhFold(bs[k]);
@@ -377,7 +377,7 @@ function setInputs(brands){
     ctrlRow.insertBefore(span, anchor);
   });
 }
-/* review-8 P1: per-panel request counter + abort controller — a delayed
+/* P1: per-panel request counter + abort controller — a delayed
    response used to overwrite the current cards (inputs and URL said Tom
    Ford + Dior, then the grid switched to Chanel + Dior) */
 var _cmpReq = 0, _cmpCtl = null;
@@ -403,16 +403,16 @@ function run(){
   foot.textContent = '';
   if(_cmpCtl){ try{ _cmpCtl.abort(); }catch(e){} }
   _cmpCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  /* review-7: repeated brands= params — a name containing a comma ("Hové
+  /* Repeated brands= params — a name containing a comma ("Hové
      Parfumeur, Ltd.") used to be comma-joined and split three times */
   fetch('/api/compare_houses?' + brands.map(function(b){
     return 'brands=' + encodeURIComponent(b); }).join('&'),
     _cmpCtl ? {signal: _cmpCtl.signal} : undefined)
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
-      if(myReq !== _cmpReq) return;   // review-8 P1: stale — a newer run owns the screen
+      if(myReq !== _cmpReq) return;   // P1: stale — a newer run owns the screen
       loading.style.display = 'none';
-      /* review-8 P1: rebuild the controls from the server's per-input
+      /* P1: rebuild the controls from the server's per-input
          canonical mapping — "Chanel,Dior" becomes two columns named Chanel
          and Dior ("2 of 1 houses compared" is gone), the URL keeps them as
          repeated brands= params, and canonical names make the order sort and
@@ -439,17 +439,17 @@ function run(){
       grid.innerHTML = '';
       sub.textContent = (d.brands || []).length + ' of ' + order.length + ' houses compared' +
         (requestedRows > 6 ? ' — the comparison caps at six houses' : '');
-      /* review-5 :50 — say why nothing rendered instead of an empty grid */
+      /* 50 — say why nothing rendered instead of an empty grid */
       if(!(d.houses || []).length){
         errBox.textContent = 'Nothing to compare: none of these names resolved to a house in the corpus. Check the spelling, or replace a column with a similar house.';
         errBox.style.display = 'block';
       }
-      // review-4 #6: columns follow the INPUT order (the server returns them
+      // Columns follow the INPUT order (the server returns them
       // sorted so the set-keyed response cache stays order-independent)
       var hs = (d.houses || []).slice();
       hs.sort(function(a, b){
         var ia = -1, ib = -1, j;
-        // review-8 P1: order = the (possibly rebuilt) canonical inputs,
+        // P1: order = the (possibly rebuilt) canonical inputs,
         // bhFold compared — "esika" vs "Ésika" sorted last before
         for(j = 0; j < order.length; j++)
           if(bhFold(order[j]) === bhFold(a.brand)){ ia = j; break; }
@@ -476,7 +476,7 @@ function run(){
       foot.textContent = 'Cosine pool: ' + (d.pool || 0) + ' houses with ≥ 30 launches · note profiles from top/middle/base/flat notes';
     })
     .catch(e => {
-      if(myReq !== _cmpReq) return;   // review-8 P1: stale failure — keep the current screen
+      if(myReq !== _cmpReq) return;   // P1: stale failure — keep the current screen
       loading.style.display = 'none';
       errBox.textContent = 'Compare failed: ' + e.message;
       errBox.style.display = 'block';
@@ -485,26 +485,26 @@ function run(){
 (function init(){
   buildCtrls();
   var raw = [];
-  /* review-5 :50 — accept repeated brands= params (old comma-joined links
+  /* 50 — accept repeated brands= params (old comma-joined links
      still parse: every value is comma-split too) */
   var mm, re = /[?&]brands=([^&]*)/g;
   while((mm = re.exec(location.search))){
-    /* review-7: no client-side comma split — "Hové Parfumeur, Ltd." is one
+    /* No client-side comma split — "Hové Parfumeur, Ltd." is one
        name; a legacy comma-joined value is split server-side (single value) */
     try{ raw.push(decodeURIComponent(mm[1].replace(/\+/g, ' '))); }catch(e){}
   }
   var seen = {}, brands = [];
   raw.map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(b){
-    var k = b.toLowerCase();          // review-5 :50 — dedupe canonical
+    var k = b.toLowerCase();          // 50 — dedupe canonical
     if(seen[k]) return;               // names: ?brands=Chanel,Chanel used
     seen[k] = 1; brands.push(b);      // to build two identical columns
   });
-  /* review-4 #6: decodeURIComponent leaves "+" alone ("Tom+Ford" was
+  /* DecodeURIComponent leaves "+" alone ("Tom+Ford" was
      never found), and a truncated %E0%A4 sequence threw URIError */
   if(!brands.length) brands = ['Chanel', 'Dior'];   // the review's example pair — useful first paint
   setInputs(brands);
   run();
-  /* review-5 :50 — save or share the exact order: the URL shares it, a
+  /* 50 — save or share the exact order: the URL shares it, a
      local view reopens it */
   var ctrlStyle = 'background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px';
   var saveBtn = document.createElement('button');
@@ -568,19 +568,19 @@ function run(){
 (function(){
   var tb = document.getElementById('themeBtn');
   if(!tb) return;
-  /* review-7: light theme on load showed ☀ (the dark-mode glyph) — sync it */
+  /* Light theme on load showed ☀ (the dark-mode glyph) — sync it */
   var _light0 = document.body.classList.contains('light');
   tb.innerHTML = pgIcon(_light0 ? 'moon' : 'sun');
   tb.setAttribute('aria-pressed', _light0 ? 'true' : 'false');
   tb.addEventListener('click', function(){
-    // review-4 #6: the button existed but nothing toggled — compare uses
+    // The button existed but nothing toggled — compare uses
     // the body.light class like timeline/analytics do
     var light = document.body.classList.toggle('light');
     try{ localStorage.setItem('pgTheme', light ? 'light' : 'dark'); }catch(e){}
     tb.setAttribute('aria-pressed', light ? 'true' : 'false');
     tb.innerHTML = pgIcon(light ? 'moon' : 'sun');
   });
-  /* review-7: at 390px the active tab sat outside the scrolled strip —
+  /* At 390px the active tab sat outside the scrolled strip —
      centre it via rects (offsetLeft is relative to the offsetParent, not
      the strip) without disturbing the page scroll; re-check on resize */
   var onTab = document.querySelector('.tn-link.on');

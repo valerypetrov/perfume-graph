@@ -50,7 +50,7 @@ main:has(#details.open) #zoomctl{right:382px}
 #tooltip b{font-size:13px}
 #tooltip .tm{color:var(--muted);font-size:11px;margin-top:2px}
 #tablewrap{position:absolute;inset:0;overflow:auto;background:var(--bg);display:none;padding:10px;z-index:3}
-/* review-3: the 370px detail panel covered 5 of 7 table columns — shrink the
+/* The 370px detail panel covered 5 of 7 table columns — shrink the
    table area while the panel is open instead */
 main:has(#details.open) #tablewrap{right:370px}
 table{border-collapse:collapse;width:100%;font-size:12px}
@@ -86,7 +86,7 @@ tr.sel td{background:var(--row-sel)}
 #cmpTray .cmpSlot:hover{border-color:var(--accent)}
 #cmpTray button{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:12.5px}
 #cmpTray button:hover{border-color:var(--accent)}
-/* review-7: one stacked bottom dock — trail bar / compare tray / path bar */
+/* One stacked bottom dock — trail bar / compare tray / path bar */
 #bottomDock{position:fixed;left:0;right:0;bottom:10px;z-index:84;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;box-sizing:border-box}
 #bottomDock>*{pointer-events:auto;position:static!important;left:auto!important;right:auto!important;bottom:auto!important;top:auto!important;transform:none!important;max-width:96vw}
 #cmpOverlay{position:fixed;inset:0;z-index:200;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px}
@@ -98,7 +98,7 @@ tr.sel td{background:var(--row-sel)}
 #famBox .famHead{display:flex;align-items:center;gap:12px}
 #famBox h2{font-size:17px;margin:0}
 #famBox .famSub{color:var(--muted);font-size:12px}
-/* review-5: the table is a keyboard-reachable list — visible focus + pointer cues */
+/* The table is a keyboard-reachable list — visible focus + pointer cues */
 #tbl tbody tr{cursor:pointer}
 #tbl tbody tr:focus-visible,#tbl th[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #tbl th[tabindex]{cursor:pointer}
@@ -113,7 +113,7 @@ tr.sel td{background:var(--row-sel)}
 .cmpTable th{position:static;background:none;color:var(--muted);cursor:default;white-space:nowrap}
 .cmpTable th[scope=row]{font-weight:500;width:110px}
 .cmpTable td{white-space:normal}
-/* review-8: four-way compare needs ~539 px in a ~286 px box at 320 px — the
+/* Four-way compare needs ~539 px in a ~286 px box at 320 px — the
    JS pager (.cmpPaged) pins label + reference columns and pages the rest */
 .cmpPagerBar{display:none;align-items:center;gap:8px;margin:0 0 8px}
 .cmpPagerBar.on{display:flex}
@@ -128,15 +128,15 @@ tr.sel td{background:var(--row-sel)}
   #sidebar{position:fixed;left:0;top:var(--nav-h,50px);bottom:0;z-index:100;transform:translateX(-103%);transition:transform .25s;box-shadow:4px 0 24px rgba(0,0,0,.4);width:290px;min-width:290px}
   #sidebar.open{transform:none}
   #details{width:100%;max-width:100vw}
-  /* review-3 ff5: details is a full-screen sheet on phones — the ✕ sat under
+  /* Ff5: details is a full-screen sheet on phones — the ✕ sat under
      the zoom control and the ☰ poked through; hide both while it is open
-     review-4 #3: #menuBtn/#zoomctl live OUTSIDE <main>, so main:has() never
+     #menuBtn/#zoomctl live OUTSIDE <main>, so main:has() never
      matched — the ☰ kept covering the details panel on phones */
   body:has(#details.open) #zoomctl{display:none}
   body:has(#details.open) #menuBtn{display:none}
   #hint{display:none}
   #cmpTray{max-width:94vw;overflow-x:auto}
-  /* review-7: the table was 964 px wide on phones — compact cells fit more */
+  /* The table was 964 px wide on phones — compact cells fit more */
   #tbl{font-size:11px}
   #tbl th,#tbl td{padding:3px 5px}
   main:has(#details.open) #tablewrap{right:0}
@@ -188,7 +188,7 @@ tr.sel td{background:var(--row-sel)}
   <div id="sidebar">
     <div class="inner">
       <h1>Fragrantica · perfume similarity graph</h1>
-      <details class="pg-more" id="aboutDetails"><summary>About this graph</summary><div class="sub" id="subnote"></div></details>
+<details class="pg-more" id="aboutDetails"><summary>About this graph</summary><div class="sub">Similarity graph over the full Fragrantica catalogue: 140,228 perfumes, 2,469,582 "smells like" links, 216,617 community opinions. The live pages query ClickHouse on each request; the static file is a one-time build. Graph view: top-500 perfumes by community votes in each direction. Cloud view: all 140,228 perfumes as direction and gender clusters. Personal data (taste profile, saved views) stays in this browser.</div></details><div class="sub" id="subnote"></div>
       <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="qSuggest" aria-autocomplete="list" placeholder="Search: brand or perfume (Enter — center, ↑↓ suggestions)" aria-label="Search: brand or perfume" autocomplete="off">
       <div id="viewtabs">
         <button id="tabGraph" class="on">Graph</button>
@@ -273,7 +273,7 @@ const DATA = __DATA__;
 // ---------- constants ----------
 // continuous color scales (rating / year / community votes)
 const C_NA = '#454c57';
-/* review-7: the pale-yellow scale ends read ~1.3:1 on the light theme —
+/* The pale-yellow scale ends read ~1.3:1 on the light theme —
    darkened stops keep the hue ramp and clear 3:1 on both themes */
 const RATING_STOPS = [[1,'#c0564a'],[2.5,'#d98e5f'],[3.5,'#c2a53a'],[4.3,'#9bc46a'],[5,'#5fb87a']];
 const YEAR_STOPS = [[1930,'#5b6db8'],[1970,'#6f92c9'],[1995,'#5fb3b3'],[2015,'#c2871a'],[2026,'#d19a26']];
@@ -356,7 +356,7 @@ function srcAdj(){ return state.dyn ? state.dyn.adj : baseAdj(); }
 const ACCORD_ORDER = DATA.accordOrder || [];
 const ACCORD_COLOR = {};
 ACCORD_ORDER.forEach((a, i) => { ACCORD_COLOR[a] = `hsl(${(i*137.508)%360},58%,62%)`; });
-// cycle-3 P2-6: the cloud ships its own accord dictionary (CLOUD.accordOrder) —
+// The cloud ships its own accord dictionary (CLOUD.accordOrder) —
 // colour/name cloud indices from the PAYLOAD's list, never the page's (possibly
 // stale) ACCORD_ORDER, so a newer cloud can't be mislabelled by an older page
 const cloudAccordColor = x => (x >= 0 && x < 255) ? `hsl(${(x*137.508)%360},58%,62%)` : C_NA;
@@ -374,7 +374,7 @@ const state = {
   sortKey:'votes', sortDir:-1,
   noteQ:'', noteSel:[], noteMask:null, noteCount:0, noteLoading:false, dyn:null,
   familyQ:'', familyCount:0, familyLoading:false,
-  trail:[]   // review-3 feature 6: visited perfumes, mirrored into trail= in the URL
+  trail:[]   // Feature 6: visited perfumes, mirrored into trail= in the URL
 };
 
 // ---------- point-cloud (all 140k) ----------
@@ -387,7 +387,7 @@ let cloudHover = null;     // hovered cloud point index
 let cloudSelected = null;  // selected cloud point index
 let cloudVisCount = 0;
 let cloudFitted = false;
-let _graphDirty = true;                       // P1#1 (Claude review): graph stale/never built -> rebuild on next Graph entry
+let _graphDirty = true;                       // graph stale/never built -> rebuild on next Graph entry
 let _viewCam = {graph: null, cloud: null};    // graph and cloud share `transform`; each view keeps its own camera
 const C_CELL = 64, C_HUB_R = 4200, C_SPACING = 6.2, C_GOLDEN = 2.39996321;
 const CLOUD_EDGE_CAP = 6000;   // LOD: draw "smells like" edges only below this many on-screen nodes
@@ -427,7 +427,7 @@ function visiblePerfumes(){
   const nm = state.noteMask;   // server match set (chips + free text); noteMatch only ever sees free text
   return (state.dyn ? state.dyn.perf : PERF).filter(p =>
     state.dirs.has(p.dir) && state.genders.has(p.gender) && state.eras.has(eraOf(p)) &&
-    // review-4 #graph: multi-word q ("lattafa khamrah") required a CONTIGUOUS
+    // Multi-word q ("lattafa khamrah") required a CONTIGUOUS
     // substring — "Lattafa Perfumes Khamrah" has "Perfumes" between → 0 hits;
     // require every token instead
     (!q || q.split(/\s+/).every(t => (p.brand+' '+p.name).toLowerCase().includes(t))) && (nm ? nm[p.id] === 1 : noteMatch(p)));
@@ -448,7 +448,7 @@ function nodeColor(p){
   const m = state.colorMode;
   if(m==='dir') return dirColor(p.dir);
   if(m==='brand') return brandColor(p.brand);
-  // review-3 feature 5: scent-family colouring (DATA.fams covers ~97% of nodes)
+  // Feature 5: scent-family colouring (DATA.fams covers ~97% of nodes)
   if(m==='family') return p.family ? brandColor('fam:' + p.family) : C_NA;
   if(m==='gender') return GENDER_COLOR[p.gender] || '#5a6472';
   if(m==='accord') return ACCORD_COLOR[domAccord(p)] || C_NA;
@@ -499,13 +499,12 @@ function buildSidebar(){
   const eraRender = e2 => e2;
   eraRender._title = e2 => e2 === '—' ? 'unknown year' : '';
   buildChips('eras', ERAS, state.eras, eraRender);
-  const corpus = (SNAP_ROWS || 140228).toLocaleString('en-US');
   const spEdge = effSpace() === 'acc' ? 'Edges: shared accords (IDF-weighted, top-6 per perfume).'
     : effSpace() === 'note' ? 'Edges: shared notes across all four pyramid tiers (IDF-weighted, top-6 per perfume).'
-    : 'Edges: "smells like" with ≥2 votes, top-8 per perfume.';
+    : 'Edges: \"smells like\" with \u22652 votes, top-8 per perfume.';
   document.getElementById('subnote').textContent = state.view === 'cloud'
-    ? `All ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}) as 27 direction×gender clusters. Zoom into — or click — a cluster to reconstruct it into its perfumes and "smells like" edges (≥2 votes).`
-    : `Base of ${corpus} perfumes (Fragrantica, snapshot ${DATA.built}). Nodes: top-500 by community votes in each direction. ${spEdge}`;
+    ? 'Cloud: all perfumes as 27 direction and gender clusters. Zoom into, or click, a cluster to reconstruct it into its perfumes and "smells like" edges (\u22652 votes).'
+    : 'Graph: top-500 perfumes by community votes in each direction. ' + spEdge;
 }
 function gradRow(m){
   let stops, pos, lo, mid, hi;
@@ -513,17 +512,17 @@ function gradRow(m){
   else if(m==='year'){ stops=YEAR_STOPS; pos=stops.map(s=>(s[0]-1930)/96*100); lo='1930'; mid='1995'; hi='2026'; }
   else { stops=VOTE_STOPS; pos=stops.map(s=>Math.log10(s[0])/Math.log10(5000)*100); lo='1'; mid='~70'; hi='5k+'; }
   const g = stops.map((s,i)=>`${s[1]} ${pos[i].toFixed(1)}%`).join(',');
-  /* review-3: the year mid label sat at 50% (space-between) but 1995 maps to
+  /* The year mid label sat at 50% (space-between) but 1995 maps to
      67.7% of the scale — position labels at their actual stop */
   const lab = m === 'year'
     ? `<div class="lrow" style="position:relative;font-size:10.5px;height:14px"><span style="position:absolute;left:0">${lo}</span><span style="position:absolute;left:${((1995-1930)/96*100).toFixed(1)}%;transform:translateX(-50%)">${mid}</span><span style="position:absolute;right:0">${hi}</span></div>`
     : `<div class="lrow" style="justify-content:space-between;font-size:10.5px"><span>${lo}</span><span>${mid}</span><span>${hi}</span></div>`;
   return `<div class="lrow"><div style="flex:1;height:9px;border-radius:5px;background:linear-gradient(90deg,${g})"></div></div>` + lab;
 }
-/* review-3 ff6: DOM swatches emit var(--dir-*) instead of baked hex, so a
+/* Ff6: DOM swatches emit var(--dir-*) instead of baked hex, so a
    theme flip recolors legends/chips without re-rendering; the canvas keeps
    hex from DIR_COLOR, which syncPalette() refreshes from the same vars.
-   review-4 #8: dirVar()/genVar() now live in shared/pg.js — the local
+   dirVar()/genVar() now live in shared/pg.js — the local
    const copies here collided with pg.js's function declarations (V8:
    "Identifier 'dirVar' has already been declared") and killed the whole
    graph script in real browsers */
@@ -539,7 +538,7 @@ function buildLegend(vis){
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
   } else if(state.colorMode === 'family'){
-    /* review-3 feature 5: scent-family colouring — top families by node count */
+    /* Feature 5: scent-family colouring — top families by node count */
     const fc = {}; vis.forEach(p => { if(p.family) fc[p.family] = (fc[p.family]||0)+1; });
     Object.entries(fc).sort((x,y) => y[1]-x[1]).slice(0,14).forEach(([f,c]) => {
       html.push(`<div class="lrow"><span class="sw" style="background:${brandColor('fam:'+f)}"></span>${cEsc(f)} <span style="color:var(--muted)">(${c})</span></div>`);
@@ -555,7 +554,7 @@ function buildLegend(vis){
     html.push(gradRow(state.colorMode));
     if(state.colorMode !== 'votes') html.push(`<div class="lrow"><span class="sw" style="background:${C_NA};border-radius:5px"></span>no data</div>`);
   }
-  /* review-3: the edge legend describes the votes layer — in the accord/note
+  /* The edge legend describes the votes layer — in the accord/note
      spaces the edges are shared-accord/note links, not "smells like" votes */
   if(state.space === 'sim'){
     html.push('<div class="lrow"><span class="ln" style="background:var(--edge-sim, #5f8a8b)"></span>smells like (votes)</div>');
@@ -584,7 +583,7 @@ function buildLegendCloud(){
   } else if(state.colorMode === 'brand'){
     html.push('<div class="lrow" style="color:var(--muted)">color = brand (hash hue)</div>');
   } else if(state.colorMode === 'family'){
-    /* review-3 feature 5: the cloud has no family data — say so instead of
+    /* Feature 5: the cloud has no family data — say so instead of
        silently colouring by direction */
     html.push('<div class="lrow" style="color:var(--muted)">family colours need the Graph view — the cloud shows directions</div>');
   } else if(state.colorMode === 'accord'){
@@ -690,7 +689,7 @@ function initGraph(vis, edg){
   bridgeCacheKey = null;
   const deg = {}; edges.forEach(e => { deg[e.a]=(deg[e.a]||0)+1; deg[e.b]=(deg[e.b]||0)+1; });
   nodes.forEach(n => n.deg = deg[n.id]||0);
-  /* review-3: first load ran the sim from alpha 1 (~141 long tasks while it
+  /* First load ran the sim from alpha 1 (~141 long tasks while it
      settled); the phyllotaxis seats are already deterministic, so start at
      the same alpha a filter-change relayout uses */
   alpha = Object.keys(old).length ? 0.4 : 0.45;
@@ -796,7 +795,7 @@ function computeBridges(){
     const a = nodeById[e.a], b = nodeById[e.b];
     if(!a || !b || a.dir === b.dir) continue;
     const up = e.up||0, dn = e.down||0;
-    if(up <= dn) continue;              // review-3: contested edges are not bridges
+    if(up <= dn) continue;              // Contested edges are not bridges
     const w = up;                       // count up-votes only
     crossEdges++;
     votes.set(e.a, (votes.get(e.a)||0)+w); votes.set(e.b, (votes.get(e.b)||0)+w);
@@ -805,7 +804,7 @@ function computeBridges(){
       m[pair[1]] = (m[pair[1]]||0) + w;
     }
   }
-  /* review-3: ring only the top 10% of bridge nodes — ringing every node that
+  /* Ring only the top 10% of bridge nodes — ringing every node that
      touches a cross-direction edge marked ~40% of the graph */
   const sv = [...votes.values()].sort((x,y) => y-x);
   const ringCut = sv.length ? sv[Math.max(0, Math.ceil(sv.length*0.1)-1)] : 0;
@@ -819,9 +818,9 @@ function draw(){
   ctx.save();
   ctx.translate(W/2+transform.x, H/2+transform.y);
   ctx.scale(transform.k, transform.k);
-  // review-3 feature 6: radial Wilson lens replaces the normal render while on
+  // Feature 6: radial Wilson lens replaces the normal render while on
   if(lensOn && lensData && state.view === 'graph'){
-    // review-9 P1-6: a centre filtered out of the subset must not blank the canvas
+    // a centre filtered out of the subset must not blank the canvas
     if(!nodeById[lensData.center]){ lensOn = false; lensData = null; updateLensVis(); }
     else { drawLens(); ctx.restore(); return; }
   }
@@ -938,7 +937,7 @@ function draw(){
     let cv = 0;
     if(bdBridges){
       cv = bdBridges.votes.get(n.id) || 0;
-      if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // review-3: ring top 10% only
+      if(cv > 0 && cv < (bdBridges.ringCut || 0)) cv = 0;   // Ring top 10% only
       if(!cv && n.id !== state.selected && n.id !== hov) na = Math.min(na, 0.13);
     }
     // motion fx: bloom-in scale (first load). Glow + 16% swell are the
@@ -1021,7 +1020,7 @@ function draw(){
     if(sx < -120 || sx > W+120 || sy < -120 || sy > H+120) continue;
     const isFocus = n.id===hov || n.id===state.selected || neigh.has(n.id) || hlMember(n.id);
     if(isolating && !(state.hoodHl ? hoodKeep(n.id) : neigh.has(n.id))) continue;
-    /* review-3: in path/hop modes non-member labels are skipped (like the
+    /* In path/hop modes non-member labels are skipped (like the
        isolating mode) instead of drawing at alpha 1 over the highlight */
     const highlighting = !!(state.pathHl || state.hoodHl);
     let show;
@@ -1029,7 +1028,7 @@ function draw(){
     else if(hov) show = isFocus;
     else if(isFocus) show = true;
     else if(transform.k > 1.1) show = true;
-    /* review-8: phones start dense — fewer non-focus labels at the starting
+    /* Phones start dense — fewer non-focus labels at the starting
        zoom; focus and zoom-in raise k and reveal more */
     else if(transform.k > 0.5) show = PHONE_Q.matches ? n.p.votes > 2500 : (n.r > 6 || n.p.votes > 400);
     else show = n.p.votes > (PHONE_Q.matches ? 15000 : 5000);
@@ -1042,12 +1041,12 @@ function draw(){
     let xoff = 0;
     if(overlaps(rect)){
       if(!isFocus) continue;
-      /* review-3: focus labels skipped collision entirely — try 4 offsets,
+      /* Focus labels skipped collision entirely — try 4 offsets,
          then drop rather than pile alpha-1 text over other labels */
       let moved = false;
       for(const off of [[0,-hh],[0,hh*2],[-w*0.6,0],[w*0.6,0]]){
         const r2 = {x1:rect.x1+off[0], y1:rect.y1+off[1], x2:rect.x2+off[0], y2:rect.y2+off[1]};
-        // review-4 #graph: track the horizontal offset too — the box moved
+        // Track the horizontal offset too — the box moved
         // but fillText stayed at n.rx, detaching label from box
         if(!overlaps(r2)){ rect = r2; xoff += off[0]; y += off[1]; moved = true; break; }
       }
@@ -1068,7 +1067,7 @@ function draw(){
 // then stop after 5 idle seconds, skip entirely on hidden tabs or when the
 // user prefers reduced motion (the old loop burned ~18% of a core forever).
 const REDUCED_MOTION = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-/* review-8: phone flag for label density — resolved once, read per draw */
+/* Phone flag for label density — resolved once, read per draw */
 const PHONE_Q = window.matchMedia ? matchMedia('(max-width:760px)') : {matches: false};
 let driftRAF = null, driftLast = 0, driftUntil = 0;
 function pokeDrift(){ driftUntil = performance.now() + 5000; if(!driftRAF && !document.hidden) driftLoop(); }
@@ -1145,15 +1144,15 @@ function decodeCloud(buf){
            accordOrder: h.accordOrder || null };
 }
 function ensureCloud(cb){
-  cb = cb || function(){};   // review-7 #3: Retry used to call with no callback → TypeError in runLayout
+  cb = cb || function(){};   // Retry used to call with no callback → TypeError in runLayout
   if(cloudStatus === 'ready'){ cb(); return; }
   if(cloudStatus === 'loading' || cloudStatus === 'laying out'){ cloudPendingCbs.push(cb); return; }
   cloudStatus = 'loading';
   document.getElementById('stats').textContent = 'loading 140k point cloud…';
-  // review-4 #1: fetch the content-hashed /static/cloud-* file the force DATA
+  // Fetch the content-hashed /static/cloud-* file the force DATA
   // points at (immutable-cached); the bare /api/cloud URL is the fallback
   const _cloudSrc = DATA.cloudUrl || '/api/cloud';
-  // cycle-3 P2-5: fetch AND decode are one retryable unit — a malformed HTTP-200
+  // Fetch AND decode are one retryable unit — a malformed HTTP-200
   // payload used to fail decodeCloud() AFTER the retry .catch, so /api/cloud was
   // never tried; a decode failure on the static blob now also falls back
   const _fetchCloud = src => fetch(src)
@@ -1161,7 +1160,7 @@ function ensureCloud(cb){
     .then(buf => decodeCloud(buf));
   _fetchCloud(_cloudSrc)
     .catch(e => {
-      // cycle-2 P1-6: the hashed /static cloud can be pruned or superseded (404) —
+      // The hashed /static cloud can be pruned or superseded (404) —
       // retry the live /api/cloud builder before surfacing a dead end
       if(DATA.cloudUrl && _cloudSrc !== '/api/cloud')
         return _fetchCloud('/api/cloud');
@@ -1180,7 +1179,7 @@ function ensureCloud(cb){
           if(!has && cloudLayoutMode === 'comp'){ cloudLayoutMode = 'dg'; sel.value = 'dg'; }
         }
       }
-      /* review-5 :23 — layout measures 69 ms on 140k nodes, but it must not
+      /* 23 — layout measures 69 ms on 140k nodes, but it must not
          compete with the 12 MB decode + first-paint frame: defer it to an
          idle slice and hold the 'ready' gate (and the draw callbacks) until
          positions exist */
@@ -1200,20 +1199,20 @@ function ensureCloud(cb){
     .catch(e => {
       cloudStatus = 'error'; cloudPendingCbs = [];
       const st = document.getElementById('stats');
-      // review-7 #3: a 404 means the hashed blob was superseded+pruned between
+      // A 404 means the hashed blob was superseded+pruned between
       // publish and fetch — only a fresh load can name the current one
       const gone = e && e.status === 404;
       st.textContent = gone
         ? 'the cached point cloud was replaced by a newer publish — reload the page to fetch the current one'
         : 'cloud unavailable — the full-corpus point cloud needs the local server; the focused graph still works';
-      // review-5: surface a retry instead of a dead end
+      // Surface a retry instead of a dead end
       let rb = document.getElementById('cloudRetry');
       if(!rb){
         rb = document.createElement('button'); rb.id = 'cloudRetry'; rb.type = 'button';
         rb.style.cssText = 'display:block;margin-top:6px;width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:7px;font-size:12px;cursor:pointer';
         st.parentNode.insertBefore(rb, st.nextSibling);
       }
-      // review-7 #3: Retry re-runs the Cloud view's own callback (legend+fit+
+      // Retry re-runs the Cloud view's own callback (legend+fit+
       // draw) instead of calling ensureCloud() bare, which crashed runLayout
       rb.onclick = gone ? (() => location.reload())
         : (() => { rb.style.display = 'none'; cloudStatus = 'idle'; setView('cloud'); });
@@ -1349,7 +1348,7 @@ function cloudVisible(i){
   if(!state.eras.has(!y ? '—' : (y < 1900 ? 'pre-1900' : (Math.floor(y / 10) * 10) + 's'))) return false;
   if(state.q){
     const s = (CLOUD.brands[i] + ' ' + CLOUD.names[i]).toLowerCase();
-    // review-4 #graph: same all-tokens rule as visiblePerfumes
+    // Same all-tokens rule as visiblePerfumes
     if(!state.q.split(/\s+/).every(t => s.indexOf(t) >= 0)) return false;
   }
   return true;
@@ -1498,7 +1497,7 @@ function buildCloudAdj(){
   for(let i = 0; i < n; i++) CLOUD_ADJ[i] = [];
   for(let e = 0; e < ea.length; e++){
     const a = ea[e], b = eb[e], v = ev[e], d = ed[e] || 0;
-    // review-9 P2-29: v is up-votes ONLY — compare down against up directly;
+    // v is up-votes ONLY — compare down against up directly;
     // the old `v - d` subtracted downvotes from an already-up-only value
     const dis = d > v ? 1 : 0;
     CLOUD_ADJ[a].push(b, v, dis);
@@ -1584,7 +1583,7 @@ function focusCluster(ci){
   // (note mask, gender, direction…) — the decorative radius can frame
   // empty space for the unclassified bucket
   if(c.fcount && c.fcount < c.count){ fitMaskedMembers(c); return; }
-  // review-3 ff10: floor the zoom at the expand threshold (like
+  // Ff10: floor the zoom at the expand threshold (like
   // fitMaskedMembers) — big clusters used to fit below C_EXPAND_K and never
   // reconstructed into nodes, so the click looked dead
   const kFit = Math.min(CLOUD_KMAX, Math.max(C_EXPAND_K * 1.35, (Math.min(W, H) * 0.46) / c.rad));
@@ -1646,12 +1645,12 @@ function cloudUrl(i){
   return `https://www.fragrantica.com/perfume/${slug(CLOUD.brands[i])}/${slug(CLOUD.names[i])}-${CLOUD.ids[i]}.html`;
 }
 function pgLink(href, label, extra){
-  /* review-7: file:///brand/… dead links in the artifact — plain text offline */
+  /* File:///brand/… dead links in the artifact — plain text offline */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return cEsc(label);
   return `<a href="${href}"${extra || ''}>${cEsc(label)}</a>`;
 }
 function localSearch(q){
-  // review-7: token-AND search over the perfumes embedded in the artifact —
+  // Token-AND search over the perfumes embedded in the artifact —
   // the 4,500-node graph needs no server
   const toks = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length || typeof PERF === 'undefined') return [];
@@ -1682,7 +1681,7 @@ function selectCloudPoint(i){
     state.trail.push(cid);
     if(state.trail.length > 10) state.trail.shift();
   }
-  state.selected = cid;   // review-7: the cloud selection joins the URL (sel=)
+  state.selected = cid;   // The cloud selection joins the URL (sel=)
   // phone drawer stays above the sheet (z 101 > 9) — close it on selection
   if(window.innerWidth <= 760){ document.getElementById('sidebar').classList.remove('open'); document.getElementById('menuBtn').setAttribute('aria-expanded', 'false'); }
   const d = DIR_ORDER[CLOUD.dirs[i]], g = GENDER_LIST[CLOUD.genders[i]];
@@ -1718,7 +1717,7 @@ function fitCloud(){
     if(CY[i] > maxY) maxY = CY[i];
   }
   const k = Math.min(2.5, Math.max(0.08, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible; 0.08 matches the zoom floor so zoom-out never zooms in
-  // review-4 #graph: set transform AND target — raw transform writes left the
+  // Set transform AND target — raw transform writes left the
   // camera target stale, so the next drift/animation snapped the view back
   /* audit6 m2: offset for the open details panel (as centerOn does) so the
      cloud is framed in the visible area instead of rendering under the panel */
@@ -1735,7 +1734,7 @@ function renderNow(){
 // mouse-only handlers left phones unable to pan, zoom or drag at all.
 let dragNode = null, panning = false, lastM = null, moved = false, originM = null;
 function lensPos(){
-  // review-5: the lens draws its rings at computed positions — picking has to
+  // The lens draws its rings at computed positions — picking has to
   // use the same geometry, not the nodes' underlying graph coordinates
   const L = lensData;
   if(!lensOn || !L) return null;
@@ -1757,7 +1756,7 @@ function pickNode(mx, my){
   const wy = (my - H/2 - transform.y)/transform.k;
   const pos = lensPos();
   if(pos){
-    // review-9 P1-6: while the lens owns the frame the force layout is not
+    // while the lens owns the frame the force layout is not
     // drawn — picking must not reach through to invisible nodes underneath
     let bl = null, bld = 1e9;
     for(const [id2, p] of pos){
@@ -1810,7 +1809,7 @@ window.addEventListener('pointermove', e => {
   pokeDrift();
   const r = canvas.getBoundingClientRect();
   const mx = e.clientX-r.left, my = e.clientY-r.top;
-  // review-9 P2-28: pinch BEFORE the single-pointer guard — the second finger's
+  // pinch BEFORE the single-pointer guard — the second finger's
   // pointerdown sets dragNode=null and panning=false, so the old placement of
   // this block inside `if(dragNode || panning)` made pinch unreachable
   if(activePtrs.size === 2 && pinchD0){        // pinch: zoom around the midpoint
@@ -1845,7 +1844,7 @@ window.addEventListener('pointermove', e => {
     return;
   }
   if(e.target !== canvas){                       // listeners fire through panels — ignore
-    if(state.hover != null){ state.hover = null; draw(); }   // review-9 P2-20: hover-out clears hover only, not keyboard focus
+    if(state.hover != null){ state.hover = null; draw(); }   // hover-out clears hover only, not keyboard focus
     if(cloudHover != null){ cloudHover = null; if(state.view === 'cloud') drawCloud(); }
     tooltip.style.display = 'none';
     return;
@@ -1854,7 +1853,7 @@ window.addEventListener('pointermove', e => {
   if(state.view === 'cloud'){
     const ci = clusterAt(mx, my);
     const c = ci != null ? CLUSTERS[ci] : null;
-    /* Claude review P2 #11: same blob test as pointerup — at overview zoom a
+    /* Same blob test as pointerup — at overview zoom a
        hover over a collapsed blob must not reveal a random hidden member */
     const blob = c && !(c.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K);
     const i = blob ? null : pickCloud(mx, my);
@@ -1869,7 +1868,7 @@ window.addEventListener('pointermove', e => {
   const n = pickNode(mx, my);
   const hid = n ? n.id : null;
   if(hid !== state.hover){
-    state.hover = hid;   // review-9 P2-20: pointer hover drives reveal via
+    state.hover = hid;   // pointer hover drives reveal via
     draw();              // state.hover — keyboard lensFocusId stays separate
   }
   tooltip.style.display = 'none';
@@ -1881,7 +1880,7 @@ window.addEventListener('pointerup', e => {
     if(panning && !moved && lastM){
       const ci = clusterAt(lastM.mx, lastM.my);
       const c = ci != null ? CLUSTERS[ci] : null;
-      /* review-3 ff10: a blob click must expand the cluster — picking points
+      /* Ff10: a blob click must expand the cluster — picking points
          first silently selected a hidden member instead of zooming in */
       const blob = c && !(c.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K);
       const i = blob ? null : pickCloud(lastM.mx, lastM.my);
@@ -1958,7 +1957,7 @@ document.getElementById('zReset').onclick = () => {
     seatAt(n, (perDir[d]=(perDir[d]||0)+1)-1, d);
   });
   alpha = 1; if(!simRunning){ simRunning = true; requestAnimationFrame(tick); }
-  /* review-7: fitting 100 ms after the rebuild caught the layout mid-flight —
+  /* Fitting 100 ms after the rebuild caught the layout mid-flight —
      it settled at k 0.136. Refit while the sim cools, then once at rest. */
   setTimeout(fitView, 100);
   let _rf = 0;
@@ -2056,13 +2055,13 @@ canvas.addEventListener('dblclick', e => {
   if(state.view === 'cloud'){
     const ci = clusterAt(mx, my);
     const c = ci != null ? CLUSTERS[ci] : null;
-    /* Claude review P2 #11: same blob test as pointerup — a dblclick over a
+    /* Same blob test as pointerup — a dblclick over a
        collapsed blob must zoom into the cluster, not select a hidden member */
     const blob = c && !(c.rad * transform.k > C_EXPAND_PX && transform.k > C_EXPAND_K);
     const i = blob ? null : pickCloud(mx, my);
     if(i != null){
       const k2 = Math.min(CLOUD_KMAX, Math.max(transform.k * 1.6, 1.5));
-      setCam(-CX[i]*k2, -CY[i]*k2, k2, true);   // review-4 #graph: keep target in sync
+      setCam(-CX[i]*k2, -CY[i]*k2, k2, true);   // Keep target in sync
       selectCloudPoint(i); drawCloud();
       return;
     }
@@ -2072,7 +2071,7 @@ canvas.addEventListener('dblclick', e => {
   const n = pickNode(mx, my);
   if(n){ selectPerfume(n.id); centerOn(n.id); }
 });
-// review-8 #103: Tab to the canvas, arrows walk the lens rings, Enter selects
+// Tab to the canvas, arrows walk the lens rings, Enter selects
 canvas.addEventListener('keydown', e => {
   if(state.view !== 'graph') return;
   if(!(lensOn && lensData)){
@@ -2112,7 +2111,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   /* audit G3: cancel the Enter default — selectPerfume() below focuses #detClose, and the
      same keydown's default action would re-click it and instantly close the panel */
   e.preventDefault();
-  /* review-5 :22 — when a suggestion row is highlighted the combobox
+  /* 22 — when a suggestion row is highlighted the combobox
      handler below owns Enter (it selects the row); don't also run the
      plain-text lookup */
   const _sg = document.getElementById('qSuggest');
@@ -2122,7 +2121,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   applyFilters();   // flush through the same filter function first — Enter must not skip the counts/redraw
   if(cloudStatus !== 'ready' || !state.q) return;
   const q = state.q.toLowerCase();
-  // review-7: token AND — a contiguous substring missed "lattafa khamrah"
+  // Token AND — a contiguous substring missed "lattafa khamrah"
   const toks = q.split(/\s+/).filter(Boolean);
   let best = -1, bestV = -1, matches = 0;
   for(let i = 0; i < CLOUD.n; i++){
@@ -2133,12 +2132,12 @@ document.getElementById('q').addEventListener('keydown', e => {
     if(CLOUD.votes[i] > bestV){ bestV = CLOUD.votes[i]; best = i; }
   }
   if(best >= 0){
-    // review-7: through setCam — a bare transform.x/y left `target` behind,
+    // Through setCam — a bare transform.x/y left `target` behind,
     // so Zoom In jumped back to the old centre (k 0.29 after "sauvage")
     const nk = Math.max(transform.k, 1.5);
     setCam(-CX[best]*nk + panelOffX(), -CY[best]*nk, nk);
     selectCloudPoint(best); drawCloud();
-    // review-7: the stats line kept saying "140,228 perfumes" while only
+    // The stats line kept saying "140,228 perfumes" while only
     // a few matched — count them
     const sn = document.getElementById('subnote');
     if(sn) sn.textContent = `${matches.toLocaleString('en-US')} of ${(SNAP_ROWS || 140228).toLocaleString('en-US')} perfumes match "${state.q}" — showing the most-voted; click it or zoom into a cluster.`;
@@ -2150,7 +2149,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   }
   return;
   }
-  /* Claude review P2 #9: Enter used to flush the debounce and set state.q
+  /* Enter used to flush the debounce and set state.q
      but never re-filtered — the graph, legend and stats kept the old query */
   applyFilters();
   const vis = visiblePerfumes();
@@ -2164,10 +2163,10 @@ document.getElementById('q').addEventListener('keydown', e => {
   lookupFocus(q);
 });
 
-/* review-3: the graph search box had no suggestion dropdown — /api/suggest
+/* The graph search box had no suggestion dropdown — /api/suggest
    type=perfumes feeds it; picking a row runs the same lookup as Enter */
 (function initQsuggest(){
-  /* review-7: offline the box searches the embedded perfumes locally */
+  /* Offline the box searches the embedded perfumes locally */
   const qi = document.getElementById('q');
   const box = document.createElement('div');
   box.id = 'qSuggest';
@@ -2177,7 +2176,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   let timer = null, seq = 0, hi = -1;
   const hide = () => { box.style.display = 'none'; box.innerHTML = ''; hi = -1;
     qi.removeAttribute('aria-activedescendant'); qi.setAttribute('aria-expanded', 'false'); };
-  /* review-5 :22 — a proper combobox: rows get ids, the highlight moves
+  /* 22 — a proper combobox: rows get ids, the highlight moves
      with Arrow Up/Down, Enter picks, Escape closes, and the input carries
      aria-expanded/aria-activedescendant */
   const setHi = i => {
@@ -2201,7 +2200,7 @@ document.getElementById('q').addEventListener('keydown', e => {
       `<div class="sgRow" id="qsg-o${i}" role="option" aria-selected="false" data-n="${cEsc(it.n)}" data-pid="${it.pid != null ? it.pid : ''}" style="padding:7px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid var(--border)">${cEsc(it.n)}${it.conc ? ' <span style="color:var(--muted);font-size:11px">· ' + cEsc(it.conc) + '</span>' : ''} <span style="color:var(--muted);float:right">${(it.c||0).toLocaleString('en-US')}</span></div>`).join('');
     box.style.display = 'block';
     hi = -1;
-    qi.removeAttribute('aria-activedescendant');   // review-7: a stale highlight made Enter fall through to nothing
+    qi.removeAttribute('aria-activedescendant');   // A stale highlight made Enter fall through to nothing
     qi.setAttribute('aria-expanded', 'true');
     box.querySelectorAll('.sgRow').forEach(el => {
       el.onmousedown = e => { e.preventDefault(); hide(); lookupFocus(el.dataset.n, el.dataset.pid); };
@@ -2209,12 +2208,12 @@ document.getElementById('q').addEventListener('keydown', e => {
   };
   qi.addEventListener('input', () => {
     clearTimeout(timer);
-    hi = -1;   // review-7: typing after ArrowDown must drop the old highlight
+    hi = -1;   // Typing after ArrowDown must drop the old highlight
     qi.removeAttribute('aria-activedescendant');
     const v = qi.value.trim();
     if(v.length < 2){ seq++; hide(); return; }   // U20: invalidate any in-flight suggest response
     if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
-      // review-7: the artifact embeds the perfumes — search them locally
+      // The artifact embeds the perfumes — search them locally
       const items = localSearch(v).slice(0, 8).map(p => ({n: p.name, conc: p.brand, c: p.votes || 0}));
       if(items.length) open(items); else hide();
       return;
@@ -2241,7 +2240,7 @@ document.getElementById('q').addEventListener('keydown', e => {
   qi.addEventListener('blur', () => setTimeout(hide, 150));
 })();
 
-/* review-3: clickable div rows were skipped by Tab — keyboard activation */
+/* Clickable div rows were skipped by Tab — keyboard activation */
 document.addEventListener('keydown', e => {
   if((e.key === 'Enter' || e.key === ' ') && e.target.matches &&
      e.target.matches('.simrow[data-id],.simrow[data-rid],.simrow[data-dna],.famRow')){
@@ -2269,13 +2268,13 @@ function computeHoodHL(id, maxHops){
   }
   return {center: id, hop1, hop2};
 }
-/* review-3 feature 6: radial Wilson lens — the same hop-1/hop-2 neighbourhood as
+/* Feature 6: radial Wilson lens — the same hop-1/hop-2 neighbourhood as
    the calm highlight, but drawn as rings sorted by edge Wilson score (EDGES already
    carry up/down/v/w) instead of force positions + a pile of labels. Strongest
    neighbour sits at 12 o'clock; rings are guides, not data. */
 function buildLens(){
   const id = state.selected;
-  // review-9 P1-6: an out-of-subset centre has no ring geometry — refuse it
+  // an out-of-subset centre has no ring geometry — refuse it
   // instead of drawing (and blanking the canvas around) a phantom lens
   if(id == null || !state.hoodHl || !nodeById[id]) return null;
   const adj = srcAdj();
@@ -2289,7 +2288,7 @@ function buildLens(){
   ring1.length = Math.min(ring1.length, 40);               // keep the ring readable
   const ring2 = [], seen = new Set([id]);
   ring1.forEach(n => seen.add(n.id));
-  // review-5: a 1-hop lens must not build (or draw) the second ring
+  // A 1-hop lens must not build (or draw) the second ring
   outer2: if(hoodHops >= 2) for(const n of ring1){
     for(const e of (adj[n.id]||[])){
       if(effSpace() === 'sim' && e.v < state.minV) continue;
@@ -2306,8 +2305,8 @@ function buildLens(){
 }
 function fitLens(){
   if(state.view !== 'graph') return;   // lens geometry is force-only — never move the Cloud camera
-  // review-7: fit the lens RING geometry, not the force-layout positions.
-  // review-8 #103: reserve the panel width + the widest label in screen px.
+  // Fit the lens RING geometry, not the force-layout positions.
+  // Reserve the panel width + the widest label in screen px.
   const L = lensData; if(!L) return;
   const c = nodeById[L.center]; if(!c) return;
   const r1 = Math.max(160, L.ring1.length * 7);
@@ -2319,7 +2318,7 @@ function fitLens(){
   wm(L.center); L.ring1.forEach(n => wm(n.id)); L.ring2.forEach((n, i) => { if(i < 24) wm(n.id); });
   ctx.restore();
   const padX = Math.min(210, mw + 30), padY = 40;
-  // review-9 P2-19: a one-hop lens has no second ring — fit the outermost
+  // a one-hop lens has no second ring — fit the outermost
   // populated radius instead of zooming out to an empty one
   const rOut = L.ring2.length ? r2 : r1;
   const k = Math.min(1.4, Math.max(0.08, Math.min((visW/2 - padX)/rOut, (H/2 - padY)/rOut)));
@@ -2344,7 +2343,7 @@ function toggleLens(){
     lensData = buildLens();
     if(!lensData) return;
     lensOn = true;
-    fitLens();        // review-7: ring geometry, not force positions
+    fitLens();        // Ring geometry, not force positions
   }
   updateLensVis();
   renderNow();
@@ -2395,7 +2394,7 @@ function drawLens(){
   L.ring2.forEach(n => node(n.id, 2));
   L.ring1.forEach(n => node(n.id, 1));
   node(L.center, 0);
-  /* review-8 #103: labels reserve their bounds — candidates run center, hop-1,
+  /* Labels reserve their bounds — candidates run center, hop-1,
      hop-2 (Wilson order); skipped on collision or when leaving the canvas. */
   const mkCand = id2 => {
     const n = nodeById[id2], p = pos.get(id2);
@@ -2422,14 +2421,14 @@ function drawLens(){
     placed.push(b); kept.push(c2);
   }
   // the hovered or keyboard-focused node force-reveals its suppressed name
-  // cycle-1 P2-16: hover wins while the pointer is active (matches the
+  // Hover wins while the pointer is active (matches the
   // pointermove intent above); keyboard focus reveals only when not hovering
   const reveal = state.hover != null ? state.hover : lensFocusId;
   if(reveal != null && pos.has(reveal)){
     let ch = cands.find(c2 => c2.id === reveal);
     if(!ch) ch = mkCand(reveal);
     if(ch && !kept.includes(ch)){
-      // cycle-1 P2-16: force-reveal skips the collision check but must still
+      // Force-reveal skips the collision check but must still
       // keep the label on screen — the same bounds the normal pass enforces
       const wpx = ctx.measureText(ch.name).width * k;
       const LX = fx + ch.lx*k, LY = fy + ch.ly*k, hpx = fs*k;
@@ -2450,8 +2449,8 @@ function drawLens(){
   ctx.globalAlpha = 1; ctx.textAlign = 'center';
 }
 let hoodHops = 0;   // 0 = off, 1, or 2
-let lensOn = false, lensData = null;   // review-3 feature 6: radial Wilson lens (see buildLens)
-let lensFocusId = null;   // review-8 #103: node whose lens label is force-revealed
+let lensOn = false, lensData = null;   // Feature 6: radial Wilson lens (see buildLens)
+let lensFocusId = null;   // Node whose lens label is force-revealed
 function lensSetFocus(id2){
   if(lensFocusId === id2) return;
   lensFocusId = id2;
@@ -2461,10 +2460,10 @@ function setHoodHL(){
   const id = state.selected;
   if(id == null) return;
   if(state.pathHl){                          // modes are mutually exclusive
-    // review-4 #2: drop the path's out-of-base satellites too — they live in
+    // Drop the path's out-of-base satellites too — they live in
     // `nodes` and would otherwise linger forever (clearHL does this)
     for(const sid of (state.pathHl.satIds || [])){
-      /* Claude review P2 #15: a path satellite can have become a REAL node
+      /* A path satellite can have become a REAL node
          (initGraph seated it from the visible set) — deleting it
          unconditionally removed a real perfume from the graph */
       const sn = nodeById[sid];
@@ -2480,11 +2479,11 @@ function setHoodHL(){
   hoodHops = (hoodHops + 1) % 3;             // off -> 1 hop -> 2 hops -> off
   state.hoodHl = (hoodHops && nodeById[id]) ? computeHoodHL(id, hoodHops) : null;
   if(hoodHops && !nodeById[id]) hoodHops = 0;   // undrawn centre: no neighbourhood
-  if(!state.hoodHl){ lensOn = false; lensData = null; }   // review-3 feature 6: lens dies with the highlight
-  // review-5: the lens follows the hop depth — rebuild it when hops change
+  if(!state.hoodHl){ lensOn = false; lensData = null; }   // Feature 6: lens dies with the highlight
+  // The lens follows the hop depth — rebuild it when hops change
   else if(lensOn){
     lensData = buildLens();
-    if(lensData) fitLens();   // review-8 #103: frame the rings, not force positions
+    if(lensData) fitLens();   // Frame the rings, not force positions
     else lensOn = false;
   }
   const b = document.getElementById('detHops');
@@ -2496,10 +2495,10 @@ function setHoodHL(){
 }
 function clearHL(){
   pathSeq++;   // retire any in-flight path request — a late response must not reopen
-  /* review-3: path satellites live in `nodes` — drop them with the highlight */
+  /* Path satellites live in `nodes` — drop them with the highlight */
   if(state.pathHl && state.pathHl.satIds){
     for(const sid of state.pathHl.satIds){
-      /* Claude review P2 #15: only path stubs go — a satellite that became a
+      /* Only path stubs go — a satellite that became a
          real node (initGraph seated it) must survive the highlight cleanup */
       const sn = nodeById[sid];
       if(!sn || !sn.sat) continue;
@@ -2509,14 +2508,14 @@ function clearHL(){
     }
   }
   state.pathHl = null; state.hoodHl = null; hoodHops = 0;
-  lensOn = false; lensData = null;   // review-3 feature 6: the lens belongs to the highlight
+  lensOn = false; lensData = null;   // Feature 6: the lens belongs to the highlight
   tooltip.style.display = 'none';
   const b = document.getElementById('detHops');
   if(b) b.textContent = '👁 Show 1–2 hops';
   updateLensVis();
   const bar = document.getElementById('pathBar');
   if(bar) bar.style.display = 'none';
-  renderNow();   // cycle-2 P2-8: view-aware — a bare draw() in cloud view repaints the graph over the cloud canvas
+  renderNow();   // View-aware — a bare draw() in cloud view repaints the graph over the cloud canvas
 }
 function panelOffX(){
   // details panel is a 370px overlay: when open, frame content in the visible area
@@ -2550,7 +2549,7 @@ function setPathHL(d){
   const nodeIds = new Set(ids.filter(i => nodeById[i]));
   const segs = [];
   for(let i = 0; i + 1 < ids.length; i++) segs.push([ids[i], ids[i+1]]);
-  /* review-3: out-of-base waypoints were invisible — the highlighted chain
+  /* Out-of-base waypoints were invisible — the highlighted chain
      jumped across the canvas. Seat them as satellites next to their in-base
      neighbours; clearHL() drops them again. */
   const satIds = [];
@@ -2568,7 +2567,7 @@ function setPathHL(d){
     nodes.push(sn); nodeById[nd.id] = sn; nodeIds.add(nd.id); satIds.push(nd.id);
   });
   state.hoodHl = null; hoodHops = 0;
-  lensOn = false; lensData = null;   // review-9 P2-20: a path replaces the neighbourhood view
+  lensOn = false; lensData = null;   // a path replaces the neighbourhood view
   const hb = document.getElementById('detHops');
   if(hb) hb.textContent = '👁 Show 1–2 hops';
   updateLensVis();
@@ -2576,7 +2575,7 @@ function setPathHL(d){
   draw();
   fitViewToIds(ids);
 }
-let _pathAB = null;   // review-7: the bar re-runs the path with the same ends
+let _pathAB = null;   // The bar re-runs the path with the same ends
 function renderPathBar(d){
   _pathAB = [d.path[0].id, d.path[d.path.length - 1].id];
   let bar = document.getElementById('pathBar');
@@ -2592,7 +2591,7 @@ function renderPathBar(d){
         (nd.via === 'reminds' ? 'smells like' : 'also liked') +
         ' <button data-pair="' + d.path[i-1].id + ',' + nd.id + '" title="Why similar — votes, notes, accords" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11.5px;padding:0">why</button></span>';
     }
-    /* review-7 #7: compute BEFORE setPathHL seats satellites into nodeById —
+    /* Compute BEFORE setPathHL seats satellites into nodeById —
        otherwise every out-of-base stop looks in-base and the /search route
        for it never fires */
     const inBase = !(state.pathHl && state.pathHl.satIds &&
@@ -2618,7 +2617,7 @@ function renderPathBar(d){
     };
   });
   document.getElementById('pathBarClose').onclick = () => clearHL();
-  // review-7: the toggle lives on the bar now — flipping it re-runs the path
+  // The toggle lives on the bar now — flipping it re-runs the path
   const _rb = document.getElementById('pathBarReminds');
   if(_rb) _rb.onchange = () => {
     const _ro2 = document.getElementById('pathRemindsOnly');
@@ -2653,7 +2652,7 @@ function syncSpaceLock(){
     c.style.opacity = off ? '.4' : '';
     c.style.cursor = off ? 'not-allowed' : '';
     if(off){
-      // review-5: say WHY the space is locked — a family view locks to the
+      // Say WHY the space is locked — a family view locks to the
       // family's smells-like edges, a note filter to reminds edges
       c.title = (state.familyQ || state.noteSel.length || state.noteQ)
         ? 'a family/note view is active — locked to this view\u2019s edges; clear it to explore other spaces'
@@ -2689,7 +2688,7 @@ function simsHtml(id){
 }
 function bindSimRows(){
   document.querySelectorAll('#detBody .simrow[data-id]').forEach(el => {
-    // review-9 P2-19: the lens re-fits itself around a new centre — centerOn
+    // the lens re-fits itself around a new centre — centerOn
     // would yank the camera back to force coordinates and undo fitLens()
     const go = e => { if(e && e.target.closest && e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
     el.onclick = go;
@@ -2699,12 +2698,12 @@ function bindSimRows(){
 /* audit2 M3: "why" buttons ([data-pair]) in Smells-like rows and path-bar hops
    are handled by shared/pg.js (the "why similar" explainer). Do NOT add a second
    handler here — one used to also fetchPath(), which replaced the highlight and
-   moved the camera on every "why" click (review-12 M16). */
-/* review-8: out-of-subset ids carry no embedded edges — the sims section
+   moved the camera on every "why" click (M16). */
+/* Out-of-subset ids carry no embedded edges — the sims section
    dashed although /api/neighbors answers; fill it + explain the scope */
 function simsFallback(id, secId){
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE) return;
-  // review-9 P1-7: /api/neighbors only answers reminds — the fallback is a
+  // /api/neighbors only answers reminds — the fallback is a
   // similarity-mode crutch, and a late response must not overwrite a newer panel
   const sp0 = effSpace(), sec0 = document.getElementById(secId);
   fetch('/api/neighbors?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(d => {
@@ -2720,7 +2719,7 @@ function simsFallback(id, secId){
     bindSimRows();
   }).catch(() => {});
 }
-/* review-3 ff10: out-of-base ids (shared sel=/cmp= links, recs rows, cloud
+/* Ff10: out-of-base ids (shared sel=/cmp= links, recs rows, cloud
    points) used to dead-end in selectPerfume — resolve them from the cloud
    payload or fetch the catalogue row into byId */
 const _idPending = new Map();   // id -> [{cb, failCb}] — every waiter runs, not just the first
@@ -2739,7 +2738,7 @@ function ensureById(id, cb, failCb){
   // keep the stub until the full dossier lands — deleting it up front left
   // edges pointing at an undefined row and simsHtml threw on reselect
   if(_idPending.has(id)){ _idPending.get(id).push({cb: cb, failCb: failCb}); return false; }
-  /* review-5 :66 — offline artifact: the dossier is live-only; the offline
+  /* 66 — offline artifact: the dossier is live-only; the offline
      banner already says so, don't fire a doomed file:///api/ fetch */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
   _idPending.set(id, [{cb: cb, failCb: failCb}]);
@@ -2748,12 +2747,12 @@ function ensureById(id, cb, failCb){
     .then(d => {
       const waits = _idPending.get(id) || [];
       _idPending.delete(id);
-      // review-4 #2: /api/perfume answers {p:{…}, …} — the perfume lives
+      // /api/perfume answers {p:{…}, …} — the perfume lives
       // under .p, so the old d.id check never matched and every out-of-base
       // id (sel=/cmp= links, playground "show in graph") dead-ended
       const q = d && d.p;
       if(q && q.id){
-        /* review-7 #7 — copy EVERY field the dossier reads, mapped from the
+        /* Copy EVERY field the dossier reads, mapped from the
            API's key shape (rating_votes→rvotes, accords→acc, top_notes→top,
            description→descr); nulls stay null so the panel shows '—', not 0 */
         const j = a => Array.isArray(a) ? a.join(', ') : (a || '');
@@ -2783,7 +2782,7 @@ function ensureById(id, cb, failCb){
     });
   return false;
 }
-/* review-3 feature 6: breadcrumb of visited perfumes — mirrored into trail= so a
+/* Feature 6: breadcrumb of visited perfumes — mirrored into trail= so a
    shared link replays the walk; clicking a crumb truncates the trail back to it */
 function trailName(id){
   const p = byId[id] || (nodeById[id] && nodeById[id].p);
@@ -2864,7 +2863,7 @@ function renderTrail(){
   let shown = 0;
   state.trail.forEach((id, i) => {
     const nm = trailName(id);
-    // review-4 #graph: deleted perfumes no longer render a bare "id N" crumb
+    // Deleted perfumes no longer render a bare "id N" crumb
     if(nm === 'id ' + id) return;
     if(shown++) html += '<span style="color:var(--muted);margin:0 4px">›</span>';
     const cur = i === last;
@@ -2889,7 +2888,7 @@ function renderTrail(){
   if(clr) clr.onclick = () => { state.trail = []; renderTrail(); syncHash(); };
 }
 function selectPerfume(id){
-  /* review-3 feature 6: visited-perfume trail (breadcrumb, trail= in the URL).
+  /* Feature 6: visited-perfume trail (breadcrumb, trail= in the URL).
      Only genuine new selections push — hash-apply re-selects the same id, and
      revisiting an older crumb truncates the trail back to it. */
   if(id !== state.selected){
@@ -2900,14 +2899,14 @@ function selectPerfume(id){
   }
   state.selected = id;
   addRipple(id);   // motion fx: gold ripple from the picked node
-  /* review-3 ff5: on phones the filter drawer stayed open under the panel —
+  /* Ff5: on phones the filter drawer stayed open under the panel —
      Enter/🎲 never touch the canvas, so the pointerdown close never fired */
   const _sb = document.getElementById('sidebar');
   if(_sb && _sb.classList.contains('open')) _sb.classList.remove('open');
   if(state.hoodHl && lensOn){
-    // review-7: clicking a lens ring selects that perfume — rebuild the lens
+    // Clicking a lens ring selects that perfume — rebuild the lens
     // around the new centre instead of keeping the old drawing.
-    /* Claude review P2 #16: the hop sets must follow the new centre too —
+    /* The hop sets must follow the new centre too —
        keeping the old hoodHl dimmed everything except the PREVIOUS perfume's
        neighbourhood (hoodKeep keys off hoodHl.center/hop1/hop2); hoodHl stays
        set so lens=/hops= remain in the URL */
@@ -2917,7 +2916,7 @@ function selectPerfume(id){
   }else if(state.hoodHl){
     state.hoodHl = null; hoodHops = 0; const hb = document.getElementById('detHops'); if(hb) hb.textContent = '👁 Show 1–2 hops';
   }
-  /* Claude review P2 #10: in Cloud view the selection goes through the cloud
+  /* In Cloud view the selection goes through the cloud
      path FIRST — a top-4,500 id (byId hit) used to fall into the force-dossier
      branch below, and draw() painted the force graph over the cloud canvas */
   if(state.view === 'cloud'){
@@ -2934,12 +2933,12 @@ function selectPerfume(id){
       return;
     }
   }
-  /* review-7 #7: path satellites are layout stubs (votes:0, dir:0) — never
+  /* Path satellites are layout stubs (votes:0, dir:0) — never
      let a satellite's stub p stand in for the real dossier; fall through to
      ensureById so an out-of-base stop shows the API's actual numbers */
   const p = (byId[id] && !byId[id].stub) ? byId[id] : (nodeById[id] && !nodeById[id].sat && nodeById[id].p);
   if(!p || (byId[id] && byId[id].stub)){
-    /* (Claude review P2 #10 moved the cloud handling above — in cloud view an
+    /* (moved the cloud handling above — in cloud view an
        id reaching here is one the cloud does not know) */
     document.getElementById('detBrand').textContent = '';   // no stale brand under a Loading header
     document.getElementById('detBadges').innerHTML = '';
@@ -2948,7 +2947,7 @@ function selectPerfume(id){
     document.getElementById('details').classList.add('open');
     ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
       () => { if(state.selected === id){
-        /* review-5 :25 — obsolete IDs get a clear missing-perfume state
+        /* 25 — obsolete IDs get a clear missing-perfume state
            instead of silently dropping the selection */
         state.selected = null;
         if(state.trail[state.trail.length-1] === id) state.trail.pop();   // dead id: drop the crumb
@@ -2977,7 +2976,7 @@ function selectPerfume(id){
   const famEl = document.getElementById('detFam');
   if(famEl && famInfo) famEl.onclick = () => openFamily(famInfo[0]);
   const sims = simsHtml(id);
-  /* review-5 :25 — note labels link to their dossiers (split the RAW string
+  /* 25 — note labels link to their dossiers (split the RAW string
      first so HTML-escaped entities never end up inside the URL) */
   const noteLink = s => String(s).split(/\s*,\s*/).map(x => {
     const t = x.trim();
@@ -2999,7 +2998,7 @@ function selectPerfume(id){
   }
   const detUrl = (DATA.urls && DATA.urls[p.id]) || p.url || '';
   const detHref = !detUrl ? '' : (detUrl.startsWith('http') ? detUrl : 'https://www.fragrantica.com' + detUrl);
-  /* review-7 #7: unknown numbers render '—', never a fabricated 0 */
+  /* Unknown numbers render '—', never a fabricated 0 */
   const nz = v => (v == null || v === '') ? '—' : Number(v).toLocaleString('en-US');
   document.getElementById('detBody').innerHTML = `
     <div class="sec" id="detSimsSec"><h3>${SPACE_TITLE[effSpace()]}</h3>${sims||'<p style="color:var(--muted)">—</p>'}</div>
@@ -3018,9 +3017,9 @@ function selectPerfume(id){
   // scope to the details panel's own rows: bridge/compare rows live elsewhere
   // in the DOM and carry no data-id
   bindSimRows();
-  // review-9 P1-7: only similarity mode has a neighbours crutch — the shared-notes
+  // only similarity mode has a neighbours crutch — the shared-notes
   // and shared-accords sections are empty by design and must stay that way
-  if(!sims && effSpace() === 'sim') simsFallback(id, 'detSimsSec');   // review-8: out-of-subset dash
+  if(!sims && effSpace() === 'sim') simsFallback(id, 'detSimsSec');   // Out-of-subset dash
   if(!p.descr || !detHref){
     const myId = p.id;
     fetchDesc(p.id, d => {                          // live server: full text + link on open
@@ -3049,8 +3048,8 @@ function selectPerfume(id){
   const lensBtn = document.getElementById('detLens');
   if(lensBtn) lensBtn.onclick = toggleLens;
   updateLensVis();
-  renderNow();   // Claude review P2 #10: view-aware — draw() is force-only and painted over the cloud canvas
-  markTableSel();          // review-3: selection no longer re-renders ~4500 rows
+  renderNow();   // View-aware — draw() is force-only and painted over the cloud canvas
+  markTableSel();          // Selection no longer re-renders ~4500 rows
   // panel is a 370px overlay: if it now covers the selected node, nudge the camera
   // (skipped while the lens owns the frame — fitLens reserved the canvas)
   const _sn = nodeById[id];
@@ -3067,16 +3066,16 @@ function selectPerfume(id){
 document.getElementById('detClose').onclick = () => {
   document.getElementById('details').classList.remove('open');
   state.selected = null;
-  cloudSelected = null; cloudHover = null;   // review-9 P2-29: closing left the cloud ring stuck on a stale point
+  cloudSelected = null; cloudHover = null;   // closing left the cloud ring stuck on a stale point
   tooltip.style.display = 'none';
-  clearHL();            // review-3: closing the panel left the hop highlight on
+  clearHL();            // Closing the panel left the hop highlight on
   writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
-  renderNow(); markTableSel();   // review-9 P2-29: shared action — renderNow() dispatches cloud vs graph; draw() is force-only
+  renderNow(); markTableSel();   // shared action — renderNow() dispatches cloud vs graph; draw() is force-only
   canvas.focus();       // U11: return focus to the canvas on close
 };
 
 // ---------- compare two perfumes side-by-side ----------
-/* review-5 :39 — dialog focus contract: move focus inside when the dialog
+/* 39 — dialog focus contract: move focus inside when the dialog
    shows, contain Tab inside it, and restore focus to the opener on close */
 const DLG_FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])';
 let _dlgOpener = null;
@@ -3106,7 +3105,7 @@ function dlgClose(ov){
   _dlgOpener = null;
 }
 (function initCompareUI(){
-  /* review-7: one stacked bottom dock — the trail bar covered the compare
+  /* One stacked bottom dock — the trail bar covered the compare
      tray on phones (tray 579 px in 365 px) and the path bar ran ~110 px
      under the detail panel on desktop */
   if(!document.getElementById('bottomDock')){
@@ -3127,7 +3126,7 @@ function dlgClose(ov){
     const sheet = open && detEl.offsetWidth >= window.innerWidth - 4;
     const w = (open && !sheet) ? (detEl.offsetWidth || 370) : 0;
     dockEl.style.padding = '0 ' + w + 'px';
-    /* review-12 032: #bottomDock (z 84) draws over the full-width sheet (z 9);
+    /* 032: #bottomDock (z 84) draws over the full-width sheet (z 9);
        hide it while the sheet covers the screen — restore on close */
     dockEl.style.visibility = sheet ? 'hidden' : '';
   };
@@ -3173,7 +3172,7 @@ function renderCmpTray(){
   t.style.display = 'flex';
   const slot = id => {
     const p = byId[id];
-    // review-3 ff10: cmp= ids outside the top-500 render nothing until the
+    // Ff10: cmp= ids outside the top-500 render nothing until the
     // catalogue row is fetched — then the tray re-renders with the name
     if(!p){ ensureById(id, renderCmpTray); return ''; }
     return `<button type="button" class="cmpSlot" data-id="${id}" title="click to remove">${cEsc(p.brand)} — ${cEsc(p.name)} <b style="color:var(--muted)">✕</b></button>`;
@@ -3199,7 +3198,7 @@ function syncCmpBtn(){
   const cb = document.getElementById('detCompare');
   if(cb && state.selected != null) cb.innerHTML = state.compare.includes(state.selected) ? pgIcon('scale') + ' Remove from compare' : pgIcon('scale') + ' Add to compare';
 }
-let pathSeq = 0;   // Claude review P2 #17: a stale /api/path response must not paint
+let pathSeq = 0;   // A stale /api/path response must not paint
 function fetchPath(a, b){
   const myPath = ++pathSeq;
   const ro = document.getElementById('pathRemindsOnly');
@@ -3210,13 +3209,13 @@ function fetchPath(a, b){
     '<h3 style="margin:0 0 10px">' + pgIcon('compass') + ' searching the community graph…</h3>';
   if(opts) opts.style.display = 'flex';
   fetch('/api/path?a=' + a + '&b=' + b + kinds)
-    // review-4 #graph: surface the JSON error body instead of a raw "HTTP 404"
+    // Surface the JSON error body instead of a raw "HTTP 404"
     .then(r => r.json().catch(() => ({})).then(j => {
       if(!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
       return j;
     }))
     .then(d => {
-      if(myPath !== pathSeq) return;   // Claude review P2 #17: a newer search (or a close) won
+      if(myPath !== pathSeq) return;   // A newer search (or a close) won
       const ov = document.getElementById('pathOv');
       const pb = document.getElementById('pathBody');
       if(!d.found){
@@ -3266,22 +3265,22 @@ function openGraphPath(){
   if(!ov){
     ov = document.createElement('div');
     ov.id = 'pathOv';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:110;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px';   // review-7 #4: 85 opened it UNDER the sticky nav (z 100) — ✕ and error text hidden
+    ov.style.cssText = 'position:fixed;inset:0;z-index:110;display:none;background:rgba(0,0,0,.55);overflow:auto;padding:34px 16px';   // 85 opened it UNDER the sticky nav (z 100) — ✕ and error text hidden
     ov.innerHTML = '<div style="max-width:560px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative">' +
       '<button id="pathClose" title="Close" style="position:absolute;top:10px;right:12px;font-size:17px;color:var(--muted);background:none;border:none;cursor:pointer">✕</button>' +
       '<div id="pathBody"></div>' +
-      /* review-5 :64 — edge-kind opt-in, persistent across re-fetches */
+      /* 64 — edge-kind opt-in, persistent across re-fetches */
       '<label id="pathOpts" style="display:none;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);margin-top:10px;cursor:pointer;border-top:1px solid var(--border);padding-top:10px">' +
       '<input type="checkbox" id="pathRemindsOnly" checked> smells-like edges only (skip co-likes bridges)</label></div>';
     ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Path between perfumes');   // U11
     document.body.appendChild(ov);
-    /* Claude review P2 #17: closing the overlay retires the in-flight search */
+    /* Closing the overlay retires the in-flight search */
     ov.addEventListener('click', e => { if(e.target === ov){ pathSeq++; dlgClose(ov); } });
     ov.querySelector('#pathClose').onclick = () => { pathSeq++; dlgClose(ov); };
   }
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
   ov.style.display = 'block';
-  dlgOpen(ov);   // review-5 :39 — focus inside + Tab containment
+  dlgOpen(ov);   // 39 — focus inside + Tab containment
   document.getElementById('pathRemindsOnly').onchange = () => fetchPath(a, b);
   fetchPath(a, b);
 }
@@ -3303,7 +3302,7 @@ function drawAccordRadar(Ps){
   const n = axes.length, S = 300, cx = S/2, cy = S/2, R = 96;
   const ang = i => -Math.PI/2 + i*2*Math.PI/n;
   const pt = (i, r) => [cx + r*Math.cos(ang(i)), cy + r*Math.sin(ang(i))];
-  /* review-3: side labels at R+16 with 14-char text overflowed the 300px
+  /* Side labels at R+16 with 14-char text overflowed the 300px
      viewBox ("avender") — pad it so labels fit */
   const PADL = 88, PADT = 20;
   let svg = `<svg viewBox="${-PADL} ${-PADT} ${S + 2*PADL} ${S + 2*PADT}" width="${S + 2*PADL}" height="${S + 2*PADT}" style="max-width:100%" role="img" aria-label="Accord radar">`;
@@ -3403,7 +3402,7 @@ function drawNotesVenn(Ps){
   </table>
   <p style="color:var(--muted);font-size:11.5px;text-align:center;margin:6px 0 0">Unique notes — ${Ps.map((p, i) => `<span style="color:${CMP_COLORS[i]}">●</span> ${cEsc(cmpTrunc(p.name, 14))}: ${uniq[i]}`).join(' · ')}</p>`;
 }
-/* review-8: at <=760px the four-way table overflows — pin the row-label and
+/* At <=760px the four-way table overflows — pin the row-label and
    reference-perfume columns, page the remaining columns by measured width */
 let cmpPagerBound = false;
 function cmpSetupPager(){
@@ -3449,7 +3448,7 @@ function cmpSetupPager(){
     });
   }
 }
-let cmpSeq = 0;   // Claude review P2 #17: a stale compare fetch must not paint
+let cmpSeq = 0;   // A stale compare fetch must not paint
 async function openCompare(){
   if(state.compare.length < 2) return;
   const myCmp = ++cmpSeq;
@@ -3493,8 +3492,8 @@ async function openCompare(){
       <button id="cmpRec" style="width:100%">Get recommendations</button>
       <div id="cmpRecOut" style="margin-top:8px"></div></div>`;
   document.getElementById('cmpOverlay').style.display = 'block';
-  dlgOpen(document.getElementById('cmpOverlay'));   // review-5 :39
-  cmpSetupPager();   // review-8: narrow widths — pin label + reference, page the rest
+  dlgOpen(document.getElementById('cmpOverlay'));   // 39
+  cmpSetupPager();   // Narrow widths — pin label + reference, page the rest
   document.getElementById('cmpClose').onclick = closeCompare;
   // Review feature: "start from 3 favourites" — /api/recommend ranks the
   // union of the selection's smells-like neighbourhoods (server caps at 3 ids).
@@ -3505,7 +3504,7 @@ async function openCompare(){
     out.innerHTML = '<span style="color:var(--muted);font-size:12.5px">loading…</span>';
     try {
       const rows = await jget('/api/recommend?ids=' + ids.join(','));
-      if(myRec !== cmpSeq) return;   // Claude review P2 #17: compare was closed/replaced mid-fetch
+      if(myRec !== cmpSeq) return;   // Compare was closed/replaced mid-fetch
       const sel = new Set(state.compare);
       const list = (rows || []).filter(r => !sel.has(r.id)).slice(0, 12);
       if(!list.length){ out.innerHTML = '<p style="color:var(--muted);font-size:12.5px">No candidates beyond your selection.</p>'; return; }
@@ -3524,7 +3523,7 @@ async function openCompare(){
   drawNotesVenn(Ps);
   try {
     const lists = await Promise.all(ids.map(i => jget('/api/neighbors?id=' + i)));
-    if(myCmp !== cmpSeq) return;   // Claude review P2 #17: compare was closed/replaced mid-fetch
+    if(myCmp !== cmpSeq) return;   // Compare was closed/replaced mid-fetch
     const selSet = new Set(ids);
     const meta = {};
     lists.forEach(L => (L.nodes || []).forEach(n => { if(!meta[n[0]]) meta[n[0]] = n; }));
@@ -3532,7 +3531,7 @@ async function openCompare(){
     let common = null; const allVotes = {};
     lists.forEach((L, li) => {
       const s = new Set((L.edges || []).map(e => e[1]).filter(x => !selSet.has(x)));
-      /* review-3: votes were read from the FIRST perfume only — sum across
+      /* Votes were read from the FIRST perfume only — sum across
          all selected perfumes so a neighbour loved by everyone ranks top */
       (L.edges || []).forEach(e => {
         const v = allVotes[e[1]] || (allVotes[e[1]] = [0, 0]);
@@ -3555,7 +3554,7 @@ async function openCompare(){
       : (Ps.length === 2
           ? '<p>No shared "smells like" neighbors in the top-30 lists of both perfumes.</p>'
           : '<p>No neighbor appears in the top-30 lists of <i>all</i> compared perfumes.</p>');
-    /* review-3: DNA rows looked clickable but did nothing */
+    /* DNA rows looked clickable but did nothing */
     dna.querySelectorAll('[data-dna]').forEach(el => {
       el.onclick = () => { const oid = +el.dataset.dna; closeCompare(); selectPerfume(oid); centerOn(oid); };
     });
@@ -3565,17 +3564,17 @@ async function openCompare(){
   }
 }
 function closeCompare(){
-  cmpSeq++;   // Claude review P2 #17: retire any in-flight compare fetch
+  cmpSeq++;   // Retire any in-flight compare fetch
   const ov = document.getElementById('cmpOverlay');
   if(ov) dlgClose(ov);
 }
 document.addEventListener('keydown', e => { if(e.key === 'Escape'){
-  // review-7: an open popup owns Escape — closing it must not also drop the
+  // An open popup owns Escape — closing it must not also drop the
   // selection underneath (the suggest box stops propagation itself)
   const vp = document.getElementById('viewsPop');
   if(vp && !vp.hidden){ vp.hidden = true; return; }
   const sh = document.getElementById('pgShareOv');
-  if(sh) return;   // review-7: the Share dialog owns Escape (closes itself)
+  if(sh) return;   // The Share dialog owns Escape (closes itself)
   // review r2: dialogs close first — a modal on top of the canvas must not
   // survive a highlight-clearing press (Path sits above Compare)
   const pov = document.getElementById('pathOv');
@@ -3586,7 +3585,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape'){
   if(cov && cov.style.display === 'block'){ closeCompare(); return; }
   if(state.pathHl || state.hoodHl){ clearHL(); return; }
   const det = document.getElementById('details');
-  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; cloudSelected = null; cloudHover = null; clearHL(); writeHashNow(); renderNow(); markTableSel(); }   // review-9 P2-17: Escape closed cloud details through the force renderer and kept cloudSelected
+  if(det && det.classList.contains('open')){ det.classList.remove('open'); state.selected = null; cloudSelected = null; cloudHover = null; clearHL(); writeHashNow(); renderNow(); markTableSel(); }   // Escape closed cloud details through the force renderer and kept cloudSelected
 } });
 
 // ---------- table ----------
@@ -3595,7 +3594,7 @@ const COLS = [
   {k:'gender', t:'Gender'}, {k:'dir', t:'Direction'}, {k:'rating', t:'★'},
   {k:'votes', t:'Votes'}
 ];
-/* review-3: selection used to re-render all ~4500 table rows (134ms); toggle
+/* Selection used to re-render all ~4500 table rows (134ms); toggle
    the .sel class on the one matching row instead */
 function markTableSel(){
   const tb = document.querySelector('#tbl tbody');
@@ -3615,7 +3614,7 @@ function renderTable(){
       const na = a.year == null, nb = b.year == null;
       if(na || nb) return na && nb ? 0 : (na ? 1 : -1);   // unknown years last, both directions
     }
-    // review-7: sort by the DISPLAYED label — direction/gender sorted by
+    // Sort by the DISPLAYED label — direction/gender sorted by
     // their Russian keys before
     let va, vb;
     if(key === 'dir'){ va = DIR_EN[a.dir] || a.dir; vb = DIR_EN[b.dir] || b.dir; }
@@ -3646,7 +3645,7 @@ function renderTable(){
     th.onclick = act;
     th.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){
       e.preventDefault(); const k2 = th.dataset.k; act();
-      // review-7: keyboard sort rebuilt the header — restore focus on the key
+      // Keyboard sort rebuilt the header — restore focus on the key
       const back = thead.querySelector(`th[data-k="${k2}"]`); if(back) back.focus();
     } };
   });
@@ -3657,7 +3656,7 @@ function renderTable(){
       <td style="color:${dirVar(p.dir)}">${cEsc(DIR_EN[p.dir]||p.dir)}</td>
       <td>${Number.isFinite(+p.rating) ? +p.rating : '—'}</td><td>${p.votes.toLocaleString('en-US')}</td></tr>`).join('');
   tbody.querySelectorAll('tr').forEach(tr => {
-    tr.tabIndex = 0;                                  // review-5: keyboard route into the list
+    tr.tabIndex = 0;                                  // Keyboard route into the list
     const act = () => {
       const id = +tr.dataset.id;
       selectPerfume(id);
@@ -3698,11 +3697,11 @@ function applyNoteFilter(){
   const myGen = ++_noteGen;   // generation keyed on the whole query, not just the text
   const q = document.getElementById('noteQ').value.trim().slice(0, 200);
   state.noteQ = q;
-  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // one dynamic source at a time — cycle-3 P2-8: clear an in-flight family's loading state so it can't stick
+  state.familyQ = ''; state.familyCount = 0; state.familyLoading = false; syncFamilyUi();  // One dynamic source at a time — clear an in-flight family's loading state so it can't stick
   const sel = state.noteSel;
   if(!q && !sel.length){
     state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null; state.noteError = false;
-    _pendingCam = null;   // cycle-3 P2-8: clearing the notes must not leave a camera pending forever
+    _pendingCam = null;   // Clearing the notes must not leave a camera pending forever
     recomputeClusterCounts(); updateNoteStatus(); applyFilters();
     return;
   }
@@ -3717,7 +3716,7 @@ function applyNoteFilter(){
     for(const id of d.ids) mask[id] = 1;
     state.noteMask = mask; state.noteCount = d.total; state.noteLoading = false; state.dyn = null; state.noteError = false;
     recomputeClusterCounts(); applyFilters(); updateNoteStatus();
-    // cycle-3 P2-7: apply the deferred camera AFTER loadDynRows rebuilds the graph
+    // Apply the deferred camera AFTER loadDynRows rebuilds the graph
     // with the dyn rows — a dyn-only anchor isn't in nodeById until then, so
     // applying now (pre-dyn) fell back to the origin permanently
     loadDynRows(q, qs, d.total, () => { rescueForceEmpty(); if(_pendingCam) applyPendingCam(); });
@@ -3726,7 +3725,7 @@ function applyNoteFilter(){
     state.noteMask = null; state.noteCount = 0; state.dyn = null; state.noteLoading = false; state.noteError = true;
     state.noteQ = ''; state.noteSel = []; paintNoteSel();   // applied filter cleared; the input text stays for Retry
     updateNoteStatus(); applyFilters();
-    _pendingCam = null;   // cycle-2 P2-7: a failed note load must not leave a camera pending forever
+    _pendingCam = null;   // A failed note load must not leave a camera pending forever
   });
 }
 // ---------- external focus: lucky button + corpus-wide search fallback ----------
@@ -3748,7 +3747,7 @@ function focusExternal(n){
     let cx = 0, cy = 0, c = 0;
     for(const m of nodes){ if(!m.sat){ cx += m.x; cy += m.y; c++; } }
     if(c){ cx /= c; cy /= c; }
-    /* review-3 ff10: seeding at the centroid buried the satellite inside the
+    /* Ff10: seeding at the centroid buried the satellite inside the
        node mass — repulsion flung it off-screen mid-zoom. Seed it on the rim
        and re-center twice while the layout settles. */
     let R = 0;
@@ -3765,11 +3764,11 @@ function focusExternal(n){
   selectPerfume(pid); centerOn(pid);
   setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 350);
   setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 1200);
-  setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 2600);   // review-7: the 4th pick landed off-screen — the layout was still settling
+  setTimeout(() => { if(nodeById[pid] && state.selected === pid) centerOn(pid); }, 2600);   // The 4th pick landed off-screen — the layout was still settling
 }
 async function lookupFocus(q, pid){
   const inp = document.getElementById('q');
-  /* Claude review P2 #13: when the caller carries the suggest row's perfume
+  /* When the caller carries the suggest row's perfume
      id, focus THAT row — re-matching the "Brand — Name" display string
      through /api/lookup could land on a different release (the EDP outranked
      the source row in production) */
@@ -3781,7 +3780,7 @@ async function lookupFocus(q, pid){
       () => flashPlaceholder(inp, 'lookup failed'));
     return;
   }
-  /* review-7: offline — match the embedded perfumes locally instead of
+  /* Offline — match the embedded perfumes locally instead of
      fetching file:///api/lookup */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
     const m = localSearch(q);
@@ -3792,7 +3791,7 @@ async function lookupFocus(q, pid){
   try{
     const d = await jget('/api/lookup?q=' + encodeURIComponent(q));
     if(d.nodes && d.nodes.length){ focusExternal(d.nodes[0]); return; }
-    /* review-7 #6: zero-match still gets the ngramDistance hint */
+    /* Zero-match still gets the ngramDistance hint */
     if(d.didYouMean && d.didYouMean.length)
       flashPlaceholder(inp, 'no match — did you mean: ' + d.didYouMean[0].name + '?');
     else
@@ -3800,7 +3799,7 @@ async function lookupFocus(q, pid){
   }catch(err){ flashPlaceholder(inp, 'lookup failed'); }
 }
 function flashPlaceholder(inp, msg){
-  /* review-7: the placeholder is invisible while the box has text — flash a
+  /* The placeholder is invisible while the box has text — flash a
      small message under the input instead */
   const old = inp.placeholder;
   inp.placeholder = msg; inp.style.borderColor = 'var(--bad, #c0564a)';
@@ -3825,7 +3824,7 @@ async function luckyPerfume(){
   try{
     const d = await jget('/api/random');
     if(d && d.node){
-      // review-5: a pick outside the current filters/base stays visible as a
+      // A pick outside the current filters/base stays visible as a
       // satellite — say so instead of letting it look like a ghost node
       const wasIn = !!nodeById[d.node[0]];
       focusExternal(d.node);
@@ -3903,7 +3902,7 @@ async function expandNode(id, btn){
       if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; btn.disabled = false; return; }
     }
     const ekey = e => e.a < e.b ? e.a + '_' + e.b : e.b + '_' + e.a;
-    /* Claude review P2 #12: initGraph rebuilds `edges` but adj keeps the
+    /* InitGraph rebuilds `edges` but adj keeps the
        expanded sat edges — dedupe against adj[id] (dyn mode keeps its own
        store, unchanged) so a re-expand after a filter rebuild adds no
        duplicate adj entries; simsHtml reads srcAdj, so duplicates there
@@ -3942,7 +3941,7 @@ async function expandNode(id, btn){
       if(!nodeById[a] || !nodeById[b]) return;
       const key = a < b ? a + '_' + b : b + '_' + a;
       if(havePair.has(key)){
-        /* Claude review P2 #12: the pair survived in adj across a filter
+        /* The pair survived in adj across a filter
            rebuild but left `edges` — push a fresh edge (API votes + Wilson w)
            into `edges` only, so it draws without duplicating the adj entry */
         if(!state.dyn && !inEdges.has(key)){
@@ -3952,7 +3951,7 @@ async function expandNode(id, btn){
         return;
       }
       havePair.add(key);
-      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true, kind};   // cycle-1: simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
+      const edge = {a, b, up, down, v:up + down, w:wilsonUp(up, down), sat:true, kind};   // simsHtml ranks by w — an expanded edge without it sorts below every Wilson-scored edge
       edges.push(edge); ed++;
       if(state.dyn){
         // dyn view: mirror into the dyn store (isolation/hops/smells-like read
@@ -4003,7 +4002,7 @@ function renderNoteChips(list){
     const s = document.createElement('span');
     s.style.opacity = '.55'; s.textContent = k;
     c.appendChild(s);
-    // review-5: corpus matches and post-filter visible nodes are different
+    // Corpus matches and post-filter visible nodes are different
     // numbers — updateNoteChipVis() adds the visible count with a label
     const v = document.createElement('span');
     v.className = 'visN'; v.style.display = 'none';
@@ -4025,7 +4024,7 @@ function renderNoteChips(list){
   });
   el.appendChild(frag);
   paintNoteSel();
-  /* review-8: the chip list renders async (vocab fetch, re-render) — filters
+  /* The chip list renders async (vocab fetch, re-render) — filters
      restored before it existed left the counts stale; recount on every render */
   updateNoteChipVis();
 }
@@ -4040,7 +4039,7 @@ function paintNoteSel(){
   });
 }
 function updateNoteChipVis(){
-  // review-5: the chip's headline number is the FULL-CORPUS match count; with
+  // The chip's headline number is the FULL-CORPUS match count; with
   // filters active the visible-node count differs — show both, labelled
   const chips = document.querySelectorAll('#noteChips .chip');
   if(!chips.length) return;
@@ -4048,10 +4047,10 @@ function updateNoteChipVis(){
   visiblePerfumes().forEach(p => {
     const s = noteStr(p);
     if(!s) return;
-    /* review-7 #8: '|' separates pyramid levels, ',' separates notes —
+    /* '|' separates pyramid levels, ',' separates notes —
        splitting on '|' alone counted level chunks, never single notes
        ("Musk · 30 shown" while 1,554 Musk perfumes were visible)
-       review-8: count the note SET per perfume — White Musk lists Musk in
+       count the note SET per perfume — White Musk lists Musk in
        three pyramid levels and used to count as three Musk matches */
     const seen = new Set();
     s.split(/[|,]/).forEach(x => { const t = x.trim().toLowerCase(); if(t) seen.add(t); });
@@ -4080,7 +4079,7 @@ function toggleNotesAll(){
   btn.textContent = 'loading…';
   jget('/api/notes?all=1').then(list => {
     notesAllList = list;
-    /* review-3: 2592 chips pushed everything below the fold — cap at 60 */
+    /* 2592 chips pushed everything below the fold — cap at 60 */
     renderNoteChips(list.slice(0, 60));
     btn.textContent = list.length > 60
       ? `Top 60 of ${list.length.toLocaleString('en-US')} — refine with the note box`
@@ -4141,7 +4140,7 @@ function openFamily(name){
   if(state.noteQ || state.noteSel.length){
     document.getElementById('noteQ').value = '';
     state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.noteError = false;
-    paintNoteSel();   // Claude review P2 #14: chips stayed lit; a click on a lit chip re-applied the note filter and left the family view
+    paintNoteSel();   // Chips stayed lit; a click on a lit chip re-applied the note filter and left the family view
   }
   state.familyQ = name; state.familyLoading = true;
   syncFamilyUi(); updateNoteStatus();
@@ -4156,18 +4155,18 @@ function openFamily(name){
     state.dynCapped = !!(d.capped || d.total > perf.length);
     applyFilters(); updateNoteStatus();
     if(perf.length) fitViewToIds(perf.map(p => p.id));
-    if(_pendingCam) applyPendingCam();   // cycle-1 P2-19: a saved camera deferred until the family nodes arrived
+    if(_pendingCam) applyPendingCam();   // A saved camera deferred until the family nodes arrived
   }).catch(() => {
     if(state.familyQ !== name) return;
     state.familyLoading = false; state.familyQ = ''; state.familyCount = 0; state.dyn = null;
-    _pendingCam = null;   // cycle-2 P2-7: a failed family load must not leave a camera pending forever
+    _pendingCam = null;   // A failed family load must not leave a camera pending forever
     syncFamilyUi(); updateNoteStatus(); applyFilters();
   });
 }
 function clearFamily(){
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
   state.dyn = null; state.dynCapped = false;
-  _pendingCam = null;   // cycle-2 P2-7: cancelling the family view drops its deferred camera
+  _pendingCam = null;   // Cancelling the family view drops its deferred camera
   syncFamilyUi(); updateNoteStatus(); applyFilters();
 }
 function buildFamOv(){
@@ -4187,9 +4186,9 @@ function closeFamOv(){ const ov = document.getElementById('famOverlay'); if(ov) 
 function openFamOv(){
   const ov = document.getElementById('famOverlay') || (buildFamOv(), document.getElementById('famOverlay'));
   ov.style.display = 'block';
-  /* review-3: dialogs lacked role + focus management */
+  /* Dialogs lacked role + focus management */
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
-  dlgOpen(ov);   // review-5 :39 — focus inside + Tab containment
+  dlgOpen(ov);   // 39 — focus inside + Tab containment
   const list = document.getElementById('famList');
   list.innerHTML = '<div class="sub" style="padding:14px">loading…</div>';
   fetch('/api/families').then(r => r.json()).then(d => {
@@ -4204,7 +4203,7 @@ function openFamOv(){
   }).catch(() => { list.innerHTML = '<div class="sub" style="padding:14px">failed to load families</div>'; });
 }
 function buildNoteChips(){
-  /* review-5 :66 — offline artifact: no note vocabulary to fetch, say so */
+  /* 66 — offline artifact: no note vocabulary to fetch, say so */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
     const el = document.getElementById('noteChips');
     if(el) el.innerHTML = '<span style="color:var(--muted);font-size:12px">note filters need the live server</span>';
@@ -4278,7 +4277,7 @@ function applyFilters(){
   const edg = visibleEdges(visIds);
   initGraph(vis, edg);
   _graphDirty = false;   // P1#1: graph rebuilt for the current filters
-  /* Claude review P2 #16: the rebuild seats fresh node objects — hop sets and
+  /* The rebuild seats fresh node objects — hop sets and
      lens rings must follow it (recompute around the same centre, or drop what
      no longer exists) instead of referencing stale membership */
   if(state.hoodHl){
@@ -4332,13 +4331,13 @@ document.getElementById('resetAll').onclick = () => {
   { const bb = document.getElementById('bridgeBtn');
     if(bb){ bb.textContent = '⤨ Bridge mode'; bb.style.borderColor = ''; bb.style.color = ''; } }
   state.noteQ = ''; state.noteSel = []; state.noteMask = null; state.noteCount = 0; state.noteLoading = false; state.dyn = null; state.noteError = false;
-  _pendingCam = null;   // cycle-3 P2-8: Reset all discards a pending saved-view camera too
-  state.trail = [];   // review-3 feature 6: Reset all clears the visited trail too
-  // review-7: Reset all also restores the colour mode and the graph space
+  _pendingCam = null;   // Reset all discards a pending saved-view camera too
+  state.trail = [];   // Feature 6: Reset all clears the visited trail too
+  // Reset all also restores the colour mode and the graph space
   state.colorMode = 'dir';
   { const cm2 = document.getElementById('colorMode'); if(cm2) cm2.value = 'dir'; }
   if(state.space !== 'sim') setSpace('sim');
-  /* review-3: Reset all left the family view half-on (status text + dyn graph) */
+  /* Reset all left the family view half-on (status text + dyn graph) */
   state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
   syncFamilyUi();
   document.getElementById('noteQ').value = '';
@@ -4358,7 +4357,7 @@ document.getElementById('resetAll').onclick = () => {
   clearHL();
 };
 document.getElementById('tabGraph').onclick = () => setView('graph');
-/* review-8: offline (file://) the brand link resolved to file:/// — instead
+/* Offline (file://) the brand link resolved to file:/// — instead
    reset the embedded graph; on the server it keeps navigating home */
 document.querySelector('.tn-brand').addEventListener('click', function(e){
   if(location.protocol === 'file:'){
@@ -4400,12 +4399,12 @@ function setView(v){
   { const cls = document.getElementById('cloudLayoutSel'); if(cls) cls.style.display = v==='cloud' ? '' : 'none'; }
   document.getElementById('tablewrap').style.display = v==='table' ? 'block' : 'none';
   document.getElementById('minVWrap').style.display = v==='graph' ? '' : 'none';
-  // review-4 #3: the zoom buttons and hint floated over table rows in table view
+  // The zoom buttons and hint floated over table rows in table view
   const zc = document.getElementById('zoomctl');
   if(zc) zc.style.display = v==='table' ? 'none' : '';
   canvas.style.visibility = v==='table' ? 'hidden' : 'visible';
   const hintEl = document.getElementById('hint');
-  hintEl.style.display = v==='table' ? 'none' : '';   // review-4 #3: same as zoomctl
+  hintEl.style.display = v==='table' ? 'none' : '';   // Same as zoomctl
   hintEl.textContent =
     v==='cloud' ? 'wheel — zoom · drag — pan · click — details · ⤢ — fit · filters apply to the cloud too'
     : 'wheel — zoom · background — pan · node — drag · click — details · dbl-click or Enter — center · ⤢ — fit';
@@ -4454,7 +4453,7 @@ function applyTheme(t, save){
   if(t === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
   CT = t === 'light' ? CANVAS_T.light : CANVAS_T.dark;
-  // review-3 ff6: refresh DIR_COLOR/GENDER_COLOR from the CSS vars BEFORE
+  // Ff6: refresh DIR_COLOR/GENDER_COLOR from the CSS vars BEFORE
   // the redraw, and on a cold light load too (pg.js also watches the toggle)
   if(window.syncPalette) syncPalette();
   const b = document.getElementById('themeBtn');
@@ -4493,17 +4492,17 @@ function graphHashString(){
   if(state.eras.size < ERAS.length) p.set('eras', ERAS.filter(e => state.eras.has(e)).join(','));
   if(state.minV != 2) p.set('minv', state.minV);
   if(state.colorMode != 'dir') p.set('color', state.colorMode);
-  if(state.view === 'table' && (state.sortKey !== 'votes' || state.sortDir > 0)) p.set('sort', state.sortKey + (state.sortDir > 0 ? '+' : '-'));   // review-7: the sort rides in the URL
+  if(state.view === 'table' && (state.sortKey !== 'votes' || state.sortDir > 0)) p.set('sort', state.sortKey + (state.sortDir > 0 ? '+' : '-'));   // The sort rides in the URL
   if(state.view != 'graph') p.set('view', state.view);
   if(state.selected != null) p.set('sel', state.selected);
   if(state.compare.length) p.set('cmp', state.compare.join(','));
-  if(state.space !== 'sim') p.set('sp', state.space);             // review-2: the graph space is shareable…
+  if(state.space !== 'sim') p.set('sp', state.space);             // The graph space is shareable…
   if(state.selected != null && hoodHops) p.set('hops', hoodHops); // …and so is the 1–2-hop mode
-  if(lensOn && state.hoodHl) p.set('lens', '1');                    // review-3 feature 6: …and the radial lens
+  if(lensOn && state.hoodHl) p.set('lens', '1');                    // Feature 6: …and the radial lens
   if(state.trail.length > 1) p.set('trail', state.trail.join(',')); // …and the visited-perfume trail
   if(state.bridges) p.set('bridges', '1');
   if(state.noteQ) p.set('nq', state.noteQ);
-  /* review-3: note names can contain commas — one ns= per note so shared
+  /* Note names can contain commas — one ns= per note so shared
      links don't split a name into two halves */
   state.noteSel.forEach(n => p.append('ns', n));
   if(state.familyQ) p.set('fam', state.familyQ);
@@ -4516,7 +4515,7 @@ function stateSig(){
     [...state.eras].sort().join('|'), state.minV, state.colorMode, state.view, state.selected,
     state.compare.join(','), state.bridges ? 1 : 0, state.noteQ, state.noteSel.join('|'),
     state.space, hoodHops, state.familyQ, lensOn ? 1 : 0, state.trail.join('|'),
-    state.sortKey, state.sortDir, cloudLayoutMode]);   // review-8: sort rides the sig so the URL updates on header click
+    state.sortKey, state.sortDir, cloudLayoutMode]);   // Sort rides the sig so the URL updates on header click
 }
 let _sig = null, _hash = null, _prevSel = null, _applying = false, _hashHops = 0, _hashLens = 0;
 function syncHash(){
@@ -4524,11 +4523,11 @@ function syncHash(){
   if(sig === _sig) return;
   _sig = sig;
   const h = graphHashString();
-  /* review-3: A→B selections used replaceState, so Back from B closed the
+  /* A→B selections used replaceState, so Back from B closed the
      panel instead of returning to A — any selection change pushes */
   const selChanged = state.selected != null && state.selected !== _prevSel;
   _prevSel = state.selected;
-  renderTrail();   // review-3 feature 6: breadcrumb follows every state change
+  renderTrail();   // Feature 6: breadcrumb follows every state change
   if(h === _hash) return;
   _hash = h;
   if(_applying) return;
@@ -4541,11 +4540,11 @@ function syncHash(){
 function writeHashNow(){
   _sig = stateSig(); _prevSel = state.selected;
   _hash = graphHashString();
-  renderTrail();   // review-3 feature 6
+  renderTrail();   // Feature 6
   try{ history.replaceState(null, '', _hash); }catch(e){}
 }
 function readGraphHash(){
-  // review-7: #/p/<id> (contract C1) was rewritten to #/? by the 600 ms hash
+  // #/p/<id> (contract C1) was rewritten to #/? by the 600 ms hash
   // poll — accept it as an alias for sel= and normalise the URL
   const mp = location.hash.match(/^#\/p\/(\d+)\/?$/);   // U22: tolerate a trailing slash
   if(mp){
@@ -4580,7 +4579,7 @@ function readGraphHash(){
     const mv0 = document.getElementById('minVVal'); if(mv0) mv0.textContent = '2';
     const cm0 = document.getElementById('colorMode'); if(cm0) cm0.value = 'dir';
     const nq0 = document.getElementById('noteQ'); if(nq0) nq0.value = '';
-    // review-7: the sort rides in the URL like everything else
+    // The sort rides in the URL like everything else
     if(p.has('sort')){
       const sm = get('sort').match(/^([a-z]+)([+-])$/);
       if(sm && COLS.some(c => c.k === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
@@ -4609,14 +4608,14 @@ function readGraphHash(){
     if(p.has('cmp')) state.compare = get('cmp').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 4);   // review: the UI compares up to 4 — keep them all in the link
     if(p.has('sp') && SPACES.some(x => x[0] === get('sp'))) state.space = get('sp');
     if(p.has('hops')){ const h = parseInt(get('hops'), 10); if(h === 1 || h === 2) _hashHops = h; }
-    if(p.has('lens')) _hashLens = 1;   // review-3 feature 6
+    if(p.has('lens')) _hashLens = 1;   // Feature 6
     if(p.has('trail')) state.trail = get('trail').split(',').map(x => parseInt(x, 10)).filter(x => x > 0).slice(0, 10);
     if(p.has('bridges')) state.bridges = get('bridges') === '1';
     if(p.has('nq')){
       state.noteQ = get('nq').slice(0, 200);   // same cap applyNoteFilter applies to the input
       const nq = document.getElementById('noteQ'); if(nq) nq.value = state.noteQ;
     }
-    /* review-3: ns= repeats per note (names may contain commas); old links
+    /* Ns= repeats per note (names may contain commas); old links
        used one comma-joined param — split those too for backward compat */
     if(p.has('ns')) state.noteSel = p.getAll('ns').map(x => x.trim()).filter(Boolean).slice(0, 8);   // repeated ns= params — commas inside a name are part of it
     if(p.has('fam')) state.familyQ = get('fam').slice(0, 80);
@@ -4637,7 +4636,7 @@ function applyGraphHashToUI(){
   }
   paintNoteSel();
   if(state.noteQ || state.noteSel.length) applyNoteFilter();
-  /* review-3: the family view is shareable now — fam= restores it */
+  /* The family view is shareable now — fam= restores it */
   if(state.familyQ) openFamily(state.familyQ);
   if(state.dyn && state.space !== 'sim') state.space = 'sim';  // dyn lock mirrors setSpace
   renderSpaceChips();
@@ -4650,12 +4649,12 @@ function applyGraphHashToUI(){
   // (but a cloud selection is pending while the cloud loads — keep it)
   if(state.selected != null && !_idPending.has(state.selected) && !(state.view === 'cloud' && cloudStatus !== 'ready')
      && !document.getElementById('details').classList.contains('open')) state.selected = null;
-  // review-3 feature 6: sanitize a shared trail= so it always ends at the selection
+  // Feature 6: sanitize a shared trail= so it always ends at the selection
   if(state.selected != null){
     const ti = state.trail.indexOf(state.selected);
     state.trail = ti >= 0 ? state.trail.slice(0, ti + 1) : [state.selected];
   }
-  // review-4: a trail-only shared link (no sel=) keeps its crumbs — the bar
+  // A trail-only shared link (no sel=) keeps its crumbs — the bar
   // renders and clicking a crumb selects it; the old else-clause silently
   // dropped them (state.trail = [] whenever selected was null)
   if(_hashHops && state.selected != null && nodeById[state.selected]){   // restore the 1–2-hop mode from the link
@@ -4666,10 +4665,10 @@ function applyGraphHashToUI(){
     updateLensVis();   // U15: a hops-only hash link must not leave the Lens button hidden
     renderNow();
   }
-  if(_hashLens && state.hoodHl && state.view === 'graph'){   // review-3 feature 6: restore the lens from the link
+  if(_hashLens && state.hoodHl && state.view === 'graph'){   // Feature 6: restore the lens from the link
     lensData = buildLens();
     lensOn = !!lensData;
-    if(lensOn) fitLens();   // review-8 #103: frame the rings, not force positions
+    if(lensOn) fitLens();   // Frame the rings, not force positions
     updateLensVis();
   }
   _hashLens = 0;
@@ -4693,17 +4692,17 @@ let _pendingCam = null;
 function applyPendingCam(){
   const c = _pendingCam;
   if(!c || state.view !== 'graph' || !isFinite(c[0]) || c[0] <= 0) return;
-  // cycle-2 P2-7: defer restoration while ANY dynamic source (family/note) is
+  // Defer restoration while ANY dynamic source (family/note) is
   // still fetching — openFamily auto-fits on completion, which would overwrite a
-  // camera applied now; the completion re-applies it after. (cycle-1 P2-19 only
+  // Camera applied now; the completion re-applies it after. (only
   // held when the anchor node was absent, so a camera whose anchor was already in
   // the base graph got consumed, then auto-fit overwrote it)
   if(state.familyLoading || state.noteLoading) return;
   _pendingCam = null;
-  // review-6 P1-3: through setCam — target must move WITH transform, else the
+  // through setCam — target must move WITH transform, else the
   // next zoom eases back to the stale target ("Zoom In appears to do nothing")
-  // review-9 P2-28: distinguish the two camera shapes BY LENGTH — the old
-  // `typeof c[1] === 'number'` test is true for BOTH, so the review-7 anchor
+  // distinguish the two camera shapes BY LENGTH — the old
+  // `typeof c[1] === 'number'` test is true for BOTH, so the anchor
   // format [k, anchorId, ox, oy] (length 4) was always read as legacy [k, x, y]
   if(c.length >= 4){                    // [k, anchorId, worldOffsetX, worldOffsetY]
     const n = nodeById[c[1]];
@@ -4720,7 +4719,7 @@ function applyPendingCam(){
   if(!pop || !btn) return;
   const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };   // U25: non-array storage must not throw in paint()
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
-  // review-9 P2-31: textContent serialization leaves double quotes raw — a
+  // textContent serialization leaves double quotes raw — a
   // saved-view label with a quote could break out of its title attribute
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function place(){
@@ -4735,7 +4734,7 @@ function applyPendingCam(){
       return;
     }
     el.innerHTML = list.map((it, i) =>
-      // review-7: rows are buttons — spans with no tab stop could not be
+      // Rows are buttons — spans with no tab stop could not be
       // opened from the keyboard at all
       '<div class="sp-item"><button class="sp-name" type="button" data-i="' + i + '" title="' + esc(it.label) + '">' +
       esc(it.label) + (it.cam ? '' : '<span class="sp-fo">filters only</span>') + '</button>' +
@@ -4750,14 +4749,14 @@ function applyPendingCam(){
       const l = read(); const key = list[+n.dataset.i];
       const ix = key.uid ? l.findIndex(v => v.uid === key.uid) : l.findIndex(v => v.hash === key.hash);
       if(ix >= 0) l.splice(ix, 1); write(l); paint();
-      // review-7: deleting must not drop focus to <body>
+      // Deleting must not drop focus to <body>
       const lb2 = document.getElementById('viewsLabel'); if(lb2) lb2.focus();
     });
   }
   function applyView(it){
     pop.hidden = true;
     if(location.hash === it.hash){
-      _pendingCam = it.cam || null;   // review-6 P1-3: same-hash restores the camera too
+      _pendingCam = it.cam || null;   // same-hash restores the camera too
       if(readGraphHash()) applyGraphHashToUI();
       applyPendingCam();
     }else{
@@ -4766,12 +4765,12 @@ function applyPendingCam(){
     }
   }
   function save(){
-    // review-7: flush the pending hash — toggling a chip and saving
+    // Flush the pending hash — toggling a chip and saving
     // immediately stored the stale '#/?'
     if(typeof writeHashNow === 'function') writeHashNow();
     const label = (document.getElementById('viewsLabel').value || '').trim()
       || ('View · ' + new Date().toLocaleDateString('en-GB'));
-    // review-7: anchor the camera on the node nearest the viewport centre —
+    // Anchor the camera on the node nearest the viewport centre —
     // force positions shift between sessions, so a raw world camera restored
     // a different area on reload
     let cam = null;
@@ -4808,7 +4807,7 @@ function applyPendingCam(){
   document.addEventListener('keydown', e => { if(e.key === 'Escape' && !pop.hidden) pop.hidden = true; });
 })();
 
-// shareBtn: handled by shared/pg.js (review-5 :20 — one implementation,
+// ShareBtn: handled by shared/pg.js (20 — one implementation,
 // with the selectable-URL fallback for plain-HTTP clipboard failures)
 
 // ---------- init ----------
@@ -4829,13 +4828,13 @@ try{
 applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
 // Cloud tab + corpus size come from /api/snapshot. In a static context the
 // probe fails and the tab stays hidden; the force graph works regardless.
-/* review-5 :66 — offline artifact: label the live-only controls and skip
+/* 66 — offline artifact: label the live-only controls and skip
    the status/snapshot probes that would hit file:///api/ */
 if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
   var _lb = document.getElementById('luckyBtn');
   if(_lb){ _lb.disabled = true; _lb.title = 'Random picks need the live server — this offline copy can\'t fetch new results.'; _lb.textContent = 'Lucky (needs server)'; }
   var _qi = document.getElementById('q');
-  /* review-7: the artifact embeds the top perfumes — local search needs no
+  /* The artifact embeds the top perfumes — local search needs no
      server; hide the control that would fetch file:///api/families */
   if(_qi){ _qi.placeholder = 'Search the embedded perfumes'; }
   var _fb = document.getElementById('famBtn'); if(_fb) _fb.style.display = 'none';
