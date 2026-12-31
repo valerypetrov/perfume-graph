@@ -1096,10 +1096,10 @@ def get_similar_batch(ids):
     return out
 
 def get_perfume_batch(ids):
-    """Feature #3: one PK lookup for many ids — the watchlist
-    used to fire a full /api/perfume dossier (~8 queries incl. layering) per
-    item, so 500 items meant 500 requests. Returns the TOP_COLS fields the
-    watchlist reads (refreshRatings: rating/year; catalog check: brand/name/
+    """One PK lookup for many ids: batch lookups used to fire a full
+    /api/perfume dossier (~8 queries incl. layering) per item, so 500 items
+    meant 500 requests. Returns the TOP_COLS fields the shelf reads
+    (refreshRatings: rating/year; catalog check: brand/name/
     year/rating + existence) keyed by id, plus the ids the catalog lacks."""
     if not ids:
         return {'items': {}, 'missing': []}
@@ -1113,7 +1113,7 @@ def get_perfume_batch(ids):
 
 def lookup_perfume(q):
     """Top-5 relevance matches for the graph search fallback and the
-    watchlist add picker. Every query token must match somewhere in
+    add picker. Every query token must match somewhere in
     'brand name' (so multi-word 'lattafa khamrah' works); exact name first,
     then prefix, then containment, then community votes."""
     if not q:
@@ -5531,7 +5531,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         {'error': 'ids must be comma-separated perfume ids'}))
                     return
                 if len(valid) > 1000:
-                    valid = valid[:1000]   # watchlist holds ≤500; headroom for share links
+                    valid = valid[:1000]   # shelf holds ≤500; headroom for share links
                 key = 'pb:' + hashlib.sha1(','.join(
                     sorted(valid)).encode()).hexdigest()[:16]
                 self._send(200, json.dumps(
@@ -5661,7 +5661,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, json.dumps(d, ensure_ascii=False))
             elif path == '/api/recommend':
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                # the watchlist seeds up to five favourites and
+                # the taste profile seeds up to five favourites and
                 # build_recommend keeps five — the endpoint's [:3] silently dropped
                 # the 4th/5th seed, so agree on the same limit
                 ids = [int(x.strip()) for x in (qs.get('ids') or [''])[0].split(',')
@@ -5963,7 +5963,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         else:
                             self._send(200, json.dumps(d))
             elif path == '/api/history':
-                # feature #12: snapshot-history sparklines (search detail, watchlist)
+                # feature #12: snapshot-history sparklines (search detail, taste profile)
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 raw = (qs.get('ids') or qs.get('id') or [''])[0]
                 ids = sorted({int(v) for v in raw.split(',') if _dig(v.strip())})[:50]

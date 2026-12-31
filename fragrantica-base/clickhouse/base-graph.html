@@ -168,7 +168,7 @@ tr.sel td{background:var(--row-sel)}
 .tn-link{color:var(--muted);text-decoration:none;font-size:13px;padding:5px 11px;border-radius:8px}
 .tn-link:hover{color:var(--text);background:var(--panel2)}
 .tn-link.on{color:var(--accent);background:var(--panel2);font-weight:600}
-/* review-5 :20 — scroll cue: fade the strip's trailing edge while more tabs
+/* 20 — scroll cue: fade the strip's trailing edge while more tabs
    sit off-screen (the scrollbar itself is hidden on phones) */
 .tn-links.hasMore{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);
                   mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
@@ -177,7 +177,7 @@ tr.sel td{background:var(--row-sel)}
   border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px;line-height:1;white-space:nowrap}
 .tn-btn:hover{border-color:var(--accent)}
 
-/* Shared palette — review-2 C3: direction + gender colors are defined ONCE here
+/* Shared palette — C3: direction + gender colors are defined ONCE here
    (dark + light); pg.js reads them via getComputedStyle, so canvas dots, SVG fills
    and CSS legends always agree. Pages must not keep private --dir-* copies. */
 :root{--dir-oriental:#e0b252;--dir-floral:#e07a9b;--dir-fougere:#6fae6f;--dir-woody:#9a8f7e;
@@ -187,12 +187,12 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
   --dir-woody:#4a2e15;--dir-gourmand:#b05a38;--dir-leather:#8f2f1e;--dir-chypre:#1e5c44;--dir-fresh:#2a7fa0;--dir-other:#566070;
   --fem:#c0567f;--male:#3a6bb0;--unisex:#7a5cc0;--gold:#7a5c08;--up:#256b43;--down:#a3382c;--edge-sim:#4a7375}
 
-/* Review-2 FIX10 (phone nav): the nav used to wrap into a ~153px block on phones and
+/* FIX10 (phone nav): the nav used to wrap into a ~153px block on phones and
    the graph page's fixed ☰ landed on top of the links. Below 760px it becomes one
    horizontally scrollable row; pg.js publishes the real height as --nav-h so fixed
    elements below it position from the measurement instead of guessing 51/58px. */
 @media(max-width:760px){
-  /* review-3: the whole row used to scroll .tn-right (Back/theme) out of
+  /* The whole row used to scroll .tn-right (Back/theme) out of
      view — only .tn-links scrolls now, the right side stays pinned */
   .topnav{flex-wrap:nowrap;overflow:hidden}
   .tn-links{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -200,7 +200,7 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
   .tn-link,.tn-brand{flex:0 0 auto}
   .tn-right{flex:0 0 auto}
 }
-/* review-4 #3: below 480px the 134px brand + 201px right group squeezed
+/* Below 480px the 134px brand + 201px right group squeezed
    .tn-links to 0px — icon-only brand/Back/Share, links keep a real width */
 @media(max-width:480px){
   .tn-brand{font-size:0;padding:6px 8px}
@@ -208,20 +208,20 @@ body.light,html[data-theme=light] body{--dir-oriental:#8f6a14;--dir-floral:#b04a
   #navBack::before{content:'←';font-size:15px}
   .tn-links{min-width:120px}
 }
-/* review-7 #4: at 320 the icon-only right group (160px) + brand + the links'
+/* At 320 the icon-only right group (160px) + brand + the links'
    120px floor still pushed Share off-screen (nav scrollWidth 376) — the links
    row scrolls, so its floor drops on the smallest phones */
 @media(max-width:360px){
   .tn-links{min-width:64px}
 }
-/* feature #7: "why similar" pair explainer card */
+/* Feature #7: "why similar" pair explainer card */
 .pgpair{margin:6px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);font-size:12.5px;line-height:1.55;color:var(--text)}
 .pgpair .pgh{margin-bottom:4px}
 .pgpair .pgrow{margin:2px 0}
 .pgpair .pgmut{color:var(--muted)}
 .pgpair.pgfloat{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:85;max-width:min(680px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.35)}
 
-/* feature #10: profile button + export/import modal */
+/* Feature #10: profile button + export/import modal */
 #pgProfileBtn{position:fixed;right:14px;bottom:14px;z-index:90;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--panel2);color:var(--text);cursor:pointer;font-size:17px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.85}
 #pgProfileBtn:hover{opacity:1}
 .pgprof-ov{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
@@ -257,7 +257,7 @@ body:has(#details.open) #pgProfileBtn, body:has(#rail.open) #pgProfileBtn{displa
 @media (max-width:760px) and (pointer:coarse){
   input:not([type=range]):not([type=checkbox]),select{font-size:16px !important}
 }
-/* touch targets: nav links/buttons were 20-32px tall on phones (pointer:coarse
+/* Touch targets: nav links/buttons were 20-32px tall on phones (pointer:coarse
    is unreliable across engines, so key on width alone) */
 @media (max-width:760px){
   .tn-link,.tn-btn,.pg-btn{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}
@@ -648,9 +648,9 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- feature #10: profile export/import ----------
-   The per-browser stores (watchlist, saved searches, query history,
+   The per-browser stores (taste profile, saved searches, query history,
    saved graph views) collected into one JSON file and merged back.
-   Merge = dedupe union (by id for watchlist, by content otherwise),
+   Merge = dedupe union (by id for taste, by content otherwise),
    current items first, per-key caps. */
 var PG_PROFILE_KEYS = ['pgWatchlist', 'pgWearLog', 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews', 'pgCompareViews', 'pgTaste', 'pgNoteGame'];
 function pgProfileRead(key){
@@ -844,7 +844,7 @@ function pgProfileImport(obj){
 })();
 
 /* feature #12: snapshot-history sparklines — shared by the search detail
-   panel (full block) and the watchlist rows (compact mini). Data comes
+   panel (full block) and shelf rows (compact mini). Data comes
    from /api/history (fragrance_snapshots, append-only). */
 function pgSparkSvg(vals, w, h){
   var pts0 = [];
@@ -897,7 +897,7 @@ function pgSparkBlock(hist){
          row('votes', function(h){ return h.votes; }, false) +
          row('want', function(h){ return h.want; }, false);
 }
-/* compact one-liner for watchlist table cells: rating trend only */
+/* compact one-liner for shelf table cells: rating trend only */
 function pgSparkMini(hist){
   var ser = [];
   (hist || []).forEach(function(h){ if(h.rating != null && isFinite(h.rating)) ser.push(h.rating); });

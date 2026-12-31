@@ -5,7 +5,7 @@
         </default>
         <api_ro>
             <readonly>1</readonly>
-            <!-- the graph server issues SELECTs only (no system.* queries, no
+            <!-- The graph server issues SELECTs only (no system.* queries, no
                  DDL/DML, no table-function file/URL/REMOTE access). readonly=1
                  forbids per-query SETTINGS (Code 164), so the stuck-query cap
                  lives here instead of in ch()'s URL params -->
@@ -30,7 +30,7 @@
             <networks><ip>::/0</ip></networks>
             <profile>default</profile>
             <quota>default</quota>
-            <!-- review-7 #2: no access_management here — it is a user-level
+            <!-- No access_management here — it is a user-level
                  setting, and a playground re-render must not override the VPS
                  hardening (users.d/90-perfume.xml sets it to 0) back to 1 -->
         </default>

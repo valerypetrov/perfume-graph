@@ -366,9 +366,9 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- feature #10: profile export/import ----------
-   The per-browser stores (watchlist, saved searches, query history,
+   The per-browser stores (taste profile, saved searches, query history,
    saved graph views) collected into one JSON file and merged back.
-   Merge = dedupe union (by id for watchlist, by content otherwise),
+   Merge = dedupe union (by id for taste, by content otherwise),
    current items first, per-key caps. */
 var PG_PROFILE_KEYS = ['pgWatchlist', 'pgWearLog', 'pgSavedSearches', 'pgQueryHistory', 'pgSavedViews', 'pgCompareViews', 'pgTaste', 'pgNoteGame'];
 function pgProfileRead(key){
@@ -562,7 +562,7 @@ function pgProfileImport(obj){
 })();
 
 /* feature #12: snapshot-history sparklines — shared by the search detail
-   panel (full block) and the watchlist rows (compact mini). Data comes
+   panel (full block) and shelf rows (compact mini). Data comes
    from /api/history (fragrance_snapshots, append-only). */
 function pgSparkSvg(vals, w, h){
   var pts0 = [];
@@ -615,7 +615,7 @@ function pgSparkBlock(hist){
          row('votes', function(h){ return h.votes; }, false) +
          row('want', function(h){ return h.want; }, false);
 }
-/* compact one-liner for watchlist table cells: rating trend only */
+/* compact one-liner for shelf table cells: rating trend only */
 function pgSparkMini(hist){
   var ser = [];
   (hist || []).forEach(function(h){ if(h.rating != null && isFinite(h.rating)) ser.push(h.rating); });

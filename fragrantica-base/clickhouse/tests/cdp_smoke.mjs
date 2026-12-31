@@ -1,26 +1,26 @@
-// review-5 P0 smoke test: graph page (served) + standalone artifact (file://)
+// P0 smoke test: graph page (served) + standalone artifact (file://)
 //
 // Asserts: nodes/edges loaded, canvas painted, legend rows + size note,
 // Table view (7 columns, 4,500 rows, count line, votes aria-sort toggles),
-// detail opens from a table row and #detClose closes it, saved views
-// save/delete, Cloud tab + retry recovery, zero JS errors.
+// Detail opens from a table row and #detClose closes it, saved views
+// Save/delete, Cloud tab + retry recovery, zero JS errors.
 //
-// review-7 hardening:
-//   - exceptions are collected from a PERSISTENT ws listener attached before
-//     navigation (the old per-call listener missed the initial page load)
-//   - the tab opens about:blank, Runtime.enable runs, THEN the URL loads
-//   - the process exits non-zero when any hard assertion fails
+// Hardening:
+// - exceptions are collected from a PERSISTENT ws listener attached before
+// Navigation (the old per-call listener missed the initial page load)
+// - the tab opens about:blank, Runtime.enable runs, THEN the URL loads
+// - the process exits non-zero when any hard assertion fails
 //
 // Prerequisites: headless Chrome with CDP on :9333
-//   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-//     --headless=new --disable-gpu --remote-debugging-port=9333 \
-//     --user-data-dir=/tmp/chrome-pg-verify --no-first-run \
-//     --no-default-browser-check about:blank
-// graph server on :8090, base-graph.html built (python3 build_base_graph.py).
+// "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+// --headless=new --disable-gpu --remote-debugging-port=9333 \
+// --user-data-dir=/tmp/chrome-pg-verify --no-first-run \
+// --no-default-browser-check about:blank
+// Graph server on :8090, base-graph.html built (python3 build_base_graph.py).
 //
-// usage: node tests/cdp_smoke.mjs <url> <label>
-//   node tests/cdp_smoke.mjs "http://127.0.0.1:8090/?v=smk1" served
-//   node tests/cdp_smoke.mjs "file://$PWD/base-graph.html" artifact
+// Usage: node tests/cdp_smoke.mjs <url> <label>
+// Node tests/cdp_smoke.mjs "http://127.0.0.1:8090/?v=smk1" served
+// Node tests/cdp_smoke.mjs "file://$PWD/base-graph.html" artifact
 const [,, URL, LABEL] = process.argv;
 if (!URL) { console.error('usage: node tests/cdp_smoke.mjs <url> <label>'); process.exit(2); }
 const BASE = 'http://127.0.0.1:9333';
@@ -30,8 +30,8 @@ const ws = new WebSocket(tab.webSocketDebuggerUrl);
 await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
 let id = 0;
 const errors = [];
-// review-7: one persistent collector — attached before navigation, so page
-// errors during the initial load are not dropped
+// One persistent collector — attached before navigation, so page
+// Errors during the initial load are not dropped
 ws.addEventListener('message', (ev) => {
   const d = JSON.parse(ev.data);
   if (d.method === 'Runtime.exceptionThrown')
@@ -49,9 +49,9 @@ const call = (m, p) => new Promise((resolve, reject) => {
 });
 await call('Runtime.enable', {});
 await call('Page.enable', {});
-// review-7: a hidden headless tab stalls CSS transitions (document is
-// visibilityState:'hidden', rAF throttled) — without this the detail
-// panel's visibility close-transition never completes
+// A hidden headless tab stalls CSS transitions (document is
+// VisibilityState:'hidden', rAF throttled) — without this the detail
+// Panel's visibility close-transition never completes
 try { await call('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch (e) {}
 try { await call('Page.setWebLifecycleState', { state: 'active' }); } catch (e) {}
 await call('Page.navigate', { url: URL });
@@ -105,7 +105,7 @@ out.tableSort = await ev(`(async () => {
   const th = find();
   if (!th) return { err: 'no votes column' };
   th.click(); await new Promise(r => setTimeout(r, 700));
-  const s1 = find()?.getAttribute('aria-sort');   // re-query: re-render replaces the th
+  const s1 = find()?.getAttribute('aria-sort');   // Re-query: re-render replaces the th
   find().click(); await new Promise(r => setTimeout(r, 700));
   const s2 = find()?.getAttribute('aria-sort');
   return { first: s1, second: s2 };
@@ -122,7 +122,7 @@ out.detail = await ev(`(async () => {
   const det = document.getElementById('details');
   const open = det && det.classList.contains('open') && det.textContent.trim().length > 20;
   const detText = (det?.textContent || '').replace(/\\s+/g, ' ').slice(0, 80);
-  // close it again (#details hides via .open + visibility, not display)
+  // Close it again (#details hides via .open + visibility, not display)
   const close = det?.querySelector('#detClose');
   if (close) { close.click(); await new Promise(r => setTimeout(r, 700)); }
   const closedAfter = !det.classList.contains('open') && getComputedStyle(det).visibility === 'hidden';
@@ -131,7 +131,7 @@ out.detail = await ev(`(async () => {
 hard('detail opens', out.detail?.open === true, JSON.stringify(out.detail));
 hard('detail closes', out.detail?.closedAfter === true);
 
-// 5. saved views: open, save, verify the row, delete it again (review-7)
+// 5. saved views: open, save, verify the row, delete it again ()
 out.views = await ev(`(async () => {
   const btn = document.getElementById('savedViewsBtn');
   const pop = document.getElementById('viewsPop');
@@ -146,15 +146,15 @@ out.views = await ev(`(async () => {
   const saved = !!row;
   if (row) { row.closest('.sp-item').querySelector('.sp-del').click(); await new Promise(r => setTimeout(r, 300)); }
   const gone = !([...pop.querySelectorAll('.sp-name')].some(n => n.textContent.includes(label)));
-  btn.click();  // close the popup again
+  btn.click();  // Close the popup again
   return { opened, saved, gone };
 })()`);
 hard('views popup opens', out.views?.opened === true, JSON.stringify(out.views));
 hard('view saves', out.views?.saved === true);
 hard('view deletes', out.views?.gone === true);
 
-// 6. cloud tab + retry recovery (review-7). file:// artifact has no cloud —
-//    the tab stays hidden there and this check is skipped, not failed.
+// 6. cloud tab + retry recovery (). file:// Artifact has no cloud —
+// The tab stays hidden there and this check is skipped, not failed.
 out.cloud = await ev(`(async () => {
   const ct = document.getElementById('tabCloud');
   if (!ct) return { err: 'no cloud tab' };
@@ -170,8 +170,8 @@ out.cloud = await ev(`(async () => {
   const retry = document.getElementById('cloudRetry');
   const hasRetry = !!retry;
   if (retry) retry.click();
-  // recovery: the retry button HIDES itself on success (it is not removed),
-  // and cloudStatus reaches 'ready' — give the 140k fetch its time
+  // Recovery: the retry button HIDES itself on success (it is not removed),
+  // And cloudStatus reaches 'ready' — give the 140k fetch its time
   let recovered = false;
   for (let i = 0; i < 24; i++) {
     await new Promise(r => setTimeout(r, 500));
@@ -188,7 +188,7 @@ else {
   hard('cloud retry recovers', out.cloud?.recovered === true);
 }
 
-// back to the graph view (best effort)
+// Back to the graph view (best effort)
 await ev(`(() => { const g = document.getElementById('tabGraph'); if (g) g.click(); return !!g; })()`);
 
 out.jsErrors = errors.slice(0, 5);
@@ -196,6 +196,6 @@ hard('no JS errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 console.log(JSON.stringify(out, null, 1));
 if (fails.length) { console.log('FAIL: ' + fails.join('; ')); process.exitCode = 1; }
 else console.log('PASS');
-// review-7: never leak the tab
+// Never leak the tab
 try { await fetch(BASE + '/json/close/' + tab.id, { method: 'PUT' }); } catch (e) {}
 ws.close();

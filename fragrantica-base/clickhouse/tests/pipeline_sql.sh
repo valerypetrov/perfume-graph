@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# review-7 fix-first #1: fixture test for the pipeline SQL — runs every .sql the
+# Fix-first #1: fixture test for the pipeline SQL — runs every .sql the
 # import pipeline executes against clickhouse-local with a tiny fixture set, so
 # aggregate/schema regressions fail HERE instead of on a real import.
 # (The old capture_snapshot form threw Code 215 NOT_AN_AGGREGATE on CH 26.11
