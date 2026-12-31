@@ -57,6 +57,17 @@ details (`/api/perfume`, `/api/perfumer`, `/api/notes`), opinions
 - `comments/`: review scraping into the `fragrantica_comments` DB.
 - `deploy/`: launchd agent and VPS setup.
 
+## Run the whole pipeline
+
+```bash
+bash pipeline.sh                  # incremental, reuses the cached dump
+bash pipeline.sh --force --yes    # from scratch: truncate, reload, rebuild
+```
+
+It downloads, flattens, imports with the derived pipeline, rebuilds
+the static artifact, restarts the server, and verifies row counts and
+the search API. Run it from the `fragrantica-base/` directory.
+
 ## Run
 
 ```bash
