@@ -163,7 +163,7 @@ install -m 0644 "$SRC_DIR/graph_server.py" \
                 "$SRC_DIR/base-graph-template.html" "$SRC_DIR/search-template.html" \
                 "$SRC_DIR/timeline-template.html" "$SRC_DIR/analytics-template.html" \
                 "$SRC_DIR/brand-template.html" "$SRC_DIR/note-template.html" \
-                "$SRC_DIR/watchlist-template.html" "$SRC_DIR/playground-template.html" \
+                "$SRC_DIR/playground-template.html" "$SRC_DIR/gift-template.html" \
                 "$SRC_DIR/compare-template.html" /opt/perfume-graph/
 # the server reads shared/pg.css + pg.js + chsql.js per request (/shared/* route)
 install -d -m 0755 /opt/perfume-graph/shared

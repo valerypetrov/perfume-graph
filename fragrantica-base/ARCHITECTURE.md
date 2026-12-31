@@ -1,47 +1,52 @@
-# Perfume Graph — Architecture
+# Perfume Graph: Architecture
 
-Private project: a Fragrantica-derived perfume similarity graph with a web UI, local ClickHouse DB, and a stdlib-Python HTTP server.
+Private project: Fragrantica-derived perfume similarity graph, web UI,
+local ClickHouse, stdlib-only Python HTTP server.
 
-## Data layer
+## Data
 
-- **Source**: Fragrantica catalogue scraped via `fragrantica-base/clickhouse/fragrantica_scrape.py`.
-- **DB**: Local ClickHouse (127.0.0.1:9000), database `fragrantica`, tables:
-  - `fragrances` — ReplacingMergeTree(scraped_at), ~140k rows, current state only
-  - `fragrance_similar` — ~2.5M similar-pair edges
-  - `fragrance_snapshots` — append-only, PARTITION BY snapshot_date, for time comparisons
-  - `perfume_opinions` — ~216k community opinions
-  - `scent_families` — ~81k family assignments
-- **Comments**: Separate DB `fragrantica_comments`, table `comments` (ReplacingMergeTree), ~351k scraped reviews.
-- **Import pipeline**: `import.sh` — validates inputs, EXCHANGE TABLES for atomic swap, runs `capture_snapshot.sql`, `write_pack.py`, then POSTs `/api/refresh`.
+- Source: Fragrantica dump (September 2026), plus incremental scrapes.
+- DB: ClickHouse on 127.0.0.1, database `fragrantica`:
+  `fragrances` (ReplacingMergeTree by `scraped_at`, 140,228 rows),
+  `fragrance_similar` (2,469,582 edges), `perfume_opinions` (216,617),
+  `scent_families` (81,279), `fragrance_snapshots` (append-only,
+  partitioned by `snapshot_date`).
+- Reviews: separate DB `fragrantica_comments`, table `comments`.
+- Import: `import.sh` validates, swaps tables atomically, captures a
+  snapshot, writes the static pack, then POSTs `/api/refresh`.
 
 ## Server
 
-- **Entry**: `fragrantica-base/clickhouse/graph_server.py` (~5.3k lines, stdlib only).
-- **Transport**: HTTP on 127.0.0.1:8090; launched via launchd `com.perfume.graph` (gui/501).
-- **Caching**: In-memory `_cache`, `_note_cache`, `_pg_schema_cache`, `_force_cache`; all cleared on `/api/refresh`.
-- **Static pack**: `pack/` holds content-hashed blobs (cloud binary, force JSON); server prefers pack when snapshot tag matches live.
-- **Playground**: `POST /api/playground` — read-only SQL against 4 whitelisted tables, double-walled (app validator + CH `playground` user with readonly=1, resource caps).
+- `fragrantica-base/clickhouse/graph_server.py` (6,391 lines, stdlib
+  only), HTTP on 127.0.0.1:8090, launchd `com.perfume.graph`.
+- Templates are read per request. The rendered `/` page is cached by
+  template mtime. In-memory caches (`_cache`, `_note_cache`,
+  `_pg_schema_cache`, `_force_cache`) clear on `/api/refresh`.
+- Static pack in `pack/`: content-hashed cloud binary and force JSON.
+  The server prefers the pack when its snapshot tag matches.
+- Playground: `POST /api/playground`, read-only SQL on 4 tables,
+  app validator plus ClickHouse `playground` user (readonly, caps).
 
 ## UI
 
-- **Templates**: `*-template.html` files; `base-graph-template.html` is the main graph UI (238 KB).
-- **Shared shell**: `shared/pg.css` + `shared/pg.js` — nav, theme, palette; inlined into `base-graph.html` artifact.
-- **Artifact**: `build_base_graph.py` reads the template + `shared/*` → `base-graph.html` (3.9 MB, self-contained).
-- **Pages**: `/` (graph), `/search`, `/timeline`, `/analytics`, `/playground`, `/compare`, `/brand/<name>`, `/perfumer/<name>`, `/note/<name>`.
+- `*-template.html` sources; `shared/pg.css` + `shared/pg.js` hold the
+  nav, theme, and palette, inlined into `base-graph.html` (3.9 MB) by
+  `build_base_graph.py`.
+- Pages: `/`, `/search`, `/gift`, `/timeline`, `/analytics`,
+  `/compare`, `/playground`, `/brand/<name>`, `/perfumer/<name>`,
+  `/note/<name>`.
 
 ## Deployment
 
-- **Server**: launchd `com.perfume.graph` (auto-restarts on crash, pid 2111, :8090).
-- **Refresh**: launchd `com.perfume.refresh` — weekly (Monday 04:00) POST to `/api/refresh`.
-- **Deck server**: launchd `com.perfume.deckdist` on 127.0.0.1:8091 (presentation copy; tailscale :8448).
-- **Access**: LAN `http://10.0.0.93:8090`; tailscale serve `https://mac-studio-2.taila6b7ac.ts.net:8447` (tailnet only).
+- launchd `com.perfume.graph` on :8090; refresh weekly on Monday 04:00.
+- Access: LAN and Tailscale only.
 
-## Key invariants
+## Invariants
 
-- All SQL against `fragrances` uses `_search_where(p)` for consistent filtering (troll gate, loved join).
-- Cache keys are JSON-lists of inputs, never delimiter-joined strings.
+- Search filters go through `_search_where(p)` everywhere, so totals
+  agree across search, stats, and CSV export.
+- Cache keys are JSON lists of inputs, never delimiter-joined strings.
 - `</` in JSON payloads is escaped to `<\/` before inline substitution.
-- Direction values stored in Russian in DB, mapped to English via `DIR_EN` in `pg.js`.
-- Sparkline history reads from `fragrance_snapshots`; `<2` snapshots shows placeholder, `≥2` shows trend.
-- Graph export: PNG (canvas), CSV/JSON (visible set, search-page column order).
-- Composition cloud: server embeds accord profile → random projection → u16 coords in cloud binary; client toggles layout.
+- Direction values are stored in Russian in the DB, shown in English
+  via `DIR_EN` in `pg.js`.
+- Snapshot-only UI hides until two snapshots exist.

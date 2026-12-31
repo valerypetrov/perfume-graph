@@ -1,57 +1,51 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
 ## Platform
 
-web
+Web, single machine. ClickHouse plus a stdlib-only Python server on a
+Mac, port 8090, published over Tailscale.
 
 ## Users
 
-**Primary (inferred):** fragrance collectors who own a shelf — they track what they have, want, and have tried, compare bottles, and hunt for dupes and layering ideas. **Secondary (inferred):** people researching a next bottle before buying, and gift buyers picking something safe for someone else. Evidence: watchlist/shelf features, gift finder, compare, FEATURE-IDEAS.md forum research (`fragrantica-base/FEATURE-IDEAS.md`).
+Primary: fragrance collectors with a shelf. They track what they love,
+skip, and own, compare bottles, and look for dupes and layering ideas.
+Secondary: buyers researching a next bottle, and gift buyers.
 
-## Product Purpose
+## Purpose
 
-Explore the full Fragrantica catalogue (140,228 perfumes) through community knowledge instead of a static list: a similarity graph built from "smells like" votes, search with note/accord filters, a gift finder scored on value-for-money and safety, a local watchlist with shelf analytics, and trend analytics. Success means a user can answer "what smells like this, what is it worth, and what should I try next?" without leaving the app. Data lives in a local ClickHouse instance served by a stdlib-only Python server (LaunchAgent, port 8090).
+Explore the full Fragrantica catalogue (140,228 perfumes) through
+community knowledge: a similarity graph from "smells like" votes,
+faceted search, a gift finder scored on similarity and safety, and
+trend analytics. The question it answers: what smells like this, what
+is it worth, what should I try next?
 
 ## Positioning
 
-**Inferred:** unlike Fragrantica's static pages, every perfume gets a live, dynamic graph — even unpopular ones with zero community edges get a composition-similarity fallback. The gift finder ranks by pairwise note-pyramid similarity and community safety, not raw popularity. The whole app is local-first: no accounts, no server-side user data.
+Unlike static catalogue pages, every perfume gets a live graph, with a
+composition-similarity fallback for perfumes with no community edges.
+Local-first: no accounts, no server-side user data. Personal data
+(taste profile, saved views, wear log) lives only in browser
+localStorage.
 
-## Operating Context
+## Constraints
 
-Single-machine deployment: ClickHouse + Python server on one Mac, published over Tailscale. Personal data (watchlist, wear log, saved views, profile) lives only in browser localStorage. UI is English-only; perfume names, brands, and notes stay in source language. Data arrives as periodic Fragrantica snapshots; when a second snapshot is missing, snapshot-only UI (history, diffs, drift) hides instead of showing empty states.
+- No accounts, no server-side user data.
+- Snapshot-based history and diffs need two snapshots; hide them until
+  the data exists.
+- Private repo. No personal diary data or secrets in commits.
+- UI changes are verified in a real browser before being called done.
+- Undecided: public hosting or accounts.
 
-## Capabilities and Constraints
+## Voice and brand
 
-- Confirmed: no accounts; no server-side user data; watchlist/wear log/profile are localStorage-only.
-- Confirmed: snapshot-based data — history/diff/drift features require two snapshots and must degrade gracefully.
-- Confirmed: the workspace repo is private; personal diary data and secrets are never committed.
-- Confirmed: every UI change is verified in a real browser before being called done.
-- Undecided: whether the app should ever be hosted publicly or take accounts.
+Perfume Graph, flower mark. Plain language, no developer jargon in the
+UI. Dark-first theme with light mode, teal accent, one shared shell on
+all pages.
 
-## Brand Commitments
+## Principles
 
-- Name: **Perfume Graph** (flower mark).
-- Voice: plain language, no developer jargon in user-facing text (no "Bayesian-shrunk", "anti-troll", "localStorage").
-- Dark-first theme with a light mode; teal accent. One shared shell (nav, palette, components) across all pages.
-
-## Evidence on Hand
-
-- `fragrantica-base/FEATURE-IDEAS.md` — forum research on what perfume enthusiasts miss.
-- Live data: 140,228 fragrances in ClickHouse (`fragrantica` database).
-- `ARCHITECTURE.md` — server and data pipeline documentation.
-
-## Product Principles
-
-1. **Verify in the real browser** — a feature is not done until it is clicked through end-to-end.
-2. **Hide what the data can't support** — snapshot-only UI stays hidden until the data exists; never show empty scaffolding.
-3. **Plain language** — the UI speaks like a person, not like the code behind it.
-4. **Local-first privacy** — personal data never leaves the browser.
-5. **One shell, one voice** — nav order, components, and terminology are identical on every page.
-
-## Accessibility & Inclusion
-
-- WCAG AA contrast target (measured 4.97:1–14.6:1 across both themes).
-- Visible keyboard focus ring on all interactive elements.
-- 44px touch targets on narrow viewports (≤760px).
+1. Verify in the real browser.
+2. Hide what the data cannot support.
+3. Plain language.
+4. Local-first privacy.
+5. One shell, one voice.
