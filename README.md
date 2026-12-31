@@ -22,3 +22,25 @@ python3 graph_server.py        # live server on :8090
 
 The graph uses the top-500 perfumes by community votes in each of 9
 directions, plus "smells like" edges with 2 or more votes.
+
+## Screenshots
+
+Similarity graph, with a details panel for the selected perfume.
+
+![Similarity graph](fragrantica-base/screenshots/01-graph.png)
+
+Faceted search over the full catalogue.
+
+![Search](fragrantica-base/screenshots/02-search.png)
+
+Gift finder, ranked by note-pyramid similarity and safety.
+
+![Gift finder](fragrantica-base/screenshots/03-gift.png)
+
+Timeline of launches by decade.
+
+![Timeline](fragrantica-base/screenshots/04-timeline.png)
+
+Catalogue trends and snapshot analytics.
+
+![Analytics](fragrantica-base/screenshots/05-analytics.png)
