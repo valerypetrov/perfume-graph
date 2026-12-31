@@ -2,7 +2,7 @@
 
 Similarity graph over the full Fragrantica dump: 140,228 perfumes,
 2,469,582 "smells like" links, 216,617 community opinions. English UI,
-public data, no personal information.
+public data only, nothing private.
 
 Live from ClickHouse, not a static snapshot: `graph_server.py` answers
 queries per request. The graph is hybrid: a force-directed focus graph
@@ -82,4 +82,4 @@ python3 graph_server.py [port]   # default 8090
 
 On macOS the server runs as LaunchAgent `com.perfume.graph`. Start
 ClickHouse first. `deploy/com.perfume.graph.plist` is the template.
-`base-graph.html` is a static fallback: force graph only, no server.
+`base-graph.html` is a static fallback: force graph only, openable as a single file.

@@ -7,8 +7,8 @@ Interactive graph of perfume similarities from the Fragrantica dump:
 
 - `fragrantica-base/` is the whole project: dataset download, ClickHouse
   schema and import, scraper, server, and UIs.
-- `fragrantica-base/clickhouse/base-graph.html` is the static graph,
-  self-contained, no server needed.
+- `fragrantica-base/clickhouse/base-graph.html` is the static graph:
+  a single file you can open directly in a browser.
 
 ## Quick start
 

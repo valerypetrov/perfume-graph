@@ -23,13 +23,14 @@ is it worth, what should I try next?
 
 Unlike static catalogue pages, every perfume gets a live graph, with a
 composition-similarity fallback for perfumes with no community edges.
-Local-first: no accounts, no server-side user data. Personal data
+Local-first: sign-up free, and personal data never leaves the browser.
+Personal data
 (taste profile, saved views, wear log) lives only in browser
 localStorage.
 
 ## Constraints
 
-- No accounts, no server-side user data.
+- Sign-up free; personal data stays in the browser.
 - Snapshot-based history and diffs need two snapshots; hide them until
   the data exists.
 - Private repo. No personal diary data or secrets in commits.
