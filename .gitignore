@@ -12,4 +12,5 @@
 /fragrantica-base/comments/scrape_state.w*.json
 /fragrantica-base/comments/scrape_workers.json
 /fragrantica-base/comments/scrape_watchdog_state.json
-/fragrantica-base/comments/scrape*.log
+/fragrantica-base/comments/scrape*.log!/LICENSE
+!/DATA.md
