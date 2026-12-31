@@ -20,9 +20,11 @@ a point cloud of all 140,228 perfumes.
    `perfume_opinions`.
 4. `fragrantica_scrape.py` updates individual perfumes from Fragrantica
    pages. For incremental fixes, not the full base.
-5. `clickhouse/build_base_graph.py` builds the static `base-graph.html`.
+5. `clickhouse/build_base_graph.py` builds the static `base-graph.html`
+   once, from ClickHouse, for offline use. It is not run per request.
 6. `clickhouse/graph_server.py` is the live server on port 8090. It
-   serves the graph, search, and the JSON API.
+   queries ClickHouse on each request and serves the graph, search,
+   and the JSON API.
 
 ## Pages
 
