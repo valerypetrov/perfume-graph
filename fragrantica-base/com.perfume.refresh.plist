@@ -7,10 +7,10 @@
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>/Users/valerypetrov/workspace/fragrantica-base/refresh_data.sh</string>
+        <string>__HOME__/workspace/fragrantica-base/refresh_data.sh</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>/Users/valerypetrov/workspace/fragrantica-base</string>
+    <string>__HOME__/workspace/fragrantica-base</string>
     <key>StartCalendarInterval</key>
     <dict>
         <key>Weekday</key>
@@ -26,9 +26,9 @@
         <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin</string>
     </dict>
     <key>StandardOutPath</key>
-    <string>/Users/valerypetrov/workspace/fragrantica-base/refresh.launchd.log</string>
+    <string>__HOME__/workspace/fragrantica-base/refresh.launchd.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/valerypetrov/workspace/fragrantica-base/refresh.launchd.log</string>
+    <string>__HOME__/workspace/fragrantica-base/refresh.launchd.log</string>
     <key>RunAtLoad</key>
     <false/>
 </dict>

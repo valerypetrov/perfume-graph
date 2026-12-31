@@ -75,7 +75,7 @@ fi
 
 if command -v launchctl >/dev/null 2>&1; then
   log "== restart server =="
-  launchctl kickstart -k gui/501/com.perfume.graph || log "launchctl restart failed (server may be down)"
+  launchctl kickstart -k "gui/$(id -u)"/com.perfume.graph || log "launchctl restart failed (server may be down)"
 fi
 
 log "== verify =="

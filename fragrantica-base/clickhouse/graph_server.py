@@ -61,7 +61,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   POST /api/playground  {"sql": "SELECT ..."} — read-only SQL, double-walled
                     (app validator + ClickHouse readonly user/quota).
 
-Run:  python3 graph_server.py [port]     (default 8090, binds 0.0.0.0)
+Run:  python3 graph_server.py [port]     (default 8090, binds 127.0.0.1; set GRAPH_BIND=0.0.0.0 for LAN)
 """
 import http.client
 import http.server
@@ -6378,8 +6378,9 @@ def prewarm():
 
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
-    # GRAPH_BIND lets a reverse proxy setup keep the app on localhost only
-    bind = os.environ.get('GRAPH_BIND', '0.0.0.0')
+    # default to loopback; set GRAPH_BIND=0.0.0.0 only when a reverse proxy
+    # or direct LAN access is intended
+    bind = os.environ.get('GRAPH_BIND', '127.0.0.1')
     # Pipeline token for proxied refresh callers
     _ensure_refresh_token()
     # warm the caches in the background so the first page load is instant

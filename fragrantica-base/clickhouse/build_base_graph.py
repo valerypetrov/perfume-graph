@@ -12,7 +12,7 @@ import json, os, subprocess, shutil
 from collections import Counter
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DIST = '/Users/valerypetrov/workspace/perfume-graph-dist'
+DIST = os.environ.get('PERFUME_DIST', os.path.join(os.path.dirname(BASE), '..', 'perfume-graph-dist'))
 TPL = os.path.join(BASE, 'base-graph-template.html')
 OUT = os.path.join(BASE, 'base-graph.html')
 

@@ -7,10 +7,10 @@
     <key>ProgramArguments</key>
     <array>
         <string>/opt/homebrew/bin/python3</string>
-        <string>/Users/valerypetrov/workspace/fragrantica-base/clickhouse/graph_server.py</string>
+        <string>__HOME__/workspace/fragrantica-base/clickhouse/graph_server.py</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>/Users/valerypetrov/workspace/fragrantica-base/clickhouse</string>
+    <string>__HOME__/workspace/fragrantica-base/clickhouse</string>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
@@ -23,8 +23,8 @@
     <key>ProcessType</key>
     <string>Interactive</string>
     <key>StandardOutPath</key>
-    <string>/Users/valerypetrov/Library/Logs/perfume-graph.log</string>
+    <string>__HOME__/Library/Logs/perfume-graph.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/valerypetrov/Library/Logs/perfume-graph.log</string>
+    <string>__HOME__/Library/Logs/perfume-graph.log</string>
 </dict>
 </plist>
