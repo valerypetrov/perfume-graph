@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # pipeline.sh: the whole data pipeline in one command, from raw dump to
 # live server. Stages: download -> flatten -> import (staging-validated
-# load, derived tables, snapshot, pack, cache refresh) -> static artifact
-# -> server restart -> verification.
+# load, derived tables, snapshot, pack, cache refresh) -> server restart
+# -> verification. The static base-graph.html artifact is optional: the
+# live server does not use it; it exists only for offline / file:// use.
 #
 #   bash pipeline.sh                  # incremental: reuse cached dump, skip
 #                                     # the base load if tables are populated
 #   bash pipeline.sh --force --yes    # from scratch: TRUNCATE the base
 #                                     # tables first, then reload everything
 #   bash pipeline.sh --no-download    # skip download/flatten, use existing JSONL
-#   bash pipeline.sh --no-artifact    # skip the static base-graph.html build
+#   bash pipeline.sh --artifact       # also rebuild the standalone
+#                                     # base-graph.html artifact
 set -euo pipefail
 cd "$(dirname "$0")"
 
-FORCE=0; YES=0; DO_DOWNLOAD=1; DO_ARTIFACT=1
+FORCE=0; YES=0; DO_DOWNLOAD=1; DO_ARTIFACT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1 ;;
     --yes) YES=1 ;;
     --no-download) DO_DOWNLOAD=0 ;;
-    --no-artifact) DO_ARTIFACT=0 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --artifact) DO_ARTIFACT=1 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift

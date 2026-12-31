@@ -64,11 +64,14 @@ details (`/api/perfume`, `/api/perfumer`, `/api/notes`), opinions
 ```bash
 bash pipeline.sh                  # incremental, reuses the cached dump
 bash pipeline.sh --force --yes    # from scratch: truncate, reload, rebuild
+bash pipeline.sh --artifact       # also rebuild the standalone artifact
 ```
 
-It downloads, flattens, imports with the derived pipeline, rebuilds
-the static artifact, restarts the server, and verifies row counts and
-the search API. Run it from the `fragrantica-base/` directory.
+It downloads, flattens, imports with the derived pipeline, restarts
+the server, and verifies row counts and the search API. The static
+`base-graph.html` artifact is optional (`--artifact`): the live server
+does not use it; it exists only for offline / file:// use. Run it
+from the `fragrantica-base/` directory.
 
 ## Run
 
