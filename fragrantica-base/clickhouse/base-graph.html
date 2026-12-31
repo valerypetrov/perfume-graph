@@ -4268,7 +4268,14 @@ async function openCompare(){
         el.onclick = go;
         el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } };   // U12: keyboard route into recommendations
       });
-    } catch(err){ out.innerHTML = '<p style="color:var(--muted)">failed to load: ' + cEsc(String(err)) + '</p>'; }
+    } catch(err){
+      // a fetch TypeError usually means the server restarted mid-request
+      // (or a transient drop) — offer a retry instead of a dead end
+      out.innerHTML = '<p style="color:var(--muted)">Could not load recommendations. ' +
+        '<button id="cmpRecRetry" style="padding:2px 10px">Retry</button></p>';
+      const rb = document.getElementById('cmpRecRetry');
+      if(rb) rb.onclick = () => document.getElementById('cmpRec').click();
+    }
   };
   drawAccordRadar(Ps);
   drawNotesVenn(Ps);
