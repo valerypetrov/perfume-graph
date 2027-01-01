@@ -199,7 +199,7 @@ elif command -v clickhouse >/dev/null 2>&1; then
     echo "== import stopped: empty input — marker: pack/DERIVED_INCOMPLETE" >&2
     exit 2
   fi
-  # P1: check each base table separately — the old guard skipped BOTH
+  # check each base table separately — the old guard skipped BOTH
   # loads when fragrances alone had rows, stranding a partial load's missing
   # edges forever; an incomplete pair stops the import instead
   if [ "$CNT_F" = "0" ] && [ "$CNT_S" != "0" ]; then

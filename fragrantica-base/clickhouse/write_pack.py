@@ -168,7 +168,7 @@ def _validate(force_raw):
         return 'force payload has no nodes'
     if not isinstance(payload.get('edges'), list):
         return 'force payload has no edges list'
-    # P1: an EMPTY primary edge list still passed — this catalog always
+    # an EMPTY primary edge list still passed — this catalog always
     # has similarity and note edges; a build that lost them must not publish
     if not payload['edges']:
         return 'force payload has no similarity edges (empty primary edges)'
@@ -422,7 +422,7 @@ def main():
         # (tmp + os.replace) only after both validated blobs are on disk
         write_if_changed(man_path,
                          json.dumps(manifest, indent=1).encode('utf-8'))
-        # P1: prune runs ONCE, after the refresh — import.sh calls
+        # prune runs ONCE, after the refresh — import.sh calls
         # --prune-only there. The writer must not also prune: publishing is
         # the moment superseded blobs start their grace window, and the
         # server serves them from this same registry until it expires.

@@ -130,7 +130,7 @@ if [ -f "$SRC_DIR/import.sh" ]; then
   set -e
   case "$IRC" in
     0) ;;
-    2) # P1: exit 2 covers two different cases — a refused incomplete
+    2) # exit 2 covers two different cases — a refused incomplete
        # base load is fatal; only the missing-optional-inputs case may warn
        if grep -q '^refusing:' "$SRC_DIR/pack/DERIVED_INCOMPLETE" 2>/dev/null; then
          echo "import.sh refused: incomplete base load — see pack/DERIVED_INCOMPLETE" >&2
@@ -181,7 +181,7 @@ for f in write_pack.py import.sh capture_snapshot.sql schema.sql \
 done
 if [ -d "$SRC_DIR/pack" ]; then
   install -d -m 0755 /opt/perfume-graph/pack
-  # P1: a failed pack copy used to pass silently — the service then
+  # a failed pack copy used to pass silently — the service then
   # started with no (or a stale) pack and /static/ would 404
   cp -a "$SRC_DIR/pack/." /opt/perfume-graph/pack/ \
     || { echo "pack copy to /opt/perfume-graph/pack failed" >&2; exit 1; }
@@ -241,7 +241,7 @@ systemctl restart perfume-graph
 sleep 2
 systemctl is-active --quiet perfume-graph || { echo "service failed — check: journalctl -u perfume-graph -n 50" >&2; exit 1; }
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/snapshot" || { echo "app not answering on 127.0.0.1:$PORT" >&2; exit 1; }
-# P1: the snapshot URL alone proved nothing about the pack — verify
+# the snapshot URL alone proved nothing about the pack — verify
 # health, the advertised blobs actually serve, and a bounded Playground read
 curl -sf -o /dev/null --max-time 15 "http://127.0.0.1:$PORT/api/health" \
   || { echo "health check failed on 127.0.0.1:$PORT" >&2; exit 1; }

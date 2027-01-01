@@ -91,7 +91,7 @@ input:focus,select:focus{border-color:var(--accent)}
 @media (prefers-reduced-motion: reduce){.card-in{animation:none}}
 .card:hover,.card:focus-within{z-index:7}
 .card:hover{border-color:var(--accent)}
-.mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s} /* S1: click-through — must not swallow #moreBtn clicks; chips opt back in */
+.mlt{visibility:hidden;opacity:0;display:flex;flex-wrap:wrap;gap:4px;position:absolute;top:100%;left:0;right:0;z-index:6;pointer-events:none;background:var(--tip-bg);border:1px solid var(--border);border-radius:10px;padding:7px;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:opacity .15s ease, visibility 0s linear .4s} /* click-through — must not swallow #moreBtn clicks; chips opt back in */
 .card:hover .mlt{visibility:visible;opacity:1;transition-delay:.4s,0s}
 .card:focus-within .mlt{visibility:visible;opacity:1;transition-delay:0s,0s}
 .mlt .chip{pointer-events:auto;font-size:10px;padding:2px 7px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -528,7 +528,7 @@ function asDialog(ov, label){
 function focusEl(el){ if(el) try{ el.focus({preventScroll:true}); }catch(e){} }
 /* Dialogs keep Tab inside themselves and return focus to whatever
    opened them — closing a sheet, Wear log or dossier dropped it on the body */
-let _dlgStack = [];   // U32: opener stack — nested dialogs restore to their own opener
+let _dlgStack = [];   // opener stack — nested dialogs restore to their own opener
 function saveFocus(){
   const a = document.activeElement;
   if(a && a.closest && a.closest('[role="dialog"],#overlay')) return;
@@ -544,7 +544,7 @@ function trapTab(ov){
   _trapped.add(ov);
   ov.addEventListener('keydown', e => {
     if(e.key !== 'Tab') return;
-    const f = [...ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null);   // U32: hidden elements must not be trap stops
+    const f = [...ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null);   // hidden elements must not be trap stops
     if(!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
@@ -636,7 +636,7 @@ const NUM_RANGE = {ymin:[1800,2100], ymax:[1800,2100], mv:[0,10000000],
 function clampNum(k, v){
   const r = NUM_RANGE[k];
   const x = parseFloat(v);
-  if(!r || !isFinite(x)) return k === 'mv' ? '0' : (DEFAULTS[k] || '');   // U39: clearing min-votes means no floor, not the default 100
+  if(!r || !isFinite(x)) return k === 'mv' ? '0' : (DEFAULTS[k] || '');   // clearing min-votes means no floor, not the default 100
   if(x < r[0] || x > r[1]) return String(x);
   // years and wishlist counts are integers — keeping ymin/ymax
   // whole in step with the server, which now rejects decimals on those fields
@@ -714,7 +714,7 @@ function renderActiveFilters(){
   if(F.season) entries.push({label: 'Season: ' + F.season, key: 'season'});
   if(F.daypart) entries.push({label: 'Daypart: ' + (F.daypart === 'day' ? 'daytime' : 'night'), key: 'daypart'});
   if(F.conc) entries.push({label: 'Concentration: ' + F.conc, key: 'conc'});
-  /* audit7: strip the raw pros:/cons: prefix the state stores — the label is for
+  /* strip the raw pros:/cons: prefix the state stores — the label is for
      humans; data-af keeps the raw value for removal */
   if(F.say) entries.push({label: 'People say: ' + F.say.replace(/^pros?:\s*/i, ''), key: 'say'});
   if(F.xsay) entries.push({label: 'Avoid: ' + F.xsay.replace(/^(?:pros|cons):\s*/i, ''), key: 'xsay'});
@@ -724,7 +724,7 @@ function renderActiveFilters(){
   if(F.ymin) entries.push({label: 'From ' + F.ymin, key: 'ymin'});
   if(F.ymax) entries.push({label: 'To ' + F.ymax, key: 'ymax'});
   if(F.mv && F.mv !== '100') entries.push({label: '≥' + F.mv + ' votes', key: 'mv'});
-  /* audit7 S-4: human labels, not raw state keys ("Price value ≥ 4", not "mpv ≥ 4") */
+  /* human labels, not raw state keys ("Price value ≥ 4", not "mpv ≥ 4") */
   const QUAL_LBL = {mr: 'Rating', ml: 'Longevity', ms: 'Sillage', mpv: 'Price value'};
   for(const k of ['mr', 'ml', 'ms', 'mpv']) if(F[k]) entries.push({label: QUAL_LBL[k] + ' ≥ ' + F[k], key: k});
   if(F.nvar === '1') entries.push({label: 'Note variants', key: 'nvar'});
@@ -752,7 +752,7 @@ function openActiveGroups(){
   });
 }
 function applyStateToUI(){
-  /* audit7 S-3: the server swaps an inverted year range but the UI showed the
+  /* the server swaps an inverted year range but the UI showed the
      impossible "From 2010 / To 2000" — normalize so inputs, chips and hash agree */
   if(F.ymin && F.ymax && +F.ymin > +F.ymax){ const t = F.ymin; F.ymin = F.ymax; F.ymax = t; }
   $('q').value = F.q;
@@ -795,7 +795,7 @@ function params(){
   /* The note dossier's position rows arrive as pyr=top/heart/base/other */
   if(F.pyr) p.set('pyr', F.pyr);
   if(F.nvar) p.set('nvar', F.nvar);
-  for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, (relaxedMv && k === 'mv') ? '0' : F[k]);   // U28: Show more / CSV must keep the relaxed vote floor
+  for(const k of ['ymin','ymax','mv','mr','ml','ms','mpv']) if(F[k] !== '' && F[k] != null) p.set(k, (relaxedMv && k === 'mv') ? '0' : F[k]);   // Show more / CSV must keep the relaxed vote floor
   p.set('sort', F.sort);
   p.set('limit', LIMIT);
   p.set('offset', offset);
@@ -805,7 +805,7 @@ let debTimer = null;
 function scheduleSearch(){ clearTimeout(debTimer); debTimer = setTimeout(() => doSearch(true), 350); }
 function doSearch(reset){
   if(reset){
-    relaxedMv = false;   // U28: a new reset search re-arms the vote-floor fallback
+    relaxedMv = false;   // a new reset search re-arms the vote-floor fallback
     if(!relaxKeep) lastRelax = null;   // The undo hint lives one search deep
     relaxKeep = false;
     offset = 0;
@@ -1006,7 +1006,7 @@ function cardHtml(p, i){
       '<div class="cname">' + esc(p.name) + '</div>' +
       '<div class="cmeta"><span class="dot" style="background:' + dirVar(p.dir) + '" title="Direction: ' + esc(DIR_EN[p.dir] || p.dir) + '"></span>' +
         esc(DIR_EN[p.dir] || p.dir) + ' · ' + (p.year ? p.year : '<span title="Release year unknown">n.d.</span>') + ' · ' + esc(GENDER_EN[p.gender] || p.gender) + '</div>' +
-      /* S3: sort=votes ranks by total shelf votes — show that key, not rating_votes */
+      /* sort=votes ranks by total shelf votes — show that key, not rating_votes */
       '<div class="crate">' + rt + ' <span class="v">(' + fmt(F.sort === 'votes' ? p.votes : p.rating_votes) + ' votes)</span>' +
         (p.rstd >= 1.4 ? ' <span class="divisive" style="font-size:11px;cursor:help" title="Polarizing ratings — σ ' + (+p.rstd).toFixed(2) + ' · love it or hate it">⚡ divisive</span>' : '') + '</div>' +
       '<div class="cbars">' + bar('Lasts', +p.lng, 5, 'Longevity 0–5 — how long it lasts') + bar('Projects', +p.sil, 4, 'Sillage 0–4 — projection strength') + bar('Value', +p.val, 5, 'Price value 0–5 — quality for money') + '</div>' +
@@ -1023,7 +1023,7 @@ function loadMlt(g){
   for(let i = 0; i < ids.length; i += 50){
     const chunk = ids.slice(i, i + 50);
     fetch('/api/similar_batch?ids=' + chunk.join(',')).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(d => {
-      chunk.forEach(id => mltDone.add(id));   // U37: only mark done on a successful load
+      chunk.forEach(id => mltDone.add(id));   // only mark done on a successful load
       for(const [pid, lst] of Object.entries(d)){
         const box = g.querySelector('.mlt[data-mlt="' + pid + '"]');
         if(!box || box.dataset.filled) continue;
@@ -1051,7 +1051,7 @@ function renderGrid(reset){
   }
   fixLoadedImgs(g);
   loadMlt(g);
-  syncCmpMarks();   // U37: compare marks must repaint after every (re)render
+  syncCmpMarks();   // compare marks must repaint after every (re)render
 }
 $('grid').addEventListener('click', e => {
   const ca = e.target.closest('.cmpAdd');
@@ -1094,7 +1094,7 @@ function chipRow(el, items, isOn, onToggle){
   };
 }
 function renderStaticChips(){
-  /* audit6 N1: re-sync the plain-language chip row to facet state on every
+  /* re-sync the plain-language chip row to facet state on every
      rail re-render; rail toggles and applyStateToUI both funnel through here */
   nlPrune(); nlRenderChips();
   /* feature #9: concentration chips — static vocabulary, no facets needed */
@@ -1102,7 +1102,7 @@ function renderStaticChips(){
     v => F.conc === v,
     v => { F.conc = F.conc === v ? '' : v;
            renderStaticChips(); syncHash(); doSearch(true); });
-  /* U29: Season/Daypart need no facet data — render them even if /api/facets failed */
+  /* Season/Daypart need no facet data — render them even if /api/facets failed */
   chipRow($('chSeason'), SEASONS.map(s => ({v:s, l:s[0].toUpperCase() + s.slice(1)})),
     v => F.season === v,
     v => { F.season = F.season === v ? '' : v; renderStaticChips(); syncHash(); doSearch(true); });
@@ -1236,7 +1236,7 @@ function makeFacet(kind, stateKey){
     sec.classList.toggle('has', F[stateKey].length > 0);
     chips.innerHTML = F[stateKey].map((v, i) =>
       '<button class="chip on" aria-pressed="true" data-i="' + i + '">' + esc(v) + '<span class="x">×</span></button>').join('');
-    if(kind === 'xnotes') syncAllergenBtns();   /* audit6 N2 */
+    if(kind === 'xnotes') syncAllergenBtns();
   }
   chips.onclick = e => {
     const b = e.target.closest('.chip');
@@ -1299,7 +1299,7 @@ function makeFacet(kind, stateKey){
     if(e.key === 'ArrowDown'){ hovIdx = Math.min(hovIdx + 1, items.length - 1); renderDrop(); e.preventDefault(); }
     else if(e.key === 'ArrowUp'){ hovIdx = Math.max(hovIdx - 1, 0); renderDrop(); e.preventDefault(); }
     else if(e.key === 'Enter'){ e.preventDefault(); if(!input.value.trim()) return; if(hovIdx >= 0 && items[hovIdx]) add(items[hovIdx].n); else if(items[0]) add(items[0].n); else if(lastSugFor === input.value.trim() && input.value.trim()) add(input.value.trim()); /* 025: typed value outside the caps still filters, but only once its lookup has settled (006) */ }
-    else if(e.key === 'Escape'){ if(drop.classList.contains('open')){ e.stopPropagation(); closeDrop(); } }   // U33: only swallow Escape while the dropdown is open
+    else if(e.key === 'Escape'){ if(drop.classList.contains('open')){ e.stopPropagation(); closeDrop(); } }   // only swallow Escape while the dropdown is open
   });
   drop.addEventListener('click', e => {
     const it = e.target.closest('.it');
@@ -1313,7 +1313,7 @@ const facetApis = {};
 for(const [kind, key] of [['notes','notes'], ['accords','accords'], ['brands','brands'], ['perfumers','perfumers'],
                           ['xnotes','xnotes'], ['xaccords','xaccords']])
   facetApis[kind] = makeFacet(kind, key);
-/* audit6 N2: reflect the exclude state on the allergen preset buttons so they
+/* reflect the exclude state on the allergen preset buttons so they
    read as toggles, not add-only shortcuts - removal used to live only in the
    chip row, leaving no pressed-state feedback on the buttons themselves */
 function syncAllergenBtns(){
@@ -1372,7 +1372,7 @@ function nlParse(q){
   if((m = low.match(/\b((?:19|20)?\d{2})s\b/))){
     const yy = +m[1];
     const full = m[1].length === 2 ? (yy < 50 ? 2000 + yy : 1900 + yy) : yy;
-    /* audit7 S-1: one chip per decade — ymin+ymax both labelled "90s" showed
+    /* one chip per decade — ymin+ymax both labelled "90s" showed
        two identical chips and removing both doubled the token ("90s 90s") */
     found.push({facet:'decade', val:String(full), label:m[1] + 's', token:m[0].trim()});
     low = low.replace(m[0], ' ');
@@ -1415,7 +1415,7 @@ function nlApply(c){
   else if(c.facet === 'genders'){ if(!F.genders.includes(c.val)) F.genders.push(c.val); }
   else if(c.facet === 'dirs'){ if(!F.dirs.includes(c.val)) F.dirs.push(c.val); }
   else if(c.facet === 'conc') F.conc = c.val;
-  /* audit7 S-2: intersect year bounds instead of overwriting — 'before 1995 90s'
+  /* intersect year bounds instead of overwriting — 'before 1995 90s'
      must stay ≤1994, 'after 1995 90s' must stay ≥1995 */
   else if(c.facet === 'ymin') F.ymin = F.ymin ? String(Math.max(+F.ymin, +c.val)) : c.val;
   else if(c.facet === 'ymax') F.ymax = F.ymax ? String(Math.min(+F.ymax, +c.val)) : c.val;
@@ -1437,7 +1437,7 @@ function nlClear(c){
     if(F.ymax === String(+c.val + 9)) F.ymax = '';
   }
 }
-/* audit6 N1: drop parsed chips whose facet is no longer active, so removing a
+/* drop parsed chips whose facet is no longer active, so removing a
    facet from anywhere (activeFilters chip, rail chip, year input) also clears
    the matching plain-language chip; the two states were drifting apart */
 function nlPrune(){
@@ -1448,7 +1448,7 @@ function nlPrune(){
     if(c.facet === 'genders') return F.genders.includes(c.val);
     if(c.facet === 'dirs')    return F.dirs.includes(c.val);
     if(c.facet === 'conc')    return F.conc === c.val;
-    /* audit7 S-2: a year chip stays while its bound is still respected — exact
+    /* a year chip stays while its bound is still respected — exact
        equality pruned 'before 2020' silently when the 90s chip intersected it */
     if(c.facet === 'ymin')    return F.ymin !== '' && +F.ymin >= +c.val;
     if(c.facet === 'ymax')    return F.ymax !== '' && +F.ymax <= +c.val;
@@ -1470,7 +1470,7 @@ function nlRenderChips(){
     if(!c) return;
     F._nl.splice(i, 1);
     nlClear(c);
-    /* audit7 S-2: removing a decade chip used to wipe the whole year range —
+    /* removing a decade chip used to wipe the whole year range —
        re-apply the remaining year chips so a still-active 'before 2020' bound
        survives the decade chip's removal */
     if(c.facet === 'ymin' || c.facet === 'ymax' || c.facet === 'decade'){
@@ -1483,7 +1483,7 @@ function nlRenderChips(){
   });
 }
 function nlMaybeParse(){
-  // U27: merge with previous plain-language finds instead of clearing them —
+  // merge with previous plain-language finds instead of clearing them —
   // a second Enter must not silently drop filters parsed from an earlier query
   const q = $('q').value.trim();
   if(q){
@@ -1523,7 +1523,7 @@ for(const [id, key] of [['ymin','ymin'], ['ymax','ymax'], ['mv','mv'], ['mr','mr
   $(id).addEventListener('change', () => {
     const cv = clampNum(key, $(id).value.trim());
     F[key] = cv; $(id).value = cv;
-    /* audit7 S-3: typing an inverted range swaps it here so inputs and the hash
+    /* typing an inverted range swaps it here so inputs and the hash
        show what the server will actually filter */
     if((key === 'ymin' || key === 'ymax') && F.ymin && F.ymax && +F.ymin > +F.ymax){
       const t = F.ymin; F.ymin = F.ymax; F.ymax = t;
@@ -1538,14 +1538,14 @@ $('nvarCk').addEventListener('change', () => { F.nvar = $('nvarCk').checked ? '1
 /* feature #9: exclusion inputs + clickable did-you-mean (one-time wiring) */
 $('xbrandIn').addEventListener('input', () => {
   F.xbrand = $('xbrandIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
-  $('xbrandIn').value = F.xbrand.join(', ');   // M08: show only the applied subset
+  $('xbrandIn').value = F.xbrand.join(', ');   // show only the applied subset
   searchSeq++;
   const _mb = $('moreBtn'); if(_mb) _mb.disabled = true;
   syncHash(); scheduleSearch();
 });
 $('xperfumerIn').addEventListener('input', () => {
   F.xperfumer = $('xperfumerIn').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
-  $('xperfumerIn').value = F.xperfumer.join(', ');   // M08: show only the applied subset
+  $('xperfumerIn').value = F.xperfumer.join(', ');   // show only the applied subset
   searchSeq++;
   const _mb = $('moreBtn'); if(_mb) _mb.disabled = true;
   syncHash(); scheduleSearch();
@@ -1556,7 +1556,7 @@ $('emptyDym').addEventListener('click', e => {
   e.preventDefault();
   const x = lastDidYouMean[+a.dataset.dym];
   if(x){
-    /* audit7 R5-3/S-6: a suggestion naming an excluded house must lift that
+    /* R5-3/S-6: a suggestion naming an excluded house must lift that
        exclusion, or the search stays empty and the suggestion looks broken */
     const sb = String(x.brand || '').trim().toLowerCase();
     if(sb && F.xbrand.some(b => sb.startsWith(String(b).trim().toLowerCase()))){
@@ -1830,7 +1830,7 @@ function loadDetailExtras(pid, drift){
   const go = $('revGo');
   if(go) go.onclick = () => loadReviews(($('revQ') || {}).value || '');
   const rq = $('revQ');
-  if(rq) rq.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); loadReviews(rq.value || ''); } });   // U37: Enter searches too
+  if(rq) rq.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); loadReviews(rq.value || ''); } });   // Enter searches too
 }
 function openDetail(id, isBack){
   const ov = $('overlay');
@@ -1845,7 +1845,7 @@ function openDetail(id, isBack){
   if(!isBack && !nav){
     /* deepLinkBase stays set through a deep-link session: the entry under our
        push may be the deep-linked one — closeDetail's noReopen guard swaps it */
-    if(!/^#\/(?:p\/|\?p=)/.test(location.hash)) prevFilterHash = location.hash;   // U38: both detail forms stay out of the filter hash
+    if(!/^#\/(?:p\/|\?p=)/.test(location.hash)) prevFilterHash = location.hash;   // both detail forms stay out of the filter hash
     try{ history.pushState({pgD:id}, '', '#/p/' + id); pushedDetail++; }catch(e){}
   }
   $('detail').innerHTML = '<div id="dLoading">loading…</div>';
@@ -1859,7 +1859,7 @@ function openDetail(id, isBack){
     renderDetail(d);
     fillDetailHistory(id);
   }).catch(e => {
-    if(curDetailId !== id) return;   // U30: a stale failure must not close a newer detail
+    if(curDetailId !== id) return;   // a stale failure must not close a newer detail
     closeDetail();
     toast('Could not load perfume: ' + (e.message || e));
   });
@@ -2408,7 +2408,7 @@ function openPath(){
   const myGen = ++_pathGen;
   /* Smells-like by default, like the graph's path dialog */
   fetch('/api/path?a=' + a + '&b=' + b + '&kinds=reminds').then(r => r.json().then(d => {
-    if(!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));   // U37: surface the server's reason, not a bare 404
+    if(!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));   // surface the server's reason, not a bare 404
     return d;
   })).then(d => { if(myGen === _pathGen) renderPath(d); }).catch(e => {
     if(myGen === _pathGen) $('pathBody').innerHTML = '<div style="padding:30px;color:var(--bad)">' + esc(String(e.message || e)) + '</div>';
@@ -2973,7 +2973,7 @@ function openWear(mode){
     b.addEventListener('click', () => {
       const m = b.dataset.wearMode;
       openWear(m);
-      const nb = $('wearBox').querySelector('[data-wear-mode="' + m + '"]');   // U35: keep focus on the clicked tab
+      const nb = $('wearBox').querySelector('[data-wear-mode="' + m + '"]');   // keep focus on the clicked tab
       if(nb) nb.focus();
     }));
   $('wearBox').querySelector('.wClose').addEventListener('click', closeWear);
@@ -2988,7 +2988,7 @@ function wearBindRows(){
     row.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
   });
 }
-/* P1: per-panel request counter + abort — the wear tabs and the
+/* per-panel request counter + abort — the wear tabs and the
    today/occasion bodies share #wBody, so a slow response from an older tab
    used to overwrite the current one (Gym stayed selected while the Office
    heading and its picks rendered) */
@@ -3033,7 +3033,7 @@ function wearTodayBody(){
     if(!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).then(rows => {
-    if(myReq !== _wearReq) return;   // P1: stale — keep the current tab
+    if(myReq !== _wearReq) return;   // stale — keep the current tab
     // the effective season follows the temp when one is set — label what
     // the votes actually counted, not the picker value (037)
     const s = _wearTemp != null ? (_wearTemp < 8 ? 'winter' : _wearTemp >= 24 ? 'summer' : 'spring/autumn') : $('wearSeason').value, d = $('wearDay').value;
@@ -3056,12 +3056,12 @@ function wearTodayBody(){
     if(_wx) _wx.onclick = () => wearWeatherPick();
     wearBindRows();
   }).catch(() => {
-    if(myReq !== _wearReq) return;   // P1: stale failure
+    if(myReq !== _wearReq) return;   // stale failure
     $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
   });
 }
 function wearOccasionBody(mode){
-  const myReq = ++_wearReq;   // P1: same panel, same counter
+  const myReq = ++_wearReq;   // same panel, same counter
   if(_wearCtl){ try{ _wearCtl.abort(); }catch(e){} }
   _wearCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   fetch('/api/occasion?name=' + encodeURIComponent(mode), _wearCtl ? {signal: _wearCtl.signal} : undefined).then(r => {
@@ -3085,7 +3085,7 @@ function wearOccasionBody(mode){
         : '<div style="color:var(--muted);padding:12px 4px">No strong review consensus for this occasion yet.</div>');
     wearBindRows();
   }).catch(() => {
-    if(myReq !== _wearReq) return;   // P1: stale failure
+    if(myReq !== _wearReq) return;   // stale failure
     $('wBody').innerHTML = '<div style="color:var(--muted);padding:12px 4px">Could not load picks.</div>';
   });
 }
@@ -3108,8 +3108,8 @@ $('wearDay').innerHTML = DAYPARTS.map(d => '<option' + (d === wearDayNow() ? ' s
 $('wearGoTop').addEventListener('click', () => { _wearTemp = null; _wearOwnedOnly = false; openWear('today'); });
 $('tasteBtn').addEventListener('click', () => openTaste('like'));
 $('dupeBtn').addEventListener('click', openDupe);
-$('gameBtn').addEventListener('click', openNoteGame);   // U35: a stale temp must not override the season picker
-/* S2: season/daypart picks apply immediately while the Wear-today tab is open —
+$('gameBtn').addEventListener('click', openNoteGame);   // a stale temp must not override the season picker
+/* season/daypart picks apply immediately while the Wear-today tab is open —
    a stale temp must not swallow the new season (same rule as wearGoTop, U35) */
 function wearSelApply(){
   const ov = $('wearOv');
@@ -3123,7 +3123,7 @@ $('wearSeason').addEventListener('change', wearSelApply);
 $('wearDay').addEventListener('change', wearSelApply);
 
 document.addEventListener('keydown', e => {
-  if(e.ctrlKey || e.metaKey || e.altKey) return;   // U36: never hijack browser shortcuts (Cmd+S/R/C…)
+  if(e.ctrlKey || e.metaKey || e.altKey) return;   // never hijack browser shortcuts (Cmd+S/R/C…)
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
   const card = document.activeElement && document.activeElement.classList &&
@@ -3154,7 +3154,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* U31: drill-down rows (similar cards, perfumer/brand rows, path nodes,
+/* drill-down rows (similar cards, perfumer/brand rows, path nodes,
    compare names) are click-bound divs — give them a keyboard route too */
 document.addEventListener('keydown', e => {
   if(e.key !== 'Enter' && e.key !== ' ') return;
@@ -3182,7 +3182,7 @@ fetch('/api/facets').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); 
   renderStaticChips();
 }).catch(() => {
   $('baseLine').textContent = 'facets unavailable — static filters still work; reload to retry';
-  renderStaticChips();   // U29: static rows (season/daypart/concentration) need no facets
+  renderStaticChips();   // static rows (season/daypart/concentration) need no facets
 });
 /* A detail deep-link (#/p/<id> — e.g. opened from Timeline/Analytics) must
    survive init: syncHash() would overwrite it, so open it after the search */
@@ -3250,7 +3250,7 @@ window.addEventListener('hashchange', () => {
     else location.hash = h;
   }
   function save(){
-    if(/^#\/(?:p\/|\?p=)/.test(location.hash)){ toast('Close the perfume card to save the search'); return; }   // U38: both detail forms
+    if(/^#\/(?:p\/|\?p=)/.test(location.hash)){ toast('Close the perfume card to save the search'); return; }   // both detail forms
     syncHash();
     const label = ($('savedLabel').value || '').trim() || F.q || ('Search · ' + new Date().toLocaleDateString());
     const l = read();

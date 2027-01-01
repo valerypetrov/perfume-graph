@@ -99,8 +99,9 @@ def insert_ch(rows):
     if not rows:
         return True, ""
     payload = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
-    cmd = 'clickhouse client --database %s --query "INSERT INTO %s FORMAT JSONEachRow"' % (DB, TABLE)
-    p = subprocess.run(cmd, shell=True, input=payload, capture_output=True, text=True)
+    cmd = ['clickhouse', 'client', '--database', DB, '--query',
+           'INSERT INTO %s FORMAT JSONEachRow' % TABLE]
+    p = subprocess.run(cmd, input=payload, capture_output=True, text=True)
     return p.returncode == 0, (p.stdout + p.stderr)
 
 

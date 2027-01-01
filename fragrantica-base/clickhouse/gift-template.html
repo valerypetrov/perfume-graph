@@ -14,7 +14,7 @@ body.light{--bg:#f4f5f7;--panel:#ffffff;--panel2:#e9ebf0;--border:#ccd3dc;--text
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif}
 a{color:var(--accent)}
-/* nav styles come from shared/pg.css (U67) */
+/* nav styles come from shared/pg.css */
 header{max-width:1060px;margin:0 auto;padding:22px 20px 6px}
 header h1{font-size:21px;margin:0}
 header .sub{color:var(--muted);font-size:13px;margin-top:4px}
@@ -95,7 +95,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function applyTheme(t, save){ document.body.classList.toggle('light', t === 'light');
     if(save){ try{ localStorage.setItem('pgTheme', t); }catch(e){} } }
-  /* navBack is owned by shared/pg.js (U67) */
+  /* navBack is owned by shared/pg.js */
   $('themeBtn').addEventListener('click', function(){
     var t = document.body.classList.contains('light') ? 'dark' : 'light';
     applyTheme(t, true); $('themeBtn').innerHTML = pgIcon(t === 'light' ? 'moon' : 'sun');
@@ -150,7 +150,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     seedTimer = setTimeout(function(){
       fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8')
         .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-          if(my !== seedSeq) return;   // U68: stale responses must not overwrite a newer query
+          if(my !== seedSeq) return;   // stale responses must not overwrite a newer query
           seedItems = (d && d.rows) || [];
           seedHi = -1;
           $('seedDrop').innerHTML = seedItems.slice(0, 8).map(function(it, i){
@@ -166,7 +166,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
         }).catch(function(){});
     }, 200);
   });
-  $('seedQ').addEventListener('keydown', function(e){   // U66: arrows + Enter + Escape
+  $('seedQ').addEventListener('keydown', function(e){   // arrows + Enter + Escape
     var rows = $('seedDrop').querySelectorAll('.it[data-id]');
     if(e.key === 'ArrowDown'){ e.preventDefault(); seedHi = Math.min(seedHi + 1, rows.length - 1); seedPaintHi(); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); seedHi = Math.max(seedHi - 1, 0); seedPaintHi(); }
@@ -188,11 +188,11 @@ td{padding:7px 8px;border-bottom:1px solid var(--border)}
     history.replaceState(null, '', h);
     $('giftCard').style.display = 'block';
     $('giftBody').innerHTML = '<span style="color:var(--muted)">loading…</span>';
-    $('giftGo').disabled = true;   // U68: no double submits while loading
+    $('giftGo').disabled = true;   // no double submits while loading
     fetch('/api/gift?' + p.toString()).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
         $('giftGo').disabled = false;
-        if(my !== giftSeq) return;   // U68: a newer request owns the results
+        if(my !== giftSeq) return;   // a newer request owns the results
         if(!d){ $('giftBody').innerHTML = '<span style="color:var(--muted)">Could not load picks.</span>'; return; }
         $('giftCard').querySelector('h2').textContent = d.mode === 'popular' ? 'Community favourites for gifting' : 'Picks for them';
         $('giftBody').innerHTML = (d.rows || []).length

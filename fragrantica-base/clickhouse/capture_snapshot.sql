@@ -63,7 +63,7 @@ AS fragrantica.fragrance_snapshots;
 -- today() added an identical second snapshot the diff reported as
 -- "ready, 0 changes". Skip when that date is already captured — a re-run
 -- over the same scrape is then a no-op, and replaying an OLDER scrape can
--- no longer remove a newer snapshot (P0).
+-- no longer remove a newer snapshot.
 -- [reg 1ac75be]: the aggregate must be a WITH scalar, not a
 -- SELECT expression beside plain columns — ClickHouse 26.11 throws Code 215
 -- NOT_AN_AGGREGATE for `SELECT toDate(max(scraped_at)), id, … ` without GROUP BY,

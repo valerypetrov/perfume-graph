@@ -181,7 +181,7 @@ td.num{text-align:right}
     var _qsRun = new URLSearchParams(location.search);
     var _q = _qsRun.get('q');
     if(_q){
-      /* U52: a ?q= link auto-runs only for same-origin referrers — a third
+      /* a ?q= link auto-runs only for same-origin referrers — a third
          party must not make a visitor execute an expensive query unprompted */
       var _sameOrigin = false;
       try{ _sameOrigin = !!document.referrer && new URL(document.referrer).origin === location.origin; }catch(e){ _sameOrigin = false; }
@@ -220,7 +220,7 @@ td.num{text-align:right}
       } else s = String(v);
       // Formula-leading cells (=, +, -, @) were written raw — prefix
       // ' like /api/export.csv so spreadsheets treat them as text
-      if('=+-@\t\r'.indexOf(s[0]) >= 0) s = "'" + s;   // U53: tab/CR-leading cells too
+      if('=+-@\t\r'.indexOf(s[0]) >= 0) s = "'" + s;   // tab/CR-leading cells too
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
     var lines = [(lastRes.columns || []).map(cell).join(',')];
@@ -427,7 +427,7 @@ td.num{text-align:right}
   var cancelBtn = $('cancelBtn');
   var explainBtn = $('explainBtn');
   var draftBtn = $('draftBtn');
-  /* P1: the address bar mirrors the LAST SUCCESSFUL run (sql, params
+  /* the address bar mirrors the LAST SUCCESSFUL run (sql, params
      and mode) together with the displayed result; edits are drafts with an
      explicit share action, and Cancel restores the result's own link */
   var _lastGood = null;   // {url, sql, params, explain} — stored on success
@@ -489,7 +489,7 @@ td.num{text-align:right}
       if (!r.ok){ statusEl.textContent = ''; showErr((r.j && r.j.error) || ('HTTP ' + r.status)); return; }
       statusEl.textContent = '';
       render(r.j);
-      /* P1: store the successful run with its result — the link,
+      /* store the successful run with its result — the link,
          sql, params and mode that reproduce exactly what is on screen */
       _lastGood = {url: _runUrl, sql: sql, params: params, explain: !!explain};
       if (!explain) histPush(sql, r.j.ms || 0, (r.j.rows || []).length);
@@ -515,7 +515,7 @@ td.num{text-align:right}
 
   runBtn.onclick = function(){ run(false); };
   explainBtn.onclick = function(){ run(true); };
-  /* P1: replaces 's debounce URL-sync — editor edits no
+  /* replaces 's debounce URL-sync — editor edits no
      longer rewrite the address bar (it mirrors the last successful run);
      edited-but-unrun sql is marked as a draft (debounced 300 ms, both sides
      of the debounce covered) with an explicit share action */
@@ -703,7 +703,7 @@ function acComplete(i){
   var it = acItems[i === undefined ? Math.max(acIdx, 0) : i];
   if (!it){ acClose(); return; }
   var s = sqlEl.selectionStart;
-  /* audit7 F3: the caret can move without an input event (mouse click, arrow
+  /* the caret can move without an input event (mouse click, arrow
      keys) — acPrefix is then stale and the splice lands mid-word
      ("SELECTseasons…"). Re-derive the word at the caret; only complete when it
      still matches the prefix the list was built for. */

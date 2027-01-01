@@ -5,7 +5,7 @@ var DIR_ORDER = ['восточный','цветочный','фужерный','�
 // Direction values are stored in Russian in ClickHouse; DIR_EN maps them to
 // English labels at the display layer (data stays canonical).
 var DIR_EN = {восточный:'Oriental', цветочный:'Floral', фужерный:'Fougère', древесный:'Woody', гурманский:'Gourmand', кожаный:'Leather', шипр:'Chypre', свежий:'Fresh', другое:'Other'};
-// C3: the palette is defined ONCE as CSS vars in shared/pg.css (dark +
+// the palette is defined ONCE as CSS vars in shared/pg.css (dark +
 // light themes). The values below are only fallbacks for reads before the DOM
 // exists; syncPalette() replaces them with the CSS var values on DOMContentLoaded
 // and on every theme toggle, so canvas colors and CSS legends never diverge.
@@ -195,7 +195,7 @@ document.addEventListener('DOMContentLoaded', function(){
   var tb = document.getElementById('themeBtn');
   function syncThemeAria(){
     if(!tb) return;
-    /* T2: trust saved pgTheme (the user's last explicit choice) — a stale DOM
+    /* trust saved pgTheme (the user's last explicit choice) — a stale DOM
        signal from the other theme mechanism used to pin aria-pressed in both themes */
     var saved = null;
     try{ saved = localStorage.getItem('pgTheme'); }catch(e){}
@@ -204,7 +204,7 @@ document.addEventListener('DOMContentLoaded', function(){
          document.documentElement.getAttribute('data-theme') === 'light');
     tb.setAttribute('aria-pressed', light ? 'true' : 'false');
   }
-  if(tb) tb.addEventListener('click', syncThemeAria);   // T2: also refresh on toggle, same tick
+  if(tb) tb.addEventListener('click', syncThemeAria);   // also refresh on toggle, same tick
   try{
     new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
     if(document.body) new MutationObserver(function(){ syncPalette(); syncThemeAria(); }).observe(document.body, {attributes:true, attributeFilter:['class']});
@@ -531,7 +531,7 @@ function pgProfileImport(obj){
   else inject();
 })();
 
-/* U8: keep the theme in sync across tabs and OS appearance changes.
+/* keep the theme in sync across tabs and OS appearance changes.
    Pages still write pgTheme only on user toggle; this listener only
    reacts (storage events fire in OTHER tabs; the media listener only
    applies when nothing is saved). */

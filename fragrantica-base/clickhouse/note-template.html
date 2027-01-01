@@ -228,7 +228,7 @@ svg text{fill:var(--muted);font-size:11px}
   });
 
   fetch('/api/note?name=' + encodeURIComponent(noteName)).then(function(resp){
-    return resp.json().catch(function(){ return {}; }).then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });   // U50: non-JSON error bodies must not read as "Network error"
+    return resp.json().catch(function(){ return {}; }).then(function(d){ return {ok: resp.ok, status: resp.status, d: d}; });   // non-JSON error bodies must not read as "Network error"
   }).then(function(r){
     if(!r.ok){
       fail(r.d && r.d.error ? r.d.error : 'HTTP ' + r.status);

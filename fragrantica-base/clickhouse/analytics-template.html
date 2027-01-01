@@ -200,7 +200,7 @@ function renderDirs(){
 function renderTrends(){
   /* Fixed W=580 shrank to unreadable labels on phones — size from
      the container like Timeline does */
-  /* audit7 F6: sibling charts show a "no entries" hint on empty data (U45) —
+  /* sibling charts show a "no entries" hint on empty data —
      trends rendered an empty plot instead */
   if(!DATA.launch_trends || !DATA.launch_trends.length){
     $('trendChart').innerHTML = '<div class="hint">no entries</div>';
@@ -208,7 +208,7 @@ function renderTrends(){
     return;
   }
   const decs = DATA.launch_trends, W = Math.max(240, $('trendChart').clientWidth || 580), H = 210, PAD = 50;
-  const max = Math.max(1, ...decs.map(d => d.n));   // U45: empty decades must not produce NaN widths
+  const max = Math.max(1, ...decs.map(d => d.n));   // empty decades must not produce NaN widths
   const bw = (W - PAD * 2) / decs.length;
   let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">`;
   // gridlines at nice round values, positioned on the sqrt scale (same pattern as timeline)
@@ -224,7 +224,7 @@ function renderTrends(){
     const x = PAD + i * bw + bw * 0.18, w = bw * 0.64;
     // sqrt scale (mirrors timeline): pre-2000 decades stay readable next to 60,584
     const tot = Math.max(2, (H - 56) * Math.sqrt(d.n / max));
-    const dn = Math.max(1, d.n), hf = tot * d.f / dn, hm = tot * d.m / dn, hu = tot - hf - hm;   // U45: zero-launch decade
+    const dn = Math.max(1, d.n), hf = tot * d.f / dn, hm = tot * d.m / dn, hu = tot - hf - hm;   // zero-launch decade
     let y = H - 26;
     const lab = `${d.d}s · ${fmt(d.n)} launches — female ${fmt(d.f)} · male ${fmt(d.m)} · unisex ${fmt(d.u)}`;
     const seg = (h, col) => { y -= h; return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" rx="1"><title>${lab}</title></rect>`; };
@@ -253,11 +253,11 @@ function renderTrends(){
     const g = e.target.closest ? e.target.closest('g[aria-label]') : null;
     if(g) cap.textContent = g.getAttribute('aria-label');
   };
-  /* audit7 F2: renderTrends re-runs on every resize — addEventListener per call
+  /* renderTrends re-runs on every resize — addEventListener per call
      stacked listeners (3 resizes → 3 focusin + 3 focusout). Bind once. */
   if(!box._trendBound){
     box._trendBound = true;
-    box.addEventListener('focusin', show);   /* audit2 M4: onfocusin/onfocusout are not IDL
+    box.addEventListener('focusin', show);   /* onfocusin/onfocusout are not IDL
        handler attributes - those assignments were inert data properties */
     box.addEventListener('focusout', e => { if(!box.contains(e.relatedTarget)) cap.textContent = ''; });
   }
@@ -436,7 +436,7 @@ window.addEventListener('resize', () => {
   _anRt = setTimeout(() => { if(!DATA) return;
     const foc = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('aria-label') : null;
     renderTrends();
-    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // U48: restore focus after rebuild
+    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // restore focus after rebuild
   }, 250);
 });
 applyTheme((() => { try{

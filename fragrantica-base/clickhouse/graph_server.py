@@ -41,7 +41,7 @@ anyone run arbitrary queries), so this thin server sits in front and returns JSO
   GET /api/health   liveness + ClickHouse reachability + row count.
   GET /api/metrics  Prometheus text counters (cache hit rates, status classes).
   GET /api/snapshot  {"built": "YYYY-MM-DD"}
-  GET /api/refresh   (POST since clears the in-memory cache.
+  GET /api/refresh   (POST only) clears the in-memory cache.
   GET /api/playground/schema
                     the four SELECT-able tables: column structure + row counts.
   GET /static/<file>  immutable per-snapshot pack files (manifest.json is
@@ -644,7 +644,7 @@ _FIVE = ("round(ifNull(rating_hist['5'],0) / nullIf(rating_hist['1']"
          "+rating_hist['5'], 0), 3) AS five")
 
 # The same flag as a SQL predicate: leaderboards drop thin 5-star-spam entries
-# In the query instead of only badge-ing them (ff8).
+# In the query instead of only badge-ing them.
 _NOT_FLAGGED = ("(ifNull(rating_votes,0) >= 1000 OR ifNull(rating_hist['5'],0) <= 0.8 * ("
                 "ifNull(rating_hist['1'],0)+ifNull(rating_hist['2'],0)+ifNull(rating_hist['3'],0)"
                 "+ifNull(rating_hist['4'],0)+ifNull(rating_hist['5'],0)))")
@@ -1081,7 +1081,7 @@ def get_similar_batch(ids):
             best[b][a] = pair
     out, need = {}, set()
     for i, nbrs in best.items():
-        # Wilson-ranked (P1); the number shown stays the total vote count
+        # Wilson-ranked; the number shown stays the total vote count
         top = sorted(nbrs.items(), key=lambda kv: (-_wilson(kv[1][0], kv[1][1]), kv[0]))[:4]
         out[str(i)] = [[n, u + d] for n, (u, d, _i) in top]
         need.update(n for n, _ in top)
@@ -1412,7 +1412,7 @@ _SHRUNK = ("((ifNull(rating_votes,0) * ifNull(rating_avg,0) + 150 * "
 
 
 def _shrunk_col(col, hist):
-    """Shrinkage twin of _SHRUNK for the quality columns (ff8):
+    """Shrinkage twin of _SHRUNK for the quality columns:
     same prior, base mean taken from the column's own catalogue average."""
     v = f"arraySum(mapValues({hist}))"
     return (f"(({v} * ifNull({col},0) + 150 * (SELECT avg({col}) FROM fragrances))"
@@ -1624,7 +1624,7 @@ def search_clauses(p):
     # word-boundary match on the raw name — same extraction as _concentration)
     xbs = [v.strip()[:200] for v in p.get('xbrand', []) if v.strip()][:40]
     if xbs:
-        # audit4: case-insensitive prefix match — keep brands that do NOT start
+        # case-insensitive prefix match — keep brands that do NOT start
         # with the term, so short names ("Lattafa") exclude "Lattafa Perfumes"
         # instead of silently matching nothing (exact IN matched full names only).
         # accent-folded both sides: excluding "Hermes" must drop "Hermès"
@@ -1826,7 +1826,7 @@ def _search_where(p):
         sort_key = 'rating'  # unknown sort (e.g. sort=bogus) must not skip the gate
     gated = False
     if sort_key != 'loved':
-        # One rule everywhere (ff8): the troll gate is a SQL condition,
+        # One rule everywhere: the troll gate is a SQL condition,
         # never just a UI badge — loved carries its own >=3-opinion floor
         w.append(_TROLL_GATE)
         gated = True
@@ -1867,7 +1867,7 @@ def build_result_stats(p):
 
 
 def _best_rel(q):
-    """ORDER BY expression for relevance ranking (ff4): exact name,
+    """ORDER BY expression for relevance ranking: exact name,
     then prefix, then contains, then how many query tokens the name carries,
     then brand contains, then votes. Shared by /api/search and export.csv.
     normalized full-name match (accents/punctuation stripped on
@@ -1887,7 +1887,6 @@ def _best_rel(q):
     if not toks:
         # CJK and other scripts survive only as one raw token; escape regex
         # metacharacters so a punctuation-heavy query cannot break match()
-        # 
         toks = [re.sub(r'([.$*+?()|\[\]{}\\^-])', r'\\\1', q.lower())]
     # precomputed fold columns when populated, regex chain otherwise —
     # both wrapped in the punctuation-strip so every tier compares against
@@ -2131,7 +2130,7 @@ SUG_TPL = {
     'brands': "SELECT brand AS n, count() AS c FROM fragrances"
               " WHERE positionCaseInsensitiveUTF8(" + _fold_sql('brand') + ", {h}) > 0"
               " GROUP BY brand ORDER BY c DESC LIMIT 8",
-    # P1: {{h}} in a plain (non-f) concat segment survived .format()
+    # {{h}} in a plain (non-f) concat segment survived .format()
     # as the literal CH placeholder {h} -> syntax error; single braces here
     'notes': f"SELECT note AS n, uniqExact(id) AS c FROM (SELECT id, {_NOTE_ARR} AS ns FROM fragrances)"
              f" ARRAY JOIN ns AS note WHERE positionCaseInsensitiveUTF8(" + _fold_sql('note') + ", {h}) > 0"
@@ -2164,7 +2163,7 @@ SUG_TPL['xaccords'] = SUG_TPL['accords']
 _SUG_VOCAB = {}
 
 
-# P1: explicit type→vocabulary map — the old startswith('accord')
+# explicit type→vocabulary map — the old startswith('accord')
 # test routed 'xaccords' (Exclude accords) to perfumers, so that menu
 # offered perfumer names. Both accord types share one vocabulary.
 _SUG_COL = {'accords': 'accords', 'xaccords': 'accords', 'perfumers': 'perfumers'}
@@ -2181,7 +2180,7 @@ def _suggest_vocab(t, q):
         gen = _cache_gen          # Capture before the build
         rows = ch("SELECT x AS n, count() AS c FROM (SELECT arrayJoin(%s) AS x"
                   " FROM fragrances) WHERE x != '' GROUP BY x" % col)
-        # P1: lowercase BEFORE folding (mirrors _fold_sql's
+        # lowercase BEFORE folding (mirrors _fold_sql's
         # lowerUTF8-first order) — 'morillas' found nothing against the
         # folded-but-case-kept 'Alberto Morillas' entry
         e = (snap, [(_fold(r['n'].lower()), r['n'], int(r['c'])) for r in rows])
@@ -2192,7 +2191,7 @@ def _suggest_vocab(t, q):
         with _cache_lock:
             if _cache_gen == gen:
                 _SUG_VOCAB[col] = e
-    h = _fold(q[:40].lower())   # P1: same folding on entries and input
+    h = _fold(q[:40].lower())   # same folding on entries and input
     hits = [(n, c) for fk, n, c in e[1] if (not h or h in fk)]
     hits.sort(key=lambda nc: -nc[1])
     return [{'n': n, 'c': c} for n, c in hits[:8]]
@@ -2415,7 +2414,7 @@ def build_perfume(pid):
         top = rows[:15]
         for r in top:
             r['v'] = r['up'] + r['down']
-        # F5: why-similar evidence — shared notes / accords vs the anchor
+        # why-similar evidence — shared notes / accords vs the anchor
         for i, sc in _shared_counts(pid, [r['id'] for r in top]).items():
             for r in top:
                 if r['id'] == i:
@@ -2462,7 +2461,7 @@ def build_perfume(pid):
         # above de-doubles the votes (both edge directions were summed).
         for r in rows:
             r['agree'] = round(100.0 * (r['up'] or 0) / max(1, (r['up'] or 0) + (r['down'] or 0)))
-        # F4: performance delta vs the original (longevity / sillage)
+        # performance delta vs the original (longevity / sillage)
         orig = ch(f"SELECT longevity_avg, sillage_avg FROM fragrances WHERE id = {pid}")
         if orig:
             olo, osi = orig[0].get('longevity_avg'), orig[0].get('sillage_avg')
@@ -2517,7 +2516,7 @@ def build_perfume(pid):
     # similarity. also_liked edges carry no votes, so they don't block it
     # (41,607 perfumes qualify; 11,990 of those also show also-liked)
     cl = content_similar(pid) if not rem else []
-    # F14: rating drift across snapshots + reformulation mentions in reviews.
+    # rating drift across snapshots + reformulation mentions in reviews.
     # Both are best-effort: a comments/snapshot outage must not break the
     # dossier (the <2-snapshot case just reports ready=False).
     drift = {'ready': False, 'reformulation_mentions': 0}
@@ -2958,7 +2957,7 @@ OCC_ASPECTS = {
              r'\\b(date|romantic)s?\\b|\\b(seduct|intimat)'),
     'gym': (r'\\b(gym|sport|workout|sweat)s?\\b',
             r'\\b(gym|sport|workout)s?\\b'),
-    # F11: extra occasion tabs (pro = endorsement, con = warning)
+    # extra occasion tabs (pro = endorsement, con = warning)
     'wedding': (r'\\b(wedding|bridal|ceremony|vows|aisle|reception)s?\\b',
                 r'\\b(wedding|bridal)s?\\b'),
     'travel': (r'\\b(travel|vacation|carry-on|carry on|summer holiday)s?\\b',
@@ -3192,9 +3191,9 @@ def build_note_page(name):
     tot_p = cached('total_perfumes',
                      lambda: ch("SELECT count() AS n FROM fragrances")[0]['n']) or 1
     # lift = P(carries companion | carries note) / P(carries companion) — both
-    # Per-perfume shares (ff7: the old base divided by per-occurrence
+    # Per-perfume shares: the old base divided by per-occurrence
     # shares across the four note tiers, inflating lift ~8x — Vanilla/Musk x9.44
-    # against a real x1.14)
+    # against a real x1.14
     # Shrunk lift everywhere; under c<5 the chip hides (None)
     pairs = [{'n': r['n'], 'c': r['c'],
               'lift': round(_shrunk_lift(r['c'], n, cat[r['n']] / tot_p), 2)
@@ -3256,7 +3255,7 @@ def build_note_page(name):
 
 # ---- snapshot diffs (review #9) ----
 def build_snapshot_diff(ids=None):
-    # U57: ids= restricts the three lists to a shelf, so "nothing changed"
+    # ids= restricts the three lists to a shelf, so "nothing changed"
     # is computed over the shelf itself, not the catalogue-wide top 20
     """Compare the two most recent catalogue snapshots (fragrance_snapshots):
     new releases, rising 'want' counts, rating movers. Reports ready=False
@@ -3510,7 +3509,7 @@ def build_note_shifts():
     try:
         # Count PERFUMES per note-decade, not occurrences (a
         # perfume listing a note in three layers used to count three times)
-        # P1: canonicalise in SQL before uniqExact(id) — a perfume
+        # canonicalise in SQL before uniqExact(id) — a perfume
         # listing two alias spellings of one note used to land in both
         # spelling groups and the Python sum counted it twice (the Oud family
         # summed 6,535 against 6,237 distinct releases)
@@ -3580,7 +3579,7 @@ def build_compare_houses(brands):
     for r in rows:
         canon.setdefault(_fold(r['brand'].strip().lower()), r['brand'])
     expanded, resolved = [], []
-    # P1: per-INPUT canonical mapping — the client rebuilds its
+    # per-INPUT canonical mapping — the client rebuilds its
     # controls from this, so "Chanel,Dior" becomes two columns carrying the
     # canonical names instead of one input above two columns
     for b in want:
@@ -3752,13 +3751,13 @@ def build_timeline(y=None):
                                  'votes': r['rvotes']})
     years = ch("SELECT year AS y, count() AS n FROM fragrances"
                " WHERE year IS NOT NULL GROUP BY y ORDER BY y")
-    # F3: composition complexity = mean distinct notes per (note-bearing) launch
+    # composition complexity = mean distinct notes per (note-bearing) launch
     cx = ch("SELECT d, avg(cx) AS c FROM (SELECT intDiv(year,10)*10 AS d,"
             " length(arrayDistinct(arrayFilter(x -> x != '',"
             " arrayConcat(top_notes,middle_notes,base_notes,flat_notes)))) AS cx"
             " FROM fragrances WHERE year IS NOT NULL AND year >= 1900)"
             " WHERE cx > 0 GROUP BY d ORDER BY d")
-    # F3: note vocabulary (most common notes) to seed the trend picker
+    # note vocabulary (most common notes) to seed the trend picker
     vocab = ch("SELECT note, count() AS c FROM fragrances"
                " ARRAY JOIN arrayDistinct(arrayConcat(top_notes,middle_notes,base_notes,flat_notes)) AS note"
                " WHERE length(note) > 1 GROUP BY note ORDER BY c DESC LIMIT 80")
@@ -3792,7 +3791,7 @@ def build_note_trend(notes):
     # Ff7: resolve near-miss spellings ("ylang" -> "Ylang-Ylang")
     # like the note page does, instead of drawing a flat 0% line
     canon = cached('note_canon', _note_canon_map)
-    # P1: the same alias table as build_note_shifts — one note
+    # the same alias table as build_note_shifts — one note
     # family is one series, and a perfume carrying two of its spellings
     # contributes once (the trend used to count exact spellings only)
     alias_low = {}
@@ -3922,7 +3921,7 @@ def build_analytics():
 
 
 # ---- in-memory cache (key -> (timestamp, value)) ----
-# Two cache tiers (review 3 ff2): long-lived aggregates change only with the
+# Two cache tiers: long-lived aggregates change only with the
 # daily snapshot, so they are keyed by snapshot date and never evicted by
 # per-item traffic; per-item and per-query results live in an LRU of 1024.
 # The old single 512-entry dict — and the 32-entry _note_cache _bounded also
@@ -4266,7 +4265,7 @@ def get_force_html():
         fn = (m or {}).get('force') or ''
         pack_ok = bool(m) and fn in (m.get('files') or {}) and m.get('snapshot') == snap
         rev = fn if pack_ok else ('tag:%s' % snap if snap else None)
-        # F9: TTL the page too — a tpl-mtime-only key pinned stale
+        # TTL the page too — a tpl-mtime-only key pinned stale
         # DATA forever after a manual CH surgery (refresh clears it instantly)
         # With CH down (snap None) a warm page is still servable —
         # skip the revision check rather than rebuild into a 500
@@ -5104,7 +5103,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = gzip.compress(body, 6)
             gzipped = True
         headers = dict(headers or {})
-        # defence in depth on every response (U5): no script-src change —
+        # defence in depth on every response: no script-src change —
         # inline scripts/styles are everywhere, so only frame/base/object
         # directives, which do not affect them
         headers.setdefault('X-Content-Type-Options', 'nosniff')
@@ -5301,7 +5300,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     mprev = None if src else _pack_prev()
                     if src is None and mprev and name in mprev.get('files', {}):
                         src = mprev
-                    # P1: superseded registry — blobs replaced one or
+                    # superseded registry — blobs replaced one or
                     # more publishes ago keep serving until the same grace
                     # window the pruner uses expires (same registry, same clock)
                     sup = False
@@ -5411,7 +5410,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 ids = (qs.get('ids') or [''])[0].split(',')
                 # sha1 of the full key: the old 300-char cut let different
-                # searches share one cached answer (review 3 ff9)
+                # searches share one cached answer
                 valid = [x.strip() for x in ids if _dig(x.strip())]
                 if qs.get('ids') is not None and not valid:
                     # ?ids=abc answered 200 {}
@@ -5485,7 +5484,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(400, json.dumps({'error': 'bad numeric parameter: ' + ', '.join(_bad)}))
                     return
                 # in-memory LRU too: the HTTP max-age layer alone left every
-                # call at ~0.2-0.7 s (review 3 ff2 "search never cached")
+                # call at ~0.2-0.7 s
                 key = 'q:' + hashlib.sha1(
                     urllib.parse.urlencode(sorted(qs.items())).encode()).hexdigest()[:16]
                 self._send(200, json.dumps(_bounded(key, TTL, lambda: build_search(qs)), ensure_ascii=False))
@@ -5834,7 +5833,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # the corpus decides whether "Chanel,Dior" is two houses or
                 # "Hové Parfumeur, Ltd." is one name
                 brands = [b.strip()[:60] for b in bvals if b.strip()][:6]
-                # P1: structured key — the comma-join lost value
+                # structured key — the comma-join lost value
                 # boundaries ("Hové Parfumeur, Ltd." as ONE value hashed the
                 # same as the two parts it could expand to), and the response
                 # now carries a per-input mapping, so the key keeps the list
@@ -6056,7 +6055,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            headers={'ETag': '"' + str(sn['d']) + '-' + str(sn['n']) + '"',
                                     'Cache-Control': 'no-cache'})
             elif path == '/api/snapshot_diff':
-                _sids = _parse_ids(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query), cap=2000)   # U57: shelf-scoped diff
+                _sids = _parse_ids(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query), cap=2000)   # shelf-scoped diff
                 # bounded LRU + canonical set key — an unbounded per-ordering
                 # aggregate entry per id list leaks keys (041)
                 _sd = _bounded('snapdiff:' + json.dumps(sorted(set(_sids))), TTL,
@@ -6138,7 +6137,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             # early replies skip the body: close the connection so leftover
             # bytes cannot desync keep-alive into answering a smuggled second
-            # request (review 3 ff9)
+            # request
             self.close_connection = True
             self._send(404, json.dumps({'error': 'not found'}))
             return

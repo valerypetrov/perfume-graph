@@ -184,7 +184,7 @@ function renderLaunches(){
     /* 45 — 12 of 13 decade labels overlapped at 390 px: thin the
        ticks to every 2nd/3rd, always keeping the selected decade */
     const tstep = bw < 24 ? 3 : bw < 34 ? 2 : 1;
-    /* audit7 F1: the always-shown selected label collided with an adjacent
+    /* the always-shown selected label collided with an adjacent
        stride label at narrow widths (1960s×1970s overlapped 8.6px @480) —
        suppress the stride tick next to the selection when bars are tight */
     const nearSel = d.decade === SEL - 10 || d.decade === SEL + 10;
@@ -223,7 +223,7 @@ function renderLaunches(){
   const pick = g => { const dec = g.dataset.d;
     const wasYear = TL_YEAR != null;
     SEL = +dec; TL_DEC = +dec; TL_YEAR = null;
-    /* P1: leaving year mode — the loaded DATA is year-scoped (the
+    /* leaving year mode — the loaded DATA is year-scoped (the
        notable list is narrowed server-side), so the decade data must reload;
        reusing it left Notable blank or showed only the year's launches */
     if(wasYear) loadTimeline(() => focusDecadeBar(dec));
@@ -271,11 +271,11 @@ function renderDecade(){
   $('notTitle').textContent = TL_YEAR != null ? 'Notable launches — ' + TL_YEAR
                                               : 'Notable launches — ' + d.decade + 's';
   const nots = TL_YEAR != null ? d.notable.filter(n => n.year === TL_YEAR) : d.notable;
-  /* audit7 F4: the fallback hint claimed a fallback that rendered nothing
+  /* the fallback hint claimed a fallback that rendered nothing
      (y=2099: empty list + "showing the whole 2020s instead") — only claim it
      when the decade fallback actually produced entries */
   const notList = nots.length ? nots : d.notable;
-  /* T1: DB names can end with "(YYYY)" — strip it so the appended year isn't doubled */
+  /* DB names can end with "(YYYY)" — strip it so the appended year isn't doubled */
   $('notList').innerHTML =
     notList.map(n =>
     `<a class="notable" href="/search#/p/${n.id}">` +
@@ -379,7 +379,7 @@ function ntRenderChips(){
     if(i >= 0) NT_SEL.splice(i, 1);
     else if(NT_SEL.length < 8) NT_SEL.push(n);
     ntRenderChips(); ntLoad(); tlSyncHash();
-    const nb = $('ntChips').querySelector('[data-n="' + n.replace(/"/g, '\\"') + '"]');   // U40: re-render destroys focus — restore it on the same chip
+    const nb = $('ntChips').querySelector('[data-n="' + n.replace(/"/g, '\\"') + '"]');   // re-render destroys focus — restore it on the same chip
     if(nb) nb.focus();
   });
   $('ntMore').onclick = () => { NT_MORE = !NT_MORE; ntRenderChips(); };
@@ -397,7 +397,7 @@ function ntLoad(){
   if(!NT_SEL.length){ $('ntChart').innerHTML = ''; $('ntLegend').innerHTML = ''; return; }
   const key = NT_SEL.slice().sort().join(',');
   if(NT_CACHE[key]){ NT_DATA = NT_CACHE[key]; ntRender(); return; }
-  $('ntChart').innerHTML = '<div class="hint">loading…</div>';   // U41: loading state instead of the stale chart
+  $('ntChart').innerHTML = '<div class="hint">loading…</div>';   // loading state instead of the stale chart
   $('ntLegend').innerHTML = '';
   fetch('/api/note_trend?notes=' + encodeURIComponent(NT_SEL.join(',')))
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -465,7 +465,7 @@ function render(){
 }
 
 tlReadHash();
-/* P1: consume the query form once — ?y=1995 used to survive in the
+/* consume the query form once — ?y=1995 used to survive in the
    URL forever, so reload snapped back to year mode and the hash never became
    canonical; from here the hash is the single source of state */
 try{
@@ -504,7 +504,7 @@ function loadTimeline(after){
        the canonical "Ylang-Ylang", and the exact compare dropped the line
        on every reload */
     const kept = TL_NOTES.filter(n =>
-      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // empty vocabulary must not admit unverified notes
     NT_SEL = kept;   // explicit selection (possibly empty) replaces the defaults
   }
   $('loading').style.display = 'none';
@@ -544,7 +544,7 @@ window.addEventListener('hashchange', () => {
   if(TL_NOTES != null){
     const vocab = (DATA.note_vocab || []).map(v => String(v[0]).toLowerCase());
     const kept = TL_NOTES.filter(n =>
-      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // U44: empty vocabulary must not admit unverified notes
+      vocab.some(v => v === n || v.indexOf(n + '-') === 0));   // empty vocabulary must not admit unverified notes
     notesChanged = kept.join(',') !== NT_SEL.join(',');
     tNotes = kept;
   }
@@ -596,13 +596,13 @@ window.addEventListener('resize', () => {
   _tlRt = setTimeout(() => {
     if(!DATA) return;
     const w = document.documentElement.clientWidth;
-    if(Math.abs(w - _tlLastW) < 20) return;   // U43: URL-bar collapse on phones must not rebuild everything
+    if(Math.abs(w - _tlLastW) < 20) return;   // URL-bar collapse on phones must not rebuild everything
     _tlLastW = w;
     const foc = document.activeElement && document.activeElement.getAttribute
       ? document.activeElement.getAttribute('aria-label') : null;
     render(); renderComplexity();
     if(NT_DATA) ntRender();
-    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // U43: restore focus after rebuild
+    if(foc){ const nb = document.querySelector('g[aria-label="' + foc.replace(/"/g, '\\"') + '"]'); if(nb) nb.focus(); }   // restore focus after rebuild
   }, 250);
 });
 applyTheme((() => { try{

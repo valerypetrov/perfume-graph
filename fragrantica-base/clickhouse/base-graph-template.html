@@ -660,7 +660,7 @@ function resize(){
   renderNow();
 }
 window.addEventListener('resize', resize);
-/* audit2 MAJOR-1: pg.js inserts/removes the data-age banner after load, so the canvas
+/* pg.js inserts/removes the data-age banner after load, so the canvas
    box changes with no window-resize event and resize() never re-runs - the bitmap stays
    stretched (hit-test offset up to 35px, clicks land on the wrong node). Re-measure on
    ANY parent-box change; the canvas CSS box is layout-driven (independent of the bitmap
@@ -1074,7 +1074,7 @@ function pokeDrift(){ driftUntil = performance.now() + 5000; if(!driftRAF && !do
 function driftLoop(){
   driftRAF = null;
   if(document.hidden || REDUCED_MOTION) return;
-  if(state.view !== 'graph') return;   // U19: the idle exit below lives in the graph branch — re-queueing in Cloud/Table never ends
+  if(state.view !== 'graph') return;   // the idle exit below lives in the graph branch — re-queueing in Cloud/Table never ends
   if(!simRunning && !camAnimating && !dragNode && !panning && state.hover == null){
     const _t = performance.now();
     if(_t >= driftUntil) return;                   // idle too long -> stop breathing
@@ -1719,7 +1719,7 @@ function fitCloud(){
   const k = Math.min(2.5, Math.max(0.08, Math.min(W / ((maxX - minX) * 1.1), H / ((maxY - minY) * 1.1))));   // 10% padding keeps edge clusters fully visible; 0.08 matches the zoom floor so zoom-out never zooms in
   // Set transform AND target — raw transform writes left the
   // camera target stale, so the next drift/animation snapped the view back
-  /* audit6 m2: offset for the open details panel (as centerOn does) so the
+  /* m2: offset for the open details panel (as centerOn does) so the
      cloud is framed in the visible area instead of rendering under the panel */
   setCam(-((minX + maxX) / 2) * k + panelOffX(), -((minY + maxY) / 2) * k, k, true);
   drawCloud();
@@ -1980,7 +1980,7 @@ const EXP_COLS = [
 function expCell(v){
   if(v == null) return '';
   const s = Array.isArray(v) ? v.join(', ') : String(v);
-  // U23: spreadsheet formula guard (leading =+-@ / tab / CR) + quote CR too
+  // spreadsheet formula guard (leading =+-@ / tab / CR) + quote CR too
   const guard = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
   return /[",\n\r]/.test(s) ? '"' + guard.replace(/"/g, '""') + '"' : guard;
 }
@@ -2075,7 +2075,7 @@ canvas.addEventListener('dblclick', e => {
 canvas.addEventListener('keydown', e => {
   if(state.view !== 'graph') return;
   if(!(lensOn && lensData)){
-    // U12: keyboard zoom/pan when the lens is not active
+    // keyboard zoom/pan when the lens is not active
     if(e.key === '+' || e.key === '='){ e.preventDefault(); zoomBy(1.25); }
     else if(e.key === '-'){ e.preventDefault(); zoomBy(0.8); }
     else if(e.key.startsWith('Arrow')){
@@ -2211,7 +2211,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     hi = -1;   // Typing after ArrowDown must drop the old highlight
     qi.removeAttribute('aria-activedescendant');
     const v = qi.value.trim();
-    if(v.length < 2){ seq++; hide(); return; }   // U20: invalidate any in-flight suggest response
+    if(v.length < 2){ seq++; hide(); return; }   // invalidate any in-flight suggest response
     if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){
       // The artifact embeds the perfumes — search them locally
       const items = localSearch(v).slice(0, 8).map(p => ({n: p.name, conc: p.brand, c: p.votes || 0}));
@@ -2227,7 +2227,7 @@ document.getElementById('q').addEventListener('keydown', e => {
     }, 250);
   });
   qi.addEventListener('keydown', e => {
-    if(e.key === 'Escape'){ if(box.style.display === 'block'){ hide(); e.stopPropagation(); } return; }   // U20: only swallow Escape while the popup is open
+    if(e.key === 'Escape'){ if(box.style.display === 'block'){ hide(); e.stopPropagation(); } return; }   // only swallow Escape while the popup is open
     if(box.style.display !== 'block') return;
     if(e.key === 'ArrowDown'){ e.preventDefault(); setHi(hi + 1); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); setHi(hi < 0 ? box.querySelectorAll('.sgRow').length - 1 : hi - 1); }
@@ -2603,7 +2603,7 @@ function renderPathBar(d){
   });
   const _ro0 = document.getElementById('pathRemindsOnly');
   html += ' <label style="margin-left:10px;color:var(--muted);cursor:pointer"><input type="checkbox" id="pathBarReminds"' + (_ro0 && _ro0.checked ? ' checked' : '') + '> smells-like only</label>';
-  /* audit7 C: the bar scrolls internally and the ✕ sat at x=1567 outside a
+  /* the bar scrolls internally and the ✕ sat at x=1567 outside a
      1440 viewport — pin it to the scrollport's right edge */
   html += ' <button id="pathBarClose" style="position:sticky;right:0;display:inline-block;background:var(--panel);padding-left:8px;margin-left:8px;cursor:pointer;border:none;color:var(--muted);font-size:14px" title="Close and clear highlight">✕</button>';
   bar.innerHTML = html;
@@ -2692,10 +2692,10 @@ function bindSimRows(){
     // would yank the camera back to force coordinates and undo fitLens()
     const go = e => { if(e && e.target.closest && e.target.closest('[data-pair]')) return; const oid = +el.dataset.id; selectPerfume(oid); if(!lensOn) centerOn(oid); };
     el.onclick = go;
-    el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } };   // U12: keyboard route into similar rows
+    el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } };   // keyboard route into similar rows
   });
 }
-/* audit2 M3: "why" buttons ([data-pair]) in Smells-like rows and path-bar hops
+/* "why" buttons ([data-pair]) in Smells-like rows and path-bar hops
    are handled by shared/pg.js (the "why similar" explainer). Do NOT add a second
    handler here — one used to also fetchPath(), which replaced the highlight and
    moved the camera on every "why" click (M16). */
@@ -2742,7 +2742,7 @@ function ensureById(id, cb, failCb){
      banner already says so, don't fire a doomed file:///api/ fetch */
   if(typeof PG_OFFLINE !== 'undefined' && PG_OFFLINE){ if(failCb) failCb(); return false; }
   _idPending.set(id, [{cb: cb, failCb: failCb}]);
-  fetch('/api/perfume?id=' + encodeURIComponent(id), {signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(15000) : undefined})   // U18: a hung request must not stall the panel forever
+  fetch('/api/perfume?id=' + encodeURIComponent(id), {signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(15000) : undefined})   // a hung request must not stall the panel forever
     .then(r => r.ok ? r.json() : null)
     .then(d => {
       const waits = _idPending.get(id) || [];
@@ -2803,11 +2803,11 @@ function placeTrail(){
   const dp = document.getElementById('details');
   if(!dp) return;
   const open = dp.classList.contains('open');
-  /* audit5: #bottomDock centers cmpTray + pathBar; shift the dock itself left of
+  /* #bottomDock centers cmpTray + pathBar; shift the dock itself left of
      the open details panel (the dock's own `right` is NOT overridden by the
      #bottomDock>* rule, unlike #trailBar which lives outside the dock) so the
      path bar stops occluding and swallowing clicks meant for the panel. */
-  /* audit7 A/D: on phones #details is a full-width sheet (width:100%) — dodging
+  /* on phones #details is a full-width sheet (width:100%) — dodging
      it with right:offsetWidth+12 collapsed the trail to a 22px sliver and
      over-constrained the dock (740px at vw480). While the sheet covers the
      screen the trail hides and the dock spans the viewport. */
@@ -2818,7 +2818,7 @@ function placeTrail(){
   if(!b) return;
   if(sheet){ b.style.visibility = 'hidden'; return; }
   b.style.visibility = '';
-  /* audit8: the trail EXPANDS with every pick — a content-width bar anchored
+  /* the trail EXPANDS with every pick — a content-width bar anchored
      LEFT at the sidebar edge (user pref: never hugging the right edge), capped
      at the details panel (or the viewport) where the chips wrap; the old flat
      full-width strip never grew with the picks it was showing */
@@ -2827,10 +2827,10 @@ function placeTrail(){
   b.style.right = 'auto';
   b.style.maxWidth = Math.max(220, Math.round(rightLim - trailLeftPx())) + 'px';
 }
-/* audit7 B: the bar kept its inline left/right after a viewport resize and
+/* the bar kept its inline left/right after a viewport resize and
    buried the sidebar legend (or collapsed to a sliver) — re-place on resize */
 window.addEventListener('resize', renderTrail);
-/* audit8: the dock sits above the trail; a new width cap (details toggle,
+/* the dock sits above the trail; a new width cap (details toggle,
    resize) can re-wrap the chips and change the bar height, so re-lift the
    dock after every placement, not only inside renderTrail */
 function liftDock(){
@@ -2843,7 +2843,7 @@ function renderTrail(){
   const bar = document.getElementById('trailBar');
   const dock = document.getElementById('bottomDock');
   const hint = document.getElementById('hint');
-  /* audit5: keep the dock-avoidance observer always active (it used to be created
+  /* keep the dock-avoidance observer always active (it used to be created
      only once a trail existed) so #bottomDock dodges the details panel even with
      no trail picked. */
   if(!_trailObs && document.getElementById('details')){
@@ -2876,7 +2876,7 @@ function renderTrail(){
   if(hint) hint.style.visibility = 'hidden';   // the strip owns the bottom-left now
   b2.querySelectorAll('.trChip, #trailClear').forEach(el => { el.style.pointerEvents = 'auto'; });   // clicks pass through the gaps to the canvas
   placeTrail();
-  liftDock();   // audit8: after placement — the cap may have re-wrapped the chips
+  liftDock();   // after placement — the cap may have re-wrapped the chips
   b2.querySelectorAll('.trChip').forEach(el => {
     el.onclick = () => {
       const i = +el.dataset.i, id = state.trail[i];
@@ -2942,7 +2942,7 @@ function selectPerfume(id){
        id reaching here is one the cloud does not know) */
     document.getElementById('detBrand').textContent = '';   // no stale brand under a Loading header
     document.getElementById('detBadges').innerHTML = '';
-    document.getElementById('detName').textContent = 'Loading…';   // U18: show a loading state immediately
+    document.getElementById('detName').textContent = 'Loading…';   // show a loading state immediately
     document.getElementById('detBody').innerHTML = '<p style="color:var(--muted);font-size:13px">Loading…</p>';
     document.getElementById('details').classList.add('open');
     ensureById(id, () => { if(state.selected === id) selectPerfume(id); },
@@ -2962,7 +2962,7 @@ function selectPerfume(id){
     return;
   }
   document.getElementById('details').classList.add('open');
-  { const _dc = document.getElementById('detClose'); if(_dc) _dc.focus({preventScroll:true}); }   // U11: move focus into the panel. preventScroll: the off-canvas panel widens main's scroll box, so a plain focus() scroll-into-view jerks the canvas sideways (scrollLeft 0->377) and can stick — audit3
+  { const _dc = document.getElementById('detClose'); if(_dc) _dc.focus({preventScroll:true}); }   // move focus into the panel. preventScroll: the off-canvas panel widens main's scroll box, so a plain focus() scroll-into-view jerks the canvas sideways (scrollLeft 0->377) and can stick — audit3
   document.getElementById('detBrand').innerHTML =
     pgLink('/brand/' + encodeURIComponent(p.brand), p.brand, ' title="Open brand dossier" style="color:var(--accent)"');
   document.getElementById('detName').textContent = p.name;
@@ -3039,7 +3039,7 @@ function selectPerfume(id){
   const cmpBtn = document.getElementById('detCompare');
   if(cmpBtn) cmpBtn.onclick = () => {
     toggleCompare(p.id);
-    // U16: re-selecting the same perfume clears the 1-2 hop highlight and
+    // re-selecting the same perfume clears the 1-2 hop highlight and
     // re-renders the whole panel — just re-label the button instead
     if(p.id === state.selected) syncCmpBtn(); else selectPerfume(p.id);
   };
@@ -3071,7 +3071,7 @@ document.getElementById('detClose').onclick = () => {
   clearHL();            // Closing the panel left the hop highlight on
   writeHashNow();       // …and left a stale sel= in the URL, so Back did nothing
   renderNow(); markTableSel();   // shared action — renderNow() dispatches cloud vs graph; draw() is force-only
-  canvas.focus();       // U11: return focus to the canvas on close
+  canvas.focus();       // return focus to the canvas on close
 };
 
 // ---------- compare two perfumes side-by-side ----------
@@ -3116,7 +3116,7 @@ function dlgClose(ov){
   const dockEl = document.getElementById('bottomDock');
   const tray = document.createElement('div'); tray.id = 'cmpTray'; dockEl.appendChild(tray);
   const detEl = document.getElementById('details');
-  /* audit7 D: dodging the full-width phone sheet with padding squeezed the
+  /* dodging the full-width phone sheet with padding squeezed the
      dock's content box negative — the dock rendered 960px wide at vw480 and
      the tray hung past the viewport. The sheet covers the dock anyway, so
      don't dodge it; recompute on resize too (the observer misses that). */
@@ -3139,7 +3139,7 @@ function dlgClose(ov){
   ov.addEventListener('click', e => { if(e.target === ov) closeCompare(); });
 })();
 const cEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// U17: one fetch helper that rejects on !ok with the server's error text,
+// one fetch helper that rejects on !ok with the server's error text,
 // so callers never mistake an error object for a data payload
 async function jget(url, opts){
   const r = await fetch(url, opts);
@@ -3150,7 +3150,7 @@ async function jget(url, opts){
   }
   return r.json();
 }
-// P9: the served payload ships no descr/url — fetch the full text + link on open.
+// the served payload ships no descr/url — fetch the full text + link on open.
 const DESC_CACHE = {};
 function fetchDesc(id, cb){
   if(id in DESC_CACHE) return cb(DESC_CACHE[id]);
@@ -3452,7 +3452,7 @@ let cmpSeq = 0;   // A stale compare fetch must not paint
 async function openCompare(){
   if(state.compare.length < 2) return;
   const myCmp = ++cmpSeq;
-  // U21: hash cmp= ids may not be in byId yet — resolve them instead of a silent no-op
+  // hash cmp= ids may not be in byId yet — resolve them instead of a silent no-op
   for(const _id of state.compare.slice(0, 4)){
     if(!byId[_id]) await new Promise(res => ensureById(_id, res, res));
     if(myCmp !== cmpSeq) return;
@@ -3515,7 +3515,7 @@ async function openCompare(){
       out.querySelectorAll('[data-rid]').forEach(el => {
         const go = () => { const oid = +el.dataset.rid; closeCompare(); selectPerfume(oid); centerOn(oid); };
         el.onclick = go;
-        el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } };   // U12: keyboard route into recommendations
+        el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } };   // keyboard route into recommendations
       });
     } catch(err){
       // a fetch TypeError usually means the server restarted mid-request
@@ -3781,7 +3781,7 @@ async function lookupFocus(q, pid){
      the source row in production) */
   if(pid != null && pid !== '' && /^\d+$/.test(String(pid))){
     const iid = +pid;
-    const beforeSel = state.selected;   /* audit2 M1: a stale suggest click yields only
+    const beforeSel = state.selected;   /* a stale suggest click yields only
        to a NEWER selection, not to any pre-existing one */
     ensureById(iid, () => { if(state.selected === beforeSel) focusExternal([iid]); },
       () => flashPlaceholder(inp, 'lookup failed'));
@@ -3852,7 +3852,7 @@ document.getElementById('bridgeBtn').addEventListener('click', () => {
   b.style.borderColor = on ? 'var(--gold)' : '';
   b.style.color = on ? 'var(--gold)' : '';
   b.textContent = on ? '⤨ Bridge mode: ON' : '⤨ Bridge mode';
-  b.setAttribute('aria-pressed', on ? 'true' : 'false');   /* audit7 E */
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
   bridgeCacheKey = null;
   if(state.view === 'cloud'){ if(cloudStatus === 'ready') buildLegendCloud(); }
   else { buildLegend(visiblePerfumes()); if(state.view === 'graph') draw(); }
@@ -3903,7 +3903,7 @@ async function expandNode(id, btn){
                 total: eg.nodes.length - 1, _ego: true };
         }
       }catch(e2){}
-      // M21: a filter rebuild during the ego fetch must not let the old
+      // a filter rebuild during the ego fetch must not let the old
       // neighbourhood land in the replacement graph
       if(nodes !== _nodesAtStart){ btn.disabled = false; return; }
       if(!d.nodes || !d.nodes.length){ btn.textContent = 'no neighbors found'; btn.disabled = false; return; }
@@ -4275,7 +4275,7 @@ function applyFilters(){
   // than leave a chain with gaps under a stale bar
   if(state.pathHl){ pathSeq++; state.pathHl = null; const _pb = document.getElementById('pathBar'); if(_pb) _pb.style.display = 'none'; }
   if(state.view === 'cloud'){
-    _graphDirty = true;   // P1#1: cloud never builds the force graph — mark it stale so Graph rebuilds on entry
+    _graphDirty = true;   // cloud never builds the force graph — mark it stale so Graph rebuilds on entry
     if(cloudStatus === 'ready'){ recomputeClusterCounts(); drawCloud(); buildLegendCloud(); }
     return;
   }
@@ -4283,7 +4283,7 @@ function applyFilters(){
   const visIds = new Set(vis.map(p => p.id));
   const edg = visibleEdges(visIds);
   initGraph(vis, edg);
-  _graphDirty = false;   // P1#1: graph rebuilt for the current filters
+  _graphDirty = false;   // graph rebuilt for the current filters
   /* The rebuild seats fresh node objects — hop sets and
      lens rings must follow it (recompute around the same centre, or drop what
      no longer exists) instead of referencing stale membership */
@@ -4386,7 +4386,7 @@ document.getElementById('tabTable').onclick = () => setView('table');
 function setView(v){
   const _prevView = state.view;
   if((_prevView === 'graph' || _prevView === 'cloud') && _prevView !== v)
-    _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // P1#1: remember the outgoing view's camera
+    _viewCam[_prevView] = {x: transform.x, y: transform.y, k: transform.k};   // remember the outgoing view's camera
   state.view = v;
   // family mode lives in the force graph only — entering Cloud/Table leaves
   // it (familyQ only: state.dyn also holds note-filter rows, which must
@@ -4419,25 +4419,25 @@ function setView(v){
   clearTimeout(hintEl._fade);
   hintEl._fade = setTimeout(() => { hintEl.style.opacity = '0'; }, 8000);
   buildSidebar();
-  syncSpaceLock();   // U14: setView above resets minVWrap display — re-apply the dyn-space lock
+  syncSpaceLock();   // setView above resets minVWrap display — re-apply the dyn-space lock
   const _cr = document.getElementById('cloudRetry');
-  if(_cr && v !== 'cloud') _cr.style.display = 'none';   // U13: retry is cloud-only
+  if(_cr && v !== 'cloud') _cr.style.display = 'none';   // retry is cloud-only
   if(v==='cloud'){
     ensureCloud(() => {
       if(state.view!=='cloud') return;
-      recomputeClusterCounts();   // P1#1: cloud reflects the current filters every time it is entered
+      recomputeClusterCounts();   // cloud reflects the current filters every time it is entered
       buildLegendCloud();
       if(_viewCam.cloud) setCam(_viewCam.cloud.x, _viewCam.cloud.y, _viewCam.cloud.k, true);
       else if(!cloudFitted){ fitCloud(); cloudFitted = true; }
       drawCloud();
     });
   } else if(v==='graph'){
-    if(_graphDirty) applyFilters();   // P1#1: rebuild the stale/never-built graph (fixes the empty canvas after Cloud)
-    buildLegend(visiblePerfumes());   // U13: Cloud's legend/stats must not survive into the graph view
+    if(_graphDirty) applyFilters();   // rebuild the stale/never-built graph (fixes the empty canvas after Cloud)
+    buildLegend(visiblePerfumes());   // Cloud's legend/stats must not survive into the graph view
     updateStats(visiblePerfumes(), edges);
     if(_viewCam.graph) setCam(_viewCam.graph.x, _viewCam.graph.y, _viewCam.graph.k, true);
     else { target.x = transform.x; target.y = transform.y; target.k = transform.k; draw(); }
-    pokeDrift();   // U19: resume the idle-breathing loop when returning to the graph
+    pokeDrift();   // resume the idle-breathing loop when returning to the graph
   } else {
     renderTable();
   }
@@ -4553,7 +4553,7 @@ function writeHashNow(){
 function readGraphHash(){
   // #/p/<id> (contract C1) was rewritten to #/? by the 600 ms hash
   // poll — accept it as an alias for sel= and normalise the URL
-  const mp = location.hash.match(/^#\/p\/(\d+)\/?$/);   // U22: tolerate a trailing slash
+  const mp = location.hash.match(/^#\/p\/(\d+)\/?$/);   // tolerate a trailing slash
   if(mp){
     try{ history.replaceState(null, '', '#/?sel=' + mp[1]); }
     catch(e){ /* fall through — the match below still fails cleanly */ }
@@ -4575,7 +4575,7 @@ function readGraphHash(){
     state.familyQ = ''; state.familyCount = 0; state.familyLoading = false;
     state.dirs = new Set(DIR_ORDER); state.genders = new Set(GENDERS); state.eras = new Set(ERAS);
     state.minV = 2; state.colorMode = 'dir'; state.view = 'graph';
-    state.sortKey = 'votes'; state.sortDir = -1;   // U22: sparse hashes must reset sort too
+    state.sortKey = 'votes'; state.sortDir = -1;   // sparse hashes must reset sort too
     state.space = 'sim'; state.hoodHl = null; hoodHops = 0; _hashHops = 0;
     cloudLayoutMode = 'dg';   // absent cl = default layout, not the warm tab's last one
     lensOn = false; lensData = null; _hashLens = 0;
@@ -4589,7 +4589,7 @@ function readGraphHash(){
     // The sort rides in the URL like everything else
     if(p.has('sort')){
       const sm = get('sort').match(/^([a-z]+)([+-])$/);
-      if(sm && COLS.some(c => c.k === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // U22: validate against the real column set
+      if(sm && COLS.some(c => c.k === sm[1])){ state.sortKey = sm[1]; state.sortDir = sm[2] === '+' ? 1 : -1; }   // validate against the real column set
     }
     if(p.has('q')){
       state.q = get('q').toLowerCase().slice(0, 60);
@@ -4669,7 +4669,7 @@ function applyGraphHashToUI(){
     state.hoodHl = computeHoodHL(state.selected, hoodHops);
     const hb = document.getElementById('detHops');
     if(hb) hb.textContent = hoodHops === 1 ? '👁 1 hop — click for 2' : '👁 2 hops — click to clear';
-    updateLensVis();   // U15: a hops-only hash link must not leave the Lens button hidden
+    updateLensVis();   // a hops-only hash link must not leave the Lens button hidden
     renderNow();
   }
   if(_hashLens && state.hoodHl && state.view === 'graph'){   // Feature 6: restore the lens from the link
@@ -4724,7 +4724,7 @@ function applyPendingCam(){
   const pop = document.getElementById('viewsPop');
   const btn = document.getElementById('savedViewsBtn');
   if(!pop || !btn) return;
-  const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };   // U25: non-array storage must not throw in paint()
+  const read = () => { try{ const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } };   // non-array storage must not throw in paint()
   const write = l => { try{ localStorage.setItem(KEY, JSON.stringify(l.slice(0, 30))); }catch(e){} };
   // textContent serialization leaves double quotes raw — a
   // saved-view label with a quote could break out of its title attribute
